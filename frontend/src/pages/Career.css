@@ -144,6 +144,7 @@
   background: var(--surface);
   overflow-wrap: anywhere;
 }
+.career .career-follow-up { margin-block-end: .75rem; }
 .career .career-dashboard h2, .career .career-follow-up h2 {
   font-size: 1.2rem;
   margin: 0;

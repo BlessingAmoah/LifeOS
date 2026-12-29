@@ -120,7 +120,7 @@ function ApplicationEditor({ editor, today, busy, error, onSubmit, onCancel }: {
               {...register('application_date', { required: 'Enter the date you applied.' })} />
               {errors.application_date && <span role="alert">{errors.application_date.message}</span>}</label>
             <label>Location <input maxLength={255} {...register('location')} /></label>
-            <label>Salary Range <input maxLength={100} placeholder="e.g., $100k–$120k" {...register('salary_range')} /></label>
+            <label>Salary range <input maxLength={100} placeholder="e.g., $100k–$120k" {...register('salary_range')} /></label>
           </>}
         </div>
         {!stageOnly && <>

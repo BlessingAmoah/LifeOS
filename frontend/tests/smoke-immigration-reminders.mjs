@@ -255,7 +255,7 @@ try {
     assert.equal(await nextUp.getByText('No upcoming appointments, deadlines or expirations.').count(), 0);
     assert.equal(await page.getByText(/No documents in checklist yet|No case notes yet/).count(), 0);
 
-    await selectMoreView('Status Timeline');
+    await selectMoreView('Status timeline');
     await page.getByText('Could not load status history.').waitFor();
     assert.equal(await page.getByText('No status timeline entries yet', { exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Add status', exact: true }).count(), 0);
@@ -286,7 +286,7 @@ try {
     await documentsCard.getByText('1 submitted · 0 approved', { exact: true }).waitFor();
 
     failures.add('/document-checklist');
-    await selectMoreView('Status Timeline');
+    await selectMoreView('Status timeline');
     await selectMoreView('Documents');
     await page.getByText(/Could not load the document checklist\. Last checked/).waitFor();
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
@@ -320,7 +320,7 @@ try {
     await attach.getByRole('button', { name: 'Cancel', exact: true }).click();
     assert.equal(attachmentWrites, 0);
     failures.add('/status-timeline');
-    await selectMoreView('Status Timeline');
+    await selectMoreView('Status timeline');
     const staleStatus = page.getByText(/Could not load status history\..*Showing previously loaded records\./);
     await staleStatus.waitFor();
     assert.ok(await statusRecord.isVisible());
@@ -901,7 +901,7 @@ try {
     await documentsCard.getByRole('link', { name: 'Open document tracker', exact: true }).click();
     await page.getByRole('heading', { name: 'Synthetic checklist record' }).waitFor();
     await page.setViewportSize({ width: 320, height: 740 });
-    await selectMoreView('Status Timeline');
+    await selectMoreView('Status timeline');
     await page.getByRole('button', { name: 'Add status', exact: true }).click();
     await page.getByRole('dialog', { name: 'Add status' }).getByLabel('Case type').fill('Biometrics fixture');
     await caseStatus.selectOption('Biometrics scheduled');

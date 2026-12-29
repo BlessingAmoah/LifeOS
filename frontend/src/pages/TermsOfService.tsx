@@ -171,7 +171,7 @@ const TermsOfService = () => {
           <h3>9.3 Effect of Termination</h3>
           <p>
             Upon termination, your right to use the Service will immediately cease. See the{' '}
-            <Link to="/privacy-policy">Privacy Policy</Link> for information about account deletion requests,
+            <Link to="/privacy-policy">Privacy policy</Link> for information about account deletion requests,
             backups, and retention.
           </p>
         </section>

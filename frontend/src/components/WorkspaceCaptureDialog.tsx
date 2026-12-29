@@ -38,6 +38,7 @@ export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expen
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
+    element?.querySelector('input')?.focus();
     return () => { if (element?.open) element.close(); };
   }, []);
   const save = useMutation({
@@ -68,7 +69,8 @@ export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expen
   });
   return <dialog ref={dialog} aria-labelledby={id} className="detail-panel workspace-capture"
     onCancel={event => { event.preventDefault(); cancel(); }}>
-    <header className="detail-panel-heading"><h2 id={id}>{expense ? 'Log an expense' : 'Capture a thought'}</h2></header>
+    <header className="detail-panel-heading"><h2 id={id}>{expense ? 'Log an expense' : 'Capture a thought'}</h2>
+      <button type="button" className="btn-secondary" disabled={save.isPending} onClick={cancel}>Close</button></header>
     <form className="detail-panel-content" onChange={() => setDirty(true)} onSubmit={event => {
       event.preventDefault();
       if (busy.current) return;
@@ -78,7 +80,7 @@ export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expen
       <fieldset className="workspace-capture-fields" disabled={save.isPending}>
         {expense ? <>
           <label className="form-group">Amount ({accounts.data?.find(account => account.id === accountId)?.currency ?? 'USD'})
-            <input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required autoFocus /></label>
+            <input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required /></label>
           <label className="form-group">Category<select name="category" required value={category} onChange={event => setCategory(event.target.value)}>
             <FinanceCategoryOptions labels={labels('expense')} />
           </select></label>
@@ -93,7 +95,7 @@ export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expen
           <label className="form-group">Description (optional)<textarea name="description" rows={2} /></label>
         </> : <>
           <p>Saves an unfiled note in Journal.</p>
-          <label className="form-group">Title (optional)<input name="title" maxLength={160} autoFocus /></label>
+          <label className="form-group">Title (optional)<input name="title" maxLength={160} /></label>
           <label className="form-group">Thought<textarea name="body" required rows={5} maxLength={12000} /></label>
         </>}
       </fieldset>

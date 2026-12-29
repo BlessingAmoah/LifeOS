@@ -114,7 +114,7 @@ export default function ImmigrationStatusTimeline({ records, today, year, highli
 
   return <div className="immigration-status-workspace">
     <header className="status-timeline-bar">
-      <div><h2>Status Timeline</h2><p className="deadline-meta">See what is active, what’s pending, and how your status has changed.</p></div>
+      <div><h2>Status timeline</h2><p className="deadline-meta">See what is active, what’s pending, and how your status has changed.</p></div>
       {ready && <button type="button" className="btn-primary" onClick={event => add(event.currentTarget)}>Add status</button>}
     </header>
     {error}

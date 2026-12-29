@@ -9,7 +9,7 @@ export const upcomingFinancePath = '/dashboard/finance#upcoming-finance';
 type FinanceReminder = {
   id: string; title: string; date: string; kind: FinanceReminderType; path: string;
   amount: string | null; currency: string | null; minimum?: string | null;
-  source: 'Accounts' | 'Bills' | 'Scheduled Payments & Transfers';
+  source: 'Accounts' | 'Bills' | 'Scheduled payments & transfers';
 };
 
 export function financeReminders(payments: PaymentReminder[] = [], schedules: FinancePaymentSchedule[] = []) {
@@ -27,7 +27,7 @@ export function financeReminders(payments: PaymentReminder[] = [], schedules: Fi
     ...schedules.filter(item => !item.completed_at).map((item): FinanceReminder => ({
       id: `finance-schedule-${item.id}`, date: item.due_on, title: item.label, amount: item.amount, currency: item.currency,
       kind: item.kind === 'bill' ? 'bill' : item.kind === 'scheduled_transfer' ? 'transfer' : 'payment',
-      source: item.kind === 'bill' ? 'Bills' : 'Scheduled Payments & Transfers',
+      source: item.kind === 'bill' ? 'Bills' : 'Scheduled payments & transfers',
       path: `/dashboard/finance?view=${item.kind === 'bill' ? 'bills' : 'scheduled-payments'}&schedule=${encodeURIComponent(item.id)}`,
     })),
   ];

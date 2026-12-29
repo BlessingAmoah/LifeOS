@@ -66,7 +66,7 @@ export default function Planner() {
         aria-current={path === tab.path && !secondary && !conversions && !overlaps && !goals && !review && !habitHistory ? 'page' : undefined}>
         {tab.label}
       </Link>)}
-      <MoreMenu current={secondary?.label ?? (conversions ? 'Conversion history' : overlaps ? 'Review overlaps' : goals ? 'My Goals' : habitHistory ? 'Habit history' : undefined)}>
+      <MoreMenu current={secondary?.label ?? (conversions ? 'Conversion history' : overlaps ? 'Review overlaps' : goals ? 'My goals' : habitHistory ? 'Habit history' : undefined)}>
         {close => <>
           <MoreMenuGroup label="Plans">
             {more.map(item =>
@@ -74,7 +74,7 @@ export default function Planner() {
                 to={{ pathname: item.path, search: new URLSearchParams({ view: item.view }).toString() }} onClick={close}>{item.label}</Link>)}
           </MoreMenuGroup>
           <MoreMenuGroup label="Goals">
-            <Link to={`${plannerPaths.today}?view=goals`} aria-current={goals ? 'page' : undefined} onClick={close}>My Goals</Link>
+            <Link to={`${plannerPaths.today}?view=goals`} aria-current={goals ? 'page' : undefined} onClick={close}>My goals</Link>
           </MoreMenuGroup>
           <MoreMenuGroup label="History">
             <Link to={plannerHabitHistoryLink()} aria-current={habitHistory ? 'page' : undefined} onClick={close}>Habit history</Link>

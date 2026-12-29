@@ -35,29 +35,29 @@ const sectionGroups = [
   ] },
   { label: 'Growth', items: [
     { path: 'identity', label: 'Identity', icon: 'identity' },
-    { path: 'christian-life', label: 'Christian Life', icon: 'faith' },
-    { path: 'personal', label: 'Personal Growth', icon: 'growth' },
+    { path: 'christian-life', label: 'Christian life', icon: 'faith' },
+    { path: 'personal', label: 'Personal growth', icon: 'growth' },
   ] },
 ];
 const review = { label: 'Review', items: [
   { path: 'evidence-of-grace', label: 'Grace Log', icon: 'grace' },
-  { path: 'quarterly-audit', label: 'Quarterly Audit', icon: 'audit' },
+  { path: 'quarterly-audit', label: 'Quarterly audit', icon: 'audit' },
 ] };
 const settings = { path: 'profile', label: 'Settings', icon: 'settings' };
 const destinations = [...sectionGroups, review].flatMap(group => group.items);
 const primaryMobile = [{ ...dashboard, label: 'Home' }, ...['planner', 'finance', 'journal'].map(path => destinations.find(item => item.path === path)!)];
 const viewFavorites = [
   { path: 'finance?view=budgets', label: 'Budget', icon: 'finance' },
-  { path: 'planner?view=goals', label: 'My Goals', icon: 'goal' },
-  { path: 'health?view=insights', label: 'Health Insights', icon: 'health' },
-  { path: 'planner/calendar', label: 'Planner Calendar', icon: 'calendar' },
-  { path: 'planner/tasks', label: 'Planner Tasks', icon: 'check' },
-  { path: 'planner/habits', label: 'Planner Habits', icon: 'check' },
-  { path: 'finance?view=accounts', label: 'Finance Accounts', icon: 'finance' },
-  { path: 'finance?view=transactions', label: 'Finance Transactions', icon: 'finance' },
-  { path: 'finance?view=review', label: 'Manual Review', icon: 'finance' },
-  { path: 'immigration?view=deadlines', label: 'Immigration Deadlines', icon: 'immigration' },
-  { path: 'immigration?view=appointments', label: 'Immigration Appointments', icon: 'immigration' },
+  { path: 'planner?view=goals', label: 'My goals', icon: 'goal' },
+  { path: 'health?view=insights', label: 'Health insights', icon: 'health' },
+  { path: 'planner/calendar', label: 'Planner calendar', icon: 'calendar' },
+  { path: 'planner/tasks', label: 'Planner tasks', icon: 'check' },
+  { path: 'planner/habits', label: 'Planner habits', icon: 'check' },
+  { path: 'finance?view=accounts', label: 'Finance accounts', icon: 'finance' },
+  { path: 'finance?view=transactions', label: 'Finance transactions', icon: 'finance' },
+  { path: 'finance?view=review', label: 'Manual review', icon: 'finance' },
+  { path: 'immigration?view=deadlines', label: 'Immigration deadlines', icon: 'immigration' },
+  { path: 'immigration?view=appointments', label: 'Immigration appointments', icon: 'immigration' },
 ];
 const destinationByPath = new Map([...destinations, ...legacyPlannerFavorites, ...viewFavorites].map(item => [item.path, item]));
 const workspacePath = (path: string) => path ? `/dashboard/${path}` : '/dashboard';
@@ -188,6 +188,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
   const mobileSections = useRef<HTMLDialogElement>(null);
   const mainContent = useRef<HTMLElement>(null);
   const header = useRef<HTMLDivElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   useLayoutEffect(() => {
@@ -233,6 +234,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
       [visitedPath, ...previous.filter(path => path !== visitedPath)].slice(0, 5));
   }, [recentDestinationKey, visitedPath]);
   useEffect(() => { writeLocalWorkspace(recentDestinationKey, recentDestinations); }, [recentDestinationKey, recentDestinations]);
+  useEffect(() => { sidebar.current?.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }, [activePath]);
   const currentDestination = (plannerSubView && plannerDestinationLabels[plannerSubView]) || activeView?.label
     || (activePath === '' ? 'Home' : activePath === settings.path ? settings.label : known.get(activePath)?.label);
   const availableFavorites = [...destinations, ...viewFavorites].filter(item => !favorites.some(path => favoritePath(path) === item.path));
@@ -319,9 +321,9 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
     })),
     homeRecents: recentDestinations.map(path => searchablePaths.get(path)!),
     navigationControls: <>{sectionFinder('home-section-finder')}{favoriteManager}</>, rememberHome, homeReturn }}>
+    <div className="layout" data-density={preferences.density} data-keyboard-open={keyboardOpen || undefined}>
     <WorkspaceCaptureProvider>
     <DailyActivityProvider>
-    <div className="layout" data-density={preferences.density} data-keyboard-open={keyboardOpen || undefined}>
       <div className="layout-header" ref={header}>
         <Navbar />
       </div>
@@ -352,7 +354,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         </div>
       </dialog>
       <div className="layout-body">
-        <aside className={`sidebar${sidebarCollapsed ? ' sidebar-collapsed' : ''}`} onScroll={event => {
+        <aside ref={sidebar} className={`sidebar${sidebarCollapsed ? ' sidebar-collapsed' : ''}`} onScroll={event => {
           if (!sidebarCollapsed) return;
           const link = event.currentTarget.querySelector<HTMLAnchorElement>('a:focus-visible');
           const label = link?.getAttribute('aria-label');
@@ -409,9 +411,9 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         </main>
       </div>
       <Footer compact />
-    </div>
     </DailyActivityProvider>
     </WorkspaceCaptureProvider>
+    </div>
     </WorkspaceContext.Provider>
   );
 };

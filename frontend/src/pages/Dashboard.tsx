@@ -115,8 +115,8 @@ function growthSummary(pillar: 'christian_life' | 'personal_growth', label: stri
   };
 }
 
-const christianLifeSummary = growthSummary('christian_life', 'Christian Life');
-const personalGrowthSummary = growthSummary('personal_growth', 'Personal Growth');
+const christianLifeSummary = growthSummary('christian_life', 'Christian life');
+const personalGrowthSummary = growthSummary('personal_growth', 'Personal growth');
 
 function GettingStarted({ userId, openOnArrival, planPath, showFinance }: {
   userId: string | undefined; openOnArrival: boolean; planPath: string; showFinance: boolean;
@@ -530,18 +530,18 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
     },
     {
       id: 'christian_life',
-      name: 'Christian Life',
+      name: 'Christian life',
       icon: 'faith',
       path: '/dashboard/christian-life',
-      action: 'Open Christian Life',
+      action: 'Open Christian life',
       summary: <LivePillarSummary summary={christianLifeSummary} userId={userId} />,
     },
     {
       id: 'personal_growth',
-      name: 'Personal Growth',
+      name: 'Personal growth',
       icon: 'growth',
       path: '/dashboard/personal',
-      action: 'Open Personal Growth',
+      action: 'Open Personal growth',
       summary: <LivePillarSummary summary={personalGrowthSummary} userId={userId} />,
     },
   ];

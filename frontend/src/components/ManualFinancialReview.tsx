@@ -343,7 +343,7 @@ export default function ManualFinancialReview({ selection }: {
             event.preventDefault();
             if (tabLabel.trim() && !addTab.isPending) addTab.mutate(tabLabel, { onSuccess: close });
           }}>
-            <p>Use this spending tab in any Manual Review period and currency.</p>
+            <p>Use this spending tab in any Manual review period and currency.</p>
             <label className="form-group">Tab name
               <input value={tabLabel} required maxLength={40} onChange={event => setTabLabel(event.target.value)} />
             </label>

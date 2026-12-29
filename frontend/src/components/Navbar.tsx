@@ -114,7 +114,7 @@ const Navbar = () => {
           <button ref={searchToggle} type="button" onClick={() => {
             if (viewingResult) navigate(-1);
             else { setRestoreSearch(undefined); setShowSearch(true); }
-          }} className="navbar-search-btn" aria-label={viewingResult ? 'Back to search results' : 'Search LifeOS — Global Search'}
+          }} className="navbar-search-btn" aria-label={viewingResult ? 'Back to search results' : 'Search LifeOS — Global search'}
             aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
               {viewingResult ? <path d="m11 5-7 7 7 7m-7-7h16" /> : <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></>}

@@ -473,7 +473,7 @@ try {
     ]);
     assert.equal(healthPdf.suggestedFilename(), 'health-logs-export.pdf');
     const healthReport = await readFile(await healthPdf.path(), 'latin1');
-    assert.match(healthReport, /\(Health Logs\) Tj/);
+    assert.match(healthReport, /\(Health logs\) Tj/);
     assert.match(healthReport, /\(2026-12-20\) Tj/);
     await healthExport.getByRole('button', { name: 'Close details' }).click();
     assert.equal(await historyYear.inputValue(), '2025');
@@ -653,7 +653,7 @@ try {
       `Health views fit on one row at 320px: ${healthViewTops.join(', ')}`);
     await insights.tap();
     await page.waitForURL(url => url.searchParams.get('view') === 'insights');
-    await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
+    await page.getByRole('heading', { name: 'Health insights' }).waitFor();
     const insightRange = page.getByRole('region', { name: 'Date range', exact: true });
     const insightMetrics = page.getByRole('region', { name: 'At a glance' });
     const insightTrends = page.getByRole('region', { name: 'Health trends' });
@@ -689,14 +689,14 @@ try {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(width => document.documentElement.scrollWidth <= width + 1, width),
-        `Health Insights should fit at ${width}px`);
+        `Health insights should fit at ${width}px`);
     }
     await page.setViewportSize({ width: 320, height: 844 });
     await insightRange.getByRole('button', { name: 'Apply range' }).click();
     await page.getByText('No health logs in this date range.', { exact: true }).waitFor();
     assert.equal(await page.getByText('0.0 h', { exact: true }).count(), 0);
     await open('health?view=summary');
-    await page.getByRole('heading', { name: 'Health Insights' }).waitFor();
+    await page.getByRole('heading', { name: 'Health insights' }).waitFor();
     assert.equal(await insights.getAttribute('aria-pressed'), 'true');
     await noOverflow();
     await open('health?view=logs&year=2024');
@@ -996,11 +996,11 @@ try {
 
     await page.setViewportSize({ width: 1280, height: 844 });
     await open('christian-life');
-    await page.getByRole('link', { name: 'Personal Growth', exact: true }).click();
+    await page.getByRole('link', { name: 'Personal growth', exact: true }).click();
     await page.getByRole('button', { name: 'Write new: Character Formation Notes' }).click();
     await page.getByRole('textbox', { name: 'Character Formation Notes' }).fill('A draft for Personal Growth only');
     await confirm(() => page.evaluate(() => history.back()), true, /unsaved reflections/);
-    await page.getByRole('heading', { name: 'Christian Life', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Christian life', exact: true }).waitFor();
     const writeUpward = page.getByRole('button', { name: 'Write new: Upward' });
     await writeUpward.click();
     const upward = page.getByRole('textbox', { name: 'Upward' });
@@ -1023,7 +1023,7 @@ try {
     await writeUpward.click();
     await upward.fill('A draft for Christian Life only');
     await confirm(() => page.evaluate(() => history.forward()), true, /unsaved reflections/);
-    await page.getByRole('heading', { name: 'Personal Growth', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Personal growth', exact: true }).waitFor();
     await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
     await page.getByRole('button', { name: 'Write new: Character Formation Notes' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Character Formation Notes' }).inputValue(), '');

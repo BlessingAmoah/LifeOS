@@ -198,7 +198,7 @@ export default function PlannerGoals() {
   const ready = sources.every(query => query.isSuccess);
   return <section className="planner-goals planner-view-stack" aria-labelledby="planner-goals-title">
     <header className="planner-panel">
-      <h2 id="planner-goals-title">My Goals</h2>
+      <h2 id="planner-goals-title">My goals</h2>
       <p>Review goals across your workspaces. Open the original record when you’re ready to make a change.</p>
     </header>
     <div className="planner-goal-controls">

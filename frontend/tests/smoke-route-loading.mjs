@@ -47,8 +47,8 @@ try {
         })), todayMs: usefulMs, requests: requests.length });
       }
       if (i === 0) {
-        await page.getByRole('button', { name: 'Global Search' }).click();
-        await page.getByRole('dialog', { name: 'Global Search' }).waitFor();
+        await page.getByRole('button', { name: 'Global search' }).click();
+        await page.getByRole('dialog', { name: 'Global search' }).waitFor();
         assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some(entry =>
           /\/GlobalSearch-.*\.js$/.test(new URL(entry.name).pathname))));
         await page.keyboard.press('Escape');

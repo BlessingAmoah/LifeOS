@@ -667,7 +667,7 @@ try {
       await queue.getByRole('button', { name: 'Clear filters', exact: true }).click();
       await page.getByRole('checkbox', { name: /Select receipt: North Shop/ }).check();
       await page.getByRole('checkbox', { name: /Select receipt: South Shop/ }).check();
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Receipt Drafts does not overflow');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Receipt drafts does not overflow');
       await page.getByRole('button', { name: 'Archive selected (2)', exact: true }).click();
       await page.getByRole('status').getByText('Archived 2 receipt drafts.').waitFor();
       await groups.getByRole('button', { name: 'Archived drafts (2)' }).waitFor();

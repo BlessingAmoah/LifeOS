@@ -134,8 +134,8 @@ try {
     const occurrence = page.getByRole('link', { name: duplicateTitle, exact: true });
     await occurrence.waitFor();
     assert.equal(await occurrence.count(), 1);
-    await page.getByRole('button', { name: 'Global Search' }).click();
-    const search = page.getByRole('dialog', { name: 'Global Search' });
+    await page.getByRole('button', { name: 'Global search' }).click();
+    const search = page.getByRole('dialog', { name: 'Global search' });
     await search.getByRole('textbox', { name: 'Search LifeOS' }).fill(duplicateTitle);
     const result = search.getByRole('link', { name: new RegExp(duplicateTitle) });
     await result.waitFor();
@@ -302,7 +302,7 @@ try {
     await goal.click();
     await page.getByRole('button', { name: 'Actions for Release rehearsal goal' }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.locator('label').filter({ hasText: /^Manual Current Amount$/ }).locator('+ input').fill('35.00');
+    await page.locator('label').filter({ hasText: /^Manual current amount$/ }).locator('+ input').fill('35.00');
     const savedGoal = page.waitForResponse(response => response.request().method() === 'PUT' &&
       /\/api\/savings-goals\/[^/]+$/.test(response.url()) && response.ok());
     await page.getByRole('button', { name: 'Update goal', exact: true }).click();

@@ -208,10 +208,10 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
 
   await selector.selectOption('quarterly');
   await range('2027-01-01', '2027-03-31');
-  const audit = page.getByRole('link', { name: 'open the matching Quarterly Audit' });
+  const audit = page.getByRole('link', { name: 'open the matching Quarterly audit' });
   assert.equal(await audit.getAttribute('href'), '/dashboard/quarterly-audit?year=2027&auditQuarter=Q1');
   await audit.click();
-  await page.getByRole('heading', { name: 'Quarterly Audit', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Quarterly audit', exact: true }).waitFor();
   await page.goBack();
   await range('2027-01-01', '2027-03-31');
   await audit.and(page.locator(':focus')).waitFor();

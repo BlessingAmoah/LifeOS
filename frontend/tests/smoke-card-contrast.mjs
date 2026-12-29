@@ -102,7 +102,7 @@ const fixtures = {
     next_steps: 'Waiting for decision' }],
   '/status-timeline': [{ id: 'st1', case_type: 'OPT', current_status: 'Active', start_date: '2026-02-02', end_date: '2027-02-01' }],
   '/stewardship/evidence-of-grace': [{ id: 'e1', pillar: 'christian_life', title: 'Answered prayer', description: 'A clear answer.',
-    testimony: '', created_at: '2026-12-18T10:00:00Z' }],
+    testimony: '', quarter: 'Q4', year: 2026, created_at: '2026-12-18T10:00:00Z' }],
   '/applications': [{ id: 'ap1', company: 'Example Co', role: 'Engineer', stage: 'interview', application_date: '2026-12-01',
     job_url: null, notes: null, salary_range: null }],
   '/career-profile': { id: 'cp', user_id: 'fixture', current_theme: 'Growth', current_focus: 'Platform depth', updated_at: '2026-12-01' },
@@ -621,7 +621,7 @@ try {
             const title = page.getByRole('textbox', { name: 'Title *', exact: true });
             await firstViewport(title, 'Financial plan title editor', width);
             assert.equal(await title.inputValue(), 'Emergency savings');
-            const targetAmount = page.getByRole('spinbutton', { name: 'Target Amount *', exact: true });
+            const targetAmount = page.getByRole('spinbutton', { name: 'Target amount *', exact: true });
             await firstViewport(targetAmount, 'Financial plan target amount editor', width);
             assert.equal(Number(await targetAmount.inputValue()), 5000);
             const { overflow, short } = await measureLayout(page);

@@ -52,7 +52,7 @@ export function InsurancePolicyAmounts({ policy }: { policy: InsurancePolicy }) 
     {policy.policy_type === 'life' && <div><dt>Cash value</dt><dd>
       {financeMoney(currency, policy.cash_value ?? null, 'Not recorded')}
       {policy.cash_value_as_of && <> · <time dateTime={policy.cash_value_as_of}>{policy.cash_value_as_of}</time>
-        {policy.is_archived || policy.status !== 'active' ? ' · Not counted' : ' · Counts toward Live Net Worth'}</>}
+        {policy.is_archived || policy.status !== 'active' ? ' · Not counted' : ' · Counts toward Live net worth'}</>}
     </dd></div>}
   </>;
 }

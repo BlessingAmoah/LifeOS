@@ -19,7 +19,7 @@ type Draft = Fields & { id: string; transaction_id: string | null; gmail_source:
   review_category_kind?: ReceiptCategory['category_kind']; review_category?: string | null; can_remember?: boolean };
 export type ExpenseDraft = Fields & { id: string; category?: string | null };
 const views = {
-  receipts: 'Receipt Drafts', 'expense-receipts': 'Expenses', bills: 'Bills', 'scheduled-payments': 'Scheduled Payments & Transfers',
+  receipts: 'Receipt drafts', 'expense-receipts': 'Expenses', bills: 'Bills', 'scheduled-payments': 'Scheduled payments & transfers',
 } as const;
 type ReceiptView = keyof typeof views;
 const viewForKind = (kind?: ReceiptKind | null): ReceiptView => kind === 'expense' ? 'expense-receipts'

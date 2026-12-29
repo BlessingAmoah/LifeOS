@@ -52,7 +52,7 @@ const trackers = {
   debt: { title: 'Debt payments', keys: matching.debt, destination: 'accounts', link: 'Open debt accounts' },
   rent: { title: 'Rent & utilities', keys: matching.rent, destination: 'transactions', link: 'Open transactions' },
   car: { title: 'Car maintenance', keys: matching.car, destination: 'transactions', link: 'Open transactions' },
-  tax: { title: 'Tax Payments', keys: matching.tax, destination: 'transactions', link: 'Open transactions' },
+  tax: { title: 'Tax payments', keys: matching.tax, destination: 'transactions', link: 'Open transactions' },
   giving: { title: 'Tithe & offering', keys: matching.giving, destination: 'transactions', link: 'Open transactions' },
   family: { title: 'Family support', keys: matching.family, destination: 'transactions', link: 'Open transactions' },
   loans: { title: 'Money lent & repaid', keys: matching.loans, destination: 'transactions', link: 'Open transactions' },
@@ -177,7 +177,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
         </select></label>
         <DetailPanel title={`${tracker.title} categories`} trigger="Matching categories">
           {() => <>
-            {view === 'tax' && <p>Use Tax Payments for taxes paid separately so they match the planner row.</p>}
+            {view === 'tax' && <p>Use Tax payments for taxes paid separately so they match the planner row.</p>}
             <ul>{tracker.keys.map(key => <li key={key}>{key}</li>)}</ul>
             {customCategory && <p>Additional matching category: {customCategory}</p>}
           </>}
@@ -192,7 +192,7 @@ function BudgetActivity({ view, filters, openFinance, openInvestment, trackerCat
   </>;
 }
 
-const reportTabs = [['summary', 'Summary'], ['cashflow', 'Cash Flow'], ['categories', 'Categories'], ['trends', 'Trends'], ['needs', 'Needs, Wants & Debt']] as const;
+const reportTabs = [['summary', 'Summary'], ['cashflow', 'Cash flow'], ['categories', 'Categories'], ['trends', 'Trends'], ['needs', 'Needs, wants & debt']] as const;
 const reportDateValid = (day: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')) return false;
   const date = new Date(`${day}T00:00:00Z`);
@@ -451,7 +451,7 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
         {() => <ReportScope range={range} setRange={setRange} />}
       </DetailPanel>
       {validRange && (view === 'cashflow' || view === 'spending-groups') && <button type="button" className="btn-secondary"
-        onClick={() => openReport(view === 'spending-groups' ? 'needs' : view, range)}>Open in Finance Reports</button>}
+        onClick={() => openReport(view === 'spending-groups' ? 'needs' : view, range)}>Open in Finance reports</button>}
       {validRange
         ? <BudgetActivity key={`${view}:${params.get('tracker_category') ?? ''}`}
           view={view === 'spending-groups' ? 'needs' : view as ActivityView} filters={range} openFinance={openFinance}

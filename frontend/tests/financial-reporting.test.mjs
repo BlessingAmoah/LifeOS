@@ -60,7 +60,7 @@ test('Monthly budget renders exact subtotals, refunds, and signed income and spe
   assert.match(html, /<th scope="row">Offering<\/th>.*?-\$1\.02.*?\$1\.02/);
   assert.match(html, /<th scope="row">Needs<\/th><td>\$20\.00<\/td><td>\$25\.03<\/td><td><strong[^>]*>\$5\.03 over plan/);
   assert.match(html, /<th scope="row">Wants<\/th><td>\$0\.00<\/td><td>-\$1\.02<\/td><td><strong>\$1\.02 remaining/);
-  assert.doesNotMatch(html, /<th scope="row">Tax Payments<\/th>/);
+  assert.doesNotMatch(html, /<th scope="row">Tax payments<\/th>/i);
   assert.match(html, /All categories/);
 });
 
@@ -594,7 +594,7 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   const overviewNav = financeNav(empty);
   assert.match(overviewNav, /aria-pressed="true"[^>]*>Overview<\/button>/);
   assert.equal((overviewNav.match(/aria-pressed="true"/g) ?? []).length, 1);
-  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt Drafts', 'Reports', 'Budget', 'Goals', 'Investments']) {
+  for (const destination of ['Accounts', 'Transactions', 'Payroll', 'Receipt drafts', 'Reports', 'Budget', 'Goals', 'Investments']) {
     assert.ok(overviewNav.includes(`>${destination}</button>`), `${destination} should be visible from Overview`);
   }
   assert.doesNotMatch(empty, /receipts? to review/);
@@ -614,13 +614,13 @@ test('Finance identifies surplus, reporting dates, and absent activity without d
   client.setQueryData(['gmail-receipt-connections', undefined], { available: true, connections: [] });
   client.setQueryData(['finance-receipt-drafts', undefined], []);
   const returned = render('/dashboard/finance?gmail=error');
-  assert.match(financeNav(returned), /aria-pressed="true"[^>]*>Receipt Drafts<\/button>/);
+  assert.match(financeNav(returned), /aria-pressed="true"[^>]*>Receipt drafts<\/button>/);
   assert.match(returned, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
   assert.match(returned, /role="alert">Gmail was not connected/);
   assert.match(returned, /<details><summary>Paste manually<\/summary>/);
   assert.doesNotMatch(empty, /receipt-drafts-title/);
   const direct = render('/dashboard/finance?view=receipts');
-  assert.match(financeNav(direct), /aria-pressed="true"[^>]*>Receipt Drafts<\/button>/);
+  assert.match(financeNav(direct), /aria-pressed="true"[^>]*>Receipt drafts<\/button>/);
   assert.match(direct, /<h2 id="receipt-drafts-title">Receipt drafts<\/h2>/);
   assert.doesNotMatch(direct, /Gmail was not connected/);
   assert.match(render('/dashboard/finance?view=payroll'), /<h2>Payroll<\/h2>/);
@@ -821,6 +821,12 @@ test('Net worth distinguishes unavailable values from genuine zero snapshots', a
   assert.equal(zero.netWorth, '$0.00');
   assert.notEqual(zero.date, 'N/A');
   assert.equal(zero.hasUnavailableValues, false);
+  const large = getNetWorthDisplay({
+    total_assets: '1284500', total_liabilities: '18250.5', net_worth: '-5750.50', snapshot_date: '2026-11-30',
+  });
+  assert.equal(large.assets, '$1,284,500.00');
+  assert.equal(large.liabilities, '$18,250.50');
+  assert.equal(large.netWorth, '-$5,750.50');
 });
 
 test('USD estimates preserve decimal precision and withhold incomplete budget remaining amounts', async (t) => {

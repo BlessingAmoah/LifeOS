@@ -231,7 +231,7 @@ try {
       const bar = await page.locator('.audit-save').boundingBox();
       assert.ok(field && bar && field.y <= 520 && field.y + field.height < bar.y,
         `${width}px: the first editable field should fit above Save; got ${JSON.stringify(field)}`);
-      console.log(`Quarterly Audit at ${width}px: first editable field starts at y=${Math.round(field.y)}`);
+      console.log(`Quarterly audit at ${width}px: first editable field starts at y=${Math.round(field.y)}`);
     }
     await vision.fill('Hope');
     if (width < 768) await button('Plan').tap();

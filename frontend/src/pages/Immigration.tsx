@@ -121,8 +121,8 @@ interface UploadedDocument {
 
 const immigrationViews = [
   { id: 'deadlines', label: 'Deadlines' }, { id: 'appointments', label: 'Appointments' }, { id: 'dashboard', label: 'Overview' },
-  { id: 'status', label: 'Status Timeline' }, { id: 'documents', label: 'Documents' },
-  { id: 'notes', label: 'Case Notes' },
+  { id: 'status', label: 'Status timeline' }, { id: 'documents', label: 'Documents' },
+  { id: 'notes', label: 'Case notes' },
   { id: 'milestones', label: 'Milestones' },
 ] as const;
 type ImmigrationView = typeof immigrationViews[number]['id'];
@@ -1043,7 +1043,7 @@ const Immigration = () => {
           <section className="dashboard-section" aria-labelledby="immigration-overview">
             <div className="immigration-overview-bar">
               <h2 id="immigration-overview">Cases and status</h2>
-              <Link className="btn-secondary" to={viewSearch('status')}>Open Status Timeline</Link>
+              <Link className="btn-secondary" to={viewSearch('status')}>Open status timeline</Link>
             </div>
             <div className="daily-actions immigration-case-filters" role="group" aria-label="Case filter">
               {([['all', 'All open cases'], ['active', 'Active status'], ['pending', 'Pending cases']] as const).map(([id, label]) =>
@@ -1106,7 +1106,7 @@ const Immigration = () => {
                   {status.end_date && ` to ${calendarLabel(statusDate(status.end_date))}`}
                 </li>)}
               </ul> : !statusLoading && !statusError && <p>No status records for this view.</p>}
-              <Link to={viewSearch('status')} onClick={close}>Open Status Timeline</Link>
+              <Link to={viewSearch('status')} onClick={close}>Open status timeline</Link>
             </>}</DetailPanel>
             </div>
           </section>
@@ -1254,12 +1254,12 @@ const Immigration = () => {
               <h3>{isEditing ? 'Edit document' : 'Add document to checklist'}</h3>
               {notice?.error && <ErrorMessage message={notice.message} onDismiss={() => setNotice('documents')} />}
               <div className="form-group">
-                <label htmlFor="immigration-document-name">Document Name *</label>
+                <label htmlFor="immigration-document-name">Document name *</label>
                 <input id="immigration-document-name" autoFocus type="text" {...registerDocument('document_name', { required: true })} placeholder="e.g., Passport, I-20, I-94" />
               </div>
               <div className="status-form-grid">
                 <div className="form-group">
-                  <label htmlFor="immigration-document-stage">Required For Stage</label>
+                  <label htmlFor="immigration-document-stage">Required for stage</label>
                   <input id="immigration-document-stage" type="text" {...registerDocument('required_for_stage')} placeholder="e.g., H-1B application" />
                 </div>
                 <div className="form-group">
@@ -1395,7 +1395,7 @@ const Immigration = () => {
               <div className="deadline-form-grid">
                 <div className="form-group">
                   <label htmlFor="deadline-type">Deadline type *</label>
-                  <input id="deadline-type" type="text" required autoFocus {...registerDeadline('deadline_type', { required: true })} placeholder="e.g., Filing Deadline, Biometrics, Renewal" />
+                  <input id="deadline-type" type="text" required autoFocus {...registerDeadline('deadline_type', { required: true })} placeholder="e.g., Filing deadline, biometrics, renewal" />
                 </div>
                 <div className="form-group">
                   <label htmlFor="deadline-date">Deadline date *</label>
@@ -1455,19 +1455,19 @@ const Immigration = () => {
               </div>
               <div className="status-form-grid">
                 <div className="form-group">
-                  <label htmlFor="immigration-private-type">Document Type *</label>
-                  <input id="immigration-private-type" type="text" name="document_type" required placeholder="e.g., Passport, I-20, I-94, Receipt, Approval Notice" />
+                  <label htmlFor="immigration-private-type">Document type *</label>
+                  <input id="immigration-private-type" type="text" name="document_type" required placeholder="e.g., Passport, I-20, I-94, receipt, approval notice" />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="immigration-private-stage">Linked Stage</label>
+                  <label htmlFor="immigration-private-stage">Linked stage</label>
                   <input id="immigration-private-stage" type="text" name="linked_stage" placeholder="Which stage/case this document is for" />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="immigration-private-uploaded">Uploaded Date</label>
+                  <label htmlFor="immigration-private-uploaded">Uploaded date</label>
                   <input id="immigration-private-uploaded" type="date" name="uploaded_date" defaultValue={today} />
                 </div>
                 <div className="form-group">
-                  <label htmlFor="immigration-private-expiry">Expiry Date</label>
+                  <label htmlFor="immigration-private-expiry">Expiry date</label>
                   <input id="immigration-private-expiry" type="date" name="expiry_date" />
                 </div>
               </div>

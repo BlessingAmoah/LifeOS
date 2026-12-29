@@ -497,7 +497,7 @@ try {
     await layout.page.waitForURL(url => url.searchParams.get('record') === 'read');
     await layout.page.goBack();
     await checkIn.and(layout.page.locator(':focus')).waitFor();
-    assert.equal(await jump.getByRole('list', { name: 'Recently opened' }).getByRole('link', { name: 'Planner Habits' }).getAttribute('href'),
+    assert.equal(await jump.getByRole('list', { name: 'Recently opened' }).getByRole('link', { name: 'Planner habits' }).getAttribute('href'),
       '/dashboard/planner/habits');
     const manageFavorites = jump.getByRole('button', { name: 'Manage favorites' });
     await manageFavorites.click();
@@ -506,22 +506,22 @@ try {
       await favoritesDialog.getByLabel('Section to pin').selectOption(path);
       await favoritesDialog.getByRole('button', { name: 'Pin favorite' }).click();
     }
-    const moveCalendar = favoritesDialog.getByRole('button', { name: 'Move Planner Calendar up' });
+    const moveCalendar = favoritesDialog.getByRole('button', { name: 'Move Planner calendar up' });
     await moveCalendar.press('Enter');
     await moveCalendar.and(layout.page.locator(':focus')).waitFor();
     await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
     await manageFavorites.and(layout.page.locator(':focus')).waitFor();
     const favorites = jump.getByRole('list', { name: 'Favorites' });
-    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar', 'Finance']);
+    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner calendar', 'Finance']);
     const findSection = jump.getByRole('button', { name: 'Find a section' });
     await findSection.click();
     const homeFinder = layout.page.getByRole('dialog', { name: 'Find a section' });
     await homeFinder.getByRole('searchbox').fill('quarterly audit');
-    await homeFinder.getByRole('link', { name: /^Quarterly Audit/ }).click();
+    await homeFinder.getByRole('link', { name: /^Quarterly audit/ }).click();
     await layout.page.waitForURL('**/dashboard/quarterly-audit');
     await layout.page.goBack();
     await findSection.and(layout.page.locator(':focus')).waitFor();
-    await jump.getByRole('list', { name: 'Recently opened' }).getByRole('link', { name: 'Quarterly Audit' }).waitFor();
+    await jump.getByRole('list', { name: 'Recently opened' }).getByRole('link', { name: 'Quarterly audit' }).waitFor();
     await expense.click();
     const expenseForm = layout.page.getByRole('dialog', { name: 'Log an expense' });
     await expenseForm.getByLabel('Amount (USD)').and(layout.page.locator(':focus')).waitFor();
@@ -544,18 +544,18 @@ try {
     await actionSettings.getByRole('button', { name: 'Close details' }).click();
     await layout.page.reload();
     await allActions.waitFor();
-    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar', 'Finance']);
+    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner calendar', 'Finance']);
     await manageFavorites.click();
     await favoritesDialog.getByRole('button', { name: 'Unpin Finance' }).click();
     await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
-    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner Calendar']);
+    assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner calendar']);
     const pinned = sideCard.getByRole('group', { name: 'Pinned shortcuts' }).locator(':scope > :is(a, button)');
     assert.deepEqual(await pinned.allTextContents(), ['New journal entry', 'New task', 'Health check-in']);
     await allActions.press('Enter');
     const library = layout.page.getByRole('dialog', { name: 'All actions' });
     const actionSearch = library.getByRole('searchbox', { name: 'Search actions' });
     await actionSearch.and(layout.page.locator(':focus')).waitFor();
-    assert.equal(await library.getByRole('link', { name: /^Open Quarterly Audit/ }).getAttribute('href'), '/dashboard/quarterly-audit');
+    assert.equal(await library.getByRole('link', { name: /^Open Quarterly audit/ }).getAttribute('href'), '/dashboard/quarterly-audit');
     await actionSearch.fill('not found');
     await library.getByText(/No actions match/).waitFor();
     await actionSearch.fill('finance receipts');
@@ -674,10 +674,10 @@ try {
       await live.page.goto(`${origin}/dashboard`);
       await health.scrollIntoViewIfNeeded();
       await health.getByText('Loading health logs…').waitFor();
-      for (const name of ['Employment', 'Christian Life', 'Personal Growth']) await tile(live.page, name).scrollIntoViewIfNeeded();
+      for (const name of ['Employment', 'Christian life', 'Personal growth']) await tile(live.page, name).scrollIntoViewIfNeeded();
       await tile(live.page, 'Employment').getByText('Active goal: Update portfolio').waitFor();
-      await tile(live.page, 'Christian Life').getByText('1 saved reflection', { exact: true }).waitFor();
-      await tile(live.page, 'Personal Growth').getByText('2 saved reflections', { exact: true }).waitFor();
+      await tile(live.page, 'Christian life').getByText('1 saved reflection', { exact: true }).waitFor();
+      await tile(live.page, 'Personal growth').getByText('2 saved reflections', { exact: true }).waitFor();
     } finally {
       releaseHealth();
     }
@@ -726,12 +726,12 @@ try {
     await retryPayments.click();
     await retryPayments.waitFor({ state: 'hidden' });
     await partial.getByRole('link', { name: 'Deadline 2026-12-31' }).waitFor();
-    for (const name of ['Health', 'Christian Life', 'Employment', 'Personal Growth']) await tile(alternate.page, name).scrollIntoViewIfNeeded();
+    for (const name of ['Health', 'Christian life', 'Employment', 'Personal growth']) await tile(alternate.page, name).scrollIntoViewIfNeeded();
     await tile(alternate.page, 'Health').getByText('No health logs yet').waitFor();
-    await tile(alternate.page, 'Christian Life').getByText('No reflections saved yet').waitFor();
+    await tile(alternate.page, 'Christian life').getByText('No reflections saved yet').waitFor();
     await tile(alternate.page, 'Employment').getByText('Career goals unavailable').waitFor();
-    const growthTile = tile(alternate.page, 'Personal Growth');
-    await growthTile.getByText('Personal Growth reflections unavailable').waitFor();
+    const growthTile = tile(alternate.page, 'Personal growth');
+    await growthTile.getByText('Personal growth reflections unavailable').waitFor();
     Object.assign(growthFixture, { status: 200, json: { reflection_count: 2 } });
     await growthTile.getByRole('button', { name: 'Retry', exact: true }).click();
     await growthTile.getByText('2 saved reflections', { exact: true }).waitFor();
@@ -1046,7 +1046,7 @@ try {
     await homeShortcuts.getByRole('button', { name: 'New journal entry' }).waitFor();
     await page.getByRole('button', { name: 'All actions', exact: true }).click();
     const remainingActions = page.getByRole('dialog', { name: 'All actions', exact: true });
-    await remainingActions.getByRole('link', { name: /^Open Quarterly Audit/ }).waitFor();
+    await remainingActions.getByRole('link', { name: /^Open Quarterly audit/ }).waitFor();
     assert.equal(await remainingActions.getByRole('button', { name: /^Log an expense/ }).count(), 0);
     assert.equal(await remainingActions.getByRole('link', { name: /^Review receipts/ }).count(), 0);
     await remainingActions.getByRole('button', { name: 'Close details' }).click();

@@ -156,7 +156,7 @@ export default function ImmigrationCaseNotes({ notes, loading, readError, today,
 
   return <section className="immigration-case-notes" aria-labelledby={`${filterId}-heading`}>
     <div className="immigration-note-toolbar">
-      <div><h2 id={`${filterId}-heading`}>Case Notes</h2><p className="deadline-meta">Find advice, calls, and case updates.</p></div>
+      <div><h2 id={`${filterId}-heading`}>Case notes</h2><p className="deadline-meta">Find advice, calls, and case updates.</p></div>
       <button ref={addButton} type="button" className="btn-primary" aria-haspopup="dialog" disabled={loading || !!readError}
         onClick={() => { readerTrigger.current = null; startEditor(); }}>Add note</button>
     </div>

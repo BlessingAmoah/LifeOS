@@ -218,7 +218,7 @@ export default function HealthHistory({ logs, year, ready, editing, saved, onOpe
             <p>{year ? `Export period: ${year}` : 'Export period: Recent logs'}. The text search does not limit exports.</p>
             <div className="health-history-bar">
               <ExportButtons onCsv={() => exportHealthLogsToCSV(logs)}
-                onPdf={() => exportToPDF('Health Logs', logs.map(log => ({
+                onPdf={() => exportToPDF('Health logs', logs.map(log => ({
                   ...log, movement: healthMetrics(log).find(metric => metric.label === 'Movement')?.value,
                 })), [
                   { key: 'logged_on', label: 'Date' },

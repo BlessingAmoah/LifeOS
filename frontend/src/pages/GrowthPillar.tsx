@@ -103,7 +103,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
 }) {
   const christian = pillar === 'christian_life';
   const identityOnly = section === 'identity';
-  const title = christian ? 'Christian Life' : 'Personal Growth';
+  const title = christian ? 'Christian life' : 'Personal growth';
   const endpoint = `/stewardship/growth/${pillar}/reflections`;
   const today = useLocalCalendarDate();
   const client = useQueryClient();
@@ -331,7 +331,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     <nav className="growth-related reflection-panel" aria-labelledby="growth-related-title">
       <h2 id="growth-related-title">Keep reflecting</h2>
       <div>
-        <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}><strong>Quarterly Audit</strong></Link>
+        <Link to={`/dashboard/quarterly-audit?pillar=${pillar}`}><strong>Quarterly audit</strong></Link>
         <Link to={`/dashboard/evidence-of-grace?pillar=${pillar}`}><strong>Grace Log</strong></Link>
       </div>
     </nav>

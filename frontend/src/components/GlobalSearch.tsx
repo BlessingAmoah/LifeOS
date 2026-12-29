@@ -104,7 +104,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
       document: 'Document',
       project: 'Project',
       transaction: 'Transaction',
-      career_goal: 'Career Goal',
+      career_goal: 'Career goal',
       skill: 'Skill',
       practice: 'Practice',
       book: 'Book',
@@ -192,7 +192,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
       onClick={event => { if (event.target === event.currentTarget) dismiss(); }}>
       <div className="global-search-content">
         <div className="global-search-header">
-          <h2 id="global-search-title">{onDocumentSelect ? 'Search all folders' : 'Global Search'}</h2>
+          <h2 id="global-search-title">{onDocumentSelect ? 'Search all folders' : 'Global search'}</h2>
           <button type="button" onClick={dismiss} className="close-button" aria-label="Close search">×</button>
         </div>
 

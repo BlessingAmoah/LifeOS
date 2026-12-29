@@ -72,21 +72,21 @@ const financeMore = [
   { label: 'Accounts and assets', items: [
     { id: 'accounts', label: 'Accounts' },
     { id: 'investments', label: 'Investments' },
-    { id: 'networth', label: 'Net Worth' },
+    { id: 'networth', label: 'Net worth' },
     { id: 'insurance', label: 'Insurance' },
   ] },
   { label: 'Reports', items: [
     { id: 'reports', label: 'Reports' },
-    { id: 'review', label: 'Manual Review' },
-    { id: 'categories', label: 'Category Catalog' },
+    { id: 'review', label: 'Manual review' },
+    { id: 'categories', label: 'Category catalog' },
   ] },
-  { label: 'Imports & Receipts', items: [
+  { label: 'Imports & receipts', items: [
     { id: 'transactions', label: 'Import statement', panel: 'import' },
     { id: 'transactions', label: 'Import history', panel: 'history' },
-    { id: 'receipts', label: 'Receipt Drafts' },
-    { id: 'expense-receipts', label: 'Expense Drafts' },
+    { id: 'receipts', label: 'Receipt drafts' },
+    { id: 'expense-receipts', label: 'Expense drafts' },
     { id: 'bills', label: 'Bills' },
-    { id: 'scheduled-payments', label: 'Scheduled Payments & Transfers' },
+    { id: 'scheduled-payments', label: 'Scheduled payments & transfers' },
     { id: 'payroll', label: 'Payroll' },
   ] },
 ] as const;
@@ -296,7 +296,7 @@ function FinancialReportScope({ year, report }: { year: number | null; report: '
   const cashFlow = report === 'cashflow';
   return <div className="section-help">
     <span className="finance-badge">{year ?? 'All dates'} · {cashFlow ? 'Monthly · USD income and expenses' : 'USD · All categories'}</span>
-    <ShortHelp term={cashFlow ? 'Cash Flow scope' : 'Financial Summary scope'}>
+    <ShortHelp term={cashFlow ? 'Cash flow scope' : 'Financial summary scope'}>
       {`Transfers and non-USD transactions are excluded. No currency conversion is applied.${
         cashFlow ? '' : ' Net cash flow is income minus expenses after recorded refunds.'
       }`}
@@ -1725,7 +1725,7 @@ const Financial = () => {
                     </>}
                   </DetailPanel>}
                   <button type="button" className="btn-secondary"
-                    onClick={() => selectFinanceView('categories')}>Category Catalog</button>
+                    onClick={() => selectFinanceView('categories')}>Category catalog</button>
                   {!invalidDateRange && !transactionQuery.isError && !!transactionTotal &&
                     (['csv', 'pdf'] as const).map(format =>
                       <button key={format} type="button" className="btn-secondary" disabled={transactionExport.isPending}
@@ -1749,7 +1749,7 @@ const Financial = () => {
                   </button>
                   <button type="button" className="btn-secondary" aria-labelledby="review-transaction-expenses"
                     aria-describedby="review-transaction-expenses-help" onClick={() => selectFinanceView('expense-receipts', undefined, true)}>
-                    <strong id="review-transaction-expenses">Expense Drafts</strong>
+                    <strong id="review-transaction-expenses">Expense drafts</strong>
                     <small id="review-transaction-expenses-help">Compare receipts with saved transactions before adding anything.</small>
                   </button>
                   <button type="button" className="btn-secondary" aria-labelledby="review-transaction-imports"
@@ -1865,7 +1865,7 @@ const Financial = () => {
               <section className="finance-overview-panel finance-overview-limits" aria-labelledby="overview-limits">
                 <div className="finance-overview-panel-heading">
                   <h3 id="overview-limits">Recurring limits</h3>
-                  <Link to="?view=budgets&budget=limits">Open Budget <span aria-hidden="true">→</span></Link>
+                  <Link to="?view=budgets&budget=limits">Open budget <span aria-hidden="true">→</span></Link>
                 </div>
                 {overviewLimits.length ? <>
                   {[...overviewLimits].sort((a, b) => b.percentage_used - a.percentage_used).slice(0, 2).map(budget => (
@@ -1885,7 +1885,7 @@ const Financial = () => {
               <section className="finance-overview-panel finance-overview-goals" aria-labelledby="overview-goals">
                 <div className="finance-overview-panel-heading">
                   <h3 id="overview-goals">Savings goals</h3>
-                  <button type="button" onClick={() => selectFinanceView('goals')}>Open Goals <span aria-hidden="true">→</span></button>
+                  <button type="button" onClick={() => selectFinanceView('goals')}>Open goals <span aria-hidden="true">→</span></button>
                 </div>
                 {overviewGoals.length ? overviewGoals.slice(0, 1).map(goal => (
                   <div className="finance-overview-progress" key={goal.id}>
@@ -1935,7 +1935,7 @@ const Financial = () => {
             />
           ) : cashFlow && cashFlow.length > 0 ? (
             <div className="cashflow-view">
-              <h2>Cash Flow Overview</h2>
+              <h2>Cash flow overview</h2>
               <FinancialReportScope year={historyYear} report="cashflow" />
               <MonthlyComparison months={cashFlow} />
             </div>
@@ -2166,10 +2166,10 @@ const Financial = () => {
                 </div>
               ) : <>
               <div className="form-group">
-                <label>Payment Method</label>
+                <label>Payment method</label>
                 <input
                   type="text"
-                  placeholder="e.g., Credit Card, Cash, Bank Transfer"
+                  placeholder="e.g., Credit card, cash, bank transfer"
                   {...registerTransaction('payment_method')}
                 />
               </div>
@@ -2179,7 +2179,7 @@ const Financial = () => {
                   <option value="">Select account</option>
                   <option value="checking">Checking</option>
                   <option value="savings">Savings</option>
-                  <option value="credit_card">Credit Card</option>
+                  <option value="credit_card">Credit card</option>
                   <option value="cash">Cash</option>
                   <option value="other">Other</option>
                 </select>
@@ -2388,7 +2388,7 @@ const Financial = () => {
             </>
           ) : hasTransactionFilters ? (
             <EmptyState title="No matching transactions" message="Try a different search or clear the filters."
-              actionLabel={statementScope ? 'Clear Filters' : undefined} onAction={statementScope ? clearTransactionFilters : undefined} />
+              actionLabel={statementScope ? 'Clear filters' : undefined} onAction={statementScope ? clearTransactionFilters : undefined} />
           ) : (
             <EmptyState
               icon="💰"
@@ -2563,7 +2563,7 @@ const Financial = () => {
         <>
           <div className="budget-workspace-heading finance-goals-workspace-heading">
             <div className="finance-goals-heading">
-              <h2>Financial Goals</h2>
+              <h2>Financial goals</h2>
               <p className="finance-muted">Savings and debt targets.</p>
             </div>
             {!showGoalForm && !showPlanForm && <button type="button" className="btn-primary" aria-expanded={chooseGoalType}
@@ -2583,10 +2583,10 @@ const Financial = () => {
               <h3>{isEditing ? 'Edit savings goal' : 'New savings goal'}</h3>
               {goalDuplicates(watchGoal('name') ?? '', watchGoal('currency'), selectedGoal?.id)}
               <div className="form-group">
-                <label>Goal Name *</label>
+                <label>Goal name *</label>
                 <input
                   type="text"
-                  placeholder="e.g., Emergency Fund, Vacation, House Down Payment"
+                  placeholder="e.g., Emergency fund, vacation, house down payment"
                   {...registerGoal('name', { required: true })}
                 />
               </div>
@@ -2599,7 +2599,7 @@ const Financial = () => {
                 )}
               </div>
               <div className="form-group">
-                <label>Target Amount *</label>
+                <label>Target amount *</label>
                 <input
                   type="number"
                   step="0.01"
@@ -2608,7 +2608,7 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Manual Current Amount</label>
+                <label>Manual current amount</label>
                 <input
                   type="number"
                   step="0.01"
@@ -2617,7 +2617,7 @@ const Financial = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Target Date</label>
+                <label>Target date</label>
                 <input
                   type="date"
                   {...registerGoal('target_date')}
@@ -2772,10 +2772,10 @@ const Financial = () => {
                 <select {...registerInvestment('type', { required: true })}>
                   <option value="stock">Stock</option>
                   <option value="bond">Bond</option>
-                  <option value="mutual_fund">Mutual Fund</option>
+                  <option value="mutual_fund">Mutual fund</option>
                   <option value="etf">ETF</option>
                   <option value="crypto">Cryptocurrency</option>
-                  <option value="real_estate">Real Estate</option>
+                  <option value="real_estate">Real estate</option>
                   <option value="other">Other</option>
                 </select>
               </div>
@@ -2821,7 +2821,7 @@ const Financial = () => {
                   disabled={!enteredInvestmentPrice} {...registerInvestment('valuation_date')} />
               </div>
               <div className="form-group">
-                <label>Purchase Date *</label>
+                <label>Purchase date *</label>
                 <input type="date" {...registerInvestment('purchase_date', { required: true })} />
               </div>
               <div className="form-group">
@@ -2863,7 +2863,7 @@ const Financial = () => {
       {viewMode === 'networth' && (
         <>
           <div className="finance-overview-title">
-            <h2>Net Worth</h2>
+            <h2>Net worth</h2>
             <p className="finance-muted">Review recorded balances and saved snapshots.</p>
           </div>
           <LiveNetWorth reportingDate={reportingDate} />
@@ -2873,7 +2873,7 @@ const Financial = () => {
               <h3 id="manual-snapshot-heading">Saved manual snapshots</h3>
               <DetailPanel title="Snapshot and live net worth" trigger="ⓘ" triggerLabel="About net worth snapshots">
                 {() => <p>A snapshot keeps the assets and liabilities you entered for that date.
-                  It does not update or feed into Live Net Worth, which uses the latest recorded account and investment balances and can differ as those balances change.</p>}
+                  It does not update or feed into Live net worth, which uses the latest recorded account and investment balances and can differ as those balances change.</p>}
               </DetailPanel>
             </div>
             <p className="finance-muted">Manual snapshots record the totals you entered. They do not change your live balances.</p>
@@ -2883,15 +2883,15 @@ const Financial = () => {
             <form onSubmit={handleNetWorthSubmit(onNetWorthSubmit)} className="financial-form">
               <h4>{isEditing ? 'Edit net worth snapshot' : 'New net worth snapshot'}</h4>
               <div className="form-group">
-                <label htmlFor="snapshot-date">Snapshot Date *</label>
+                <label htmlFor="snapshot-date">Snapshot date *</label>
                 <input id="snapshot-date" type="date" autoFocus {...registerNetWorth('snapshot_date', { required: true })} />
               </div>
               <div className="form-group">
-                <label htmlFor="snapshot-assets">Total Assets *</label>
+                <label htmlFor="snapshot-assets">Total assets *</label>
                 <input id="snapshot-assets" type="number" step="0.01" min="0" {...registerNetWorth('total_assets', { required: true, valueAsNumber: true })} placeholder="Total value of all assets" />
               </div>
               <div className="form-group">
-                <label htmlFor="snapshot-liabilities">Total Liabilities *</label>
+                <label htmlFor="snapshot-liabilities">Total liabilities *</label>
                 <input id="snapshot-liabilities" type="number" step="0.01" min="0" {...registerNetWorth('total_liabilities', { required: true, valueAsNumber: true })} placeholder="Total value of all debts/liabilities" />
               </div>
               <div className="form-group">
@@ -2985,14 +2985,14 @@ const Financial = () => {
               }}>
                 <div className="financial-plan-fields">
                   <div>
-                    <label htmlFor="financial-plan-type">Plan Type *</label>
+                    <label htmlFor="financial-plan-type">Plan type *</label>
                     <select id="financial-plan-type" autoFocus name="plan_type" required value={planType} onChange={event => setPlanType(event.target.value)}>
                       <option value="">Select type</option>
                       <option value="retirement">Retirement</option>
                       <option value="education">Education</option>
-                      <option value="major_purchase">Major Purchase</option>
-                      <option value="emergency_fund">Emergency Fund</option>
-                      <option value="debt_payoff">Debt Payoff</option>
+                      <option value="major_purchase">Major purchase</option>
+                      <option value="emergency_fund">Emergency fund</option>
+                      <option value="debt_payoff">Debt payoff</option>
                       <option value="investment">Investment</option>
                       <option value="other">Other</option>
                     </select>
@@ -3002,23 +3002,23 @@ const Financial = () => {
                     <input id="financial-plan-title" type="text" name="title" required value={planName} onChange={event => setPlanName(event.target.value)} />
                   </div>
                   <div>
-                    <label htmlFor="financial-plan-target">Target Amount *</label>
+                    <label htmlFor="financial-plan-target">Target amount *</label>
                     <input id="financial-plan-target" type="number" name="target_amount" step="0.01" min="0" required defaultValue={selectedPlan?.target_amount || ''} />
                   </div>
                   <div>
-                    <label htmlFor="financial-plan-current">{planType === 'debt_payoff' ? 'Amount paid down (USD)' : 'Current Amount (USD)'}</label>
+                    <label htmlFor="financial-plan-current">{planType === 'debt_payoff' ? 'Amount paid down (USD)' : 'Current amount (USD)'}</label>
                     <input id="financial-plan-current" type="number" name="current_amount" step="0.01" min="0" defaultValue={selectedPlan?.current_amount || 0} />
                   </div>
                   <div>
-                    <label htmlFor="financial-plan-date">Target Date</label>
+                    <label htmlFor="financial-plan-date">Target date</label>
                     <input id="financial-plan-date" type="date" name="target_date" defaultValue={selectedPlan?.target_date?.slice(0, 10) || ''} />
                   </div>
                   <div>
-                    <label htmlFor="financial-plan-contribution">Monthly Contribution</label>
+                    <label htmlFor="financial-plan-contribution">Monthly contribution</label>
                     <input id="financial-plan-contribution" type="number" name="monthly_contribution" step="0.01" min="0" defaultValue={selectedPlan?.monthly_contribution || ''} />
                   </div>
                   <div>
-                    <label htmlFor="financial-plan-interest">Interest Rate (%)</label>
+                    <label htmlFor="financial-plan-interest">Interest rate (%)</label>
                     <input id="financial-plan-interest" type="number" name="interest_rate" step="0.01" min="0" max="100" defaultValue={selectedPlan?.interest_rate || 0} />
                   </div>
                   <div>

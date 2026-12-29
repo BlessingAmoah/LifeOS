@@ -40,16 +40,16 @@ try {
       assert.equal(await page.locator('.layout-body').getByRole('heading', { name: 'LifeOS', exact: true }).count(), 0);
       const sectionToggle = bottom.getByRole('button', { name: 'More', exact: true });
       const account = page.getByRole('button', { name: 'Account options' });
-      const search = page.getByRole('button', { name: 'Global Search' });
+      const search = page.getByRole('button', { name: 'Global search' });
       const profile = page.locator('#navbar-account-options').getByRole('link', { name: 'Settings', exact: true });
       await search.click();
-      await page.getByRole('dialog', { name: /Global Search/ }).waitFor();
+      await page.getByRole('dialog', { name: /Global search/ }).waitFor();
       await page.keyboard.press('Escape');
       await search.and(page.locator(':focus')).waitFor();
       if (!mobile) {
         await search.getByText('Search LifeOS', { exact: true }).waitFor();
         await page.keyboard.press('Control+k');
-        await page.getByRole('dialog', { name: 'Global Search' }).getByRole('textbox', { name: 'Search LifeOS' }).and(page.locator(':focus')).waitFor();
+        await page.getByRole('dialog', { name: 'Global search' }).getByRole('textbox', { name: 'Search LifeOS' }).and(page.locator(':focus')).waitFor();
         await page.keyboard.press('Escape');
       }
       if (mobile) {
@@ -69,7 +69,7 @@ try {
         assert.ok(await sectionToggle.evaluate(element => element === document.activeElement));
         await sectionToggle.press('Enter');
         await sheet.getByText('Current: Planner · Tasks', { exact: true }).waitFor();
-        for (const name of ['Health', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth', 'Grace Log', 'Quarterly Audit', 'Settings']) {
+        for (const name of ['Health', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian life', 'Personal growth', 'Grace Log', 'Quarterly audit', 'Settings']) {
           const link = sheet.getByRole('link', { name, exact: true });
           const box = await link.boundingBox();
           assert.ok(await link.getAttribute('href') && box.height >= 44 && box.width >= 44);
@@ -79,7 +79,7 @@ try {
           await sectionToggle.click();
           const sectionSearch = sheet.getByRole('searchbox', { name: 'Search sections and views' });
           await sectionSearch.fill('planner calendar');
-          const result = sheet.getByRole('link', { name: /^Planner Calendar/ });
+          const result = sheet.getByRole('link', { name: /^Planner calendar/ });
           await result.click();
           await page.waitForURL('**/dashboard/planner/calendar');
           await sheet.waitFor({ state: 'hidden' });
@@ -107,11 +107,11 @@ try {
         await field.fill('unknown synthetic section');
         await finder.getByText('No matching sections or views.').waitFor();
         await field.fill('finance manual review');
-        assert.equal(await finder.getByRole('link', { name: /^Manual Review/ }).getAttribute('href'), '/dashboard/finance?view=review');
+        assert.equal(await finder.getByRole('link', { name: /^Manual review/ }).getAttribute('href'), '/dashboard/finance?view=review');
         await field.press('Escape');
         await find.and(page.locator(':focus')).waitFor();
         assert.deepEqual(await sections.getByRole('link').allTextContents().then(labels => labels.map(label => label.replace(/^[^\p{L}]+/u, ''))),
-          ['Dashboard', 'Planner', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian Life', 'Personal Growth', 'Settings']);
+          ['Dashboard', 'Planner', 'Journal', 'Health', 'Finance', 'Employment', 'Documents', 'Immigration', 'Identity', 'Christian life', 'Personal growth', 'Settings']);
         for (const [group, count] of [['Daily', 3], ['Management', 4], ['Growth', 3]]) {
           assert.equal(await sections.getByRole('group', { name: group, exact: true }).getByRole('link').count(), count);
         }
@@ -134,9 +134,9 @@ try {
         await page.keyboard.press('Escape');
         await page.locator('.sidebar-section-label').waitFor({ state: 'hidden' });
         await page.setViewportSize({ width, height: 380 });
-        const last = sections.getByRole('link', { name: 'Personal Growth', exact: true });
+        const last = sections.getByRole('link', { name: 'Personal growth', exact: true });
         await last.focus();
-        await page.locator('.sidebar-section-label').getByText('Personal Growth', { exact: true }).waitFor();
+        await page.locator('.sidebar-section-label').getByText('Personal growth', { exact: true }).waitFor();
         const [sidebar, link] = await Promise.all([page.locator('.sidebar').boundingBox(), last.boundingBox()]);
         assert.ok(link.y >= sidebar.y && link.y + link.height <= 380 && link.height >= 44,
           'Keyboard focus should scroll the last destination into a short viewport');
@@ -458,9 +458,9 @@ try {
     await page.waitForURL(`**/documents?folder=${folder}`);
     await page.reload();
     await page.locator('[aria-current="location"]').getByText('Fixture documents').waitFor();
-    await page.getByRole('button', { name: 'Global Search' }).click();
+    await page.getByRole('button', { name: 'Global search' }).click();
     await page.getByRole('textbox', { name: 'Search LifeOS' }).fill('Fixture');
-    const search = page.getByRole('dialog', { name: 'Global Search' });
+    const search = page.getByRole('dialog', { name: 'Global search' });
     const planner = search.locator('.search-results-group').filter({ has: page.getByRole('heading', { name: 'Planner' }) });
     const plannerFilter = search.getByRole('button', { name: /Planner/ });
     const journalFilter = search.getByRole('button', { name: /Journal/ });
@@ -498,7 +498,7 @@ try {
     assert.notEqual(new URL(page.url()).pathname, '/dashboard');
     journalSearchMissing = false;
     await search.getByRole('button', { name: 'Close search' }).click();
-    await page.getByRole('button', { name: 'Global Search' }).click();
+    await page.getByRole('button', { name: 'Global search' }).click();
     await search.getByRole('textbox', { name: 'Search LifeOS' }).fill('Fixture');
     await searchEntry.click();
     await page.getByRole('textbox', { name: 'Entry body' }).waitFor();
@@ -544,7 +544,7 @@ try {
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('button', { name: 'Resume draft' }).waitFor({ state: 'hidden' });
     await go('planner?view=goals');
-    const goals = page.getByRole('region', { name: 'My Goals' });
+    const goals = page.getByRole('region', { name: 'My goals' });
     await goals.getByRole('link', { name: 'Review next steps' }).waitFor();
     await goals.getByText('Could not load financial plans. Available goals are shown.', { exact: true }).waitFor();
     assert.equal(await goals.getByRole('link', { name: 'Emergency reserve' }).count(), 1);
@@ -654,7 +654,7 @@ try {
     await page.getByRole('alertdialog', { name: 'Unsaved changes' }).getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('dialog', { name: 'Book Archive reflection' }).getByRole('button', { name: 'Close reflection' }).click();
     await page.setViewportSize(desktop);
-    await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Christian Life', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('link', { name: 'Christian life', exact: true }).click();
     const lastReflection = page.getByRole('region', { name: 'Last reflection' });
     await lastReflection.getByText('Rule of Life · Upward').waitFor();
     await lastReflection.getByRole('button', { name: 'Read latest reflection' }).waitFor();
@@ -678,7 +678,7 @@ try {
     await page.getByRole('heading', { name: 'Core Identity' }).waitFor();
     const shortcut = async name => {
       await go('documents');
-      await page.locator('summary[aria-label="Global Add"]').press('Enter');
+      await page.locator('summary[aria-label="Global add"]').press('Enter');
       await page.locator('.workspace-add').getByRole(['Task', 'Expense', 'Journal entry'].includes(name) ? 'button' : 'link',
         { name, exact: true }).click();
     };
@@ -703,7 +703,7 @@ try {
       assert.equal(await field.inputValue(), value);
       await submit.click();
       await page.getByRole('status').filter({ hasText: notice }).waitFor();
-      await page.locator('summary[aria-label="Global Add"]').and(page.locator(':focus')).waitFor();
+      await page.locator('summary[aria-label="Global add"]').and(page.locator(':focus')).waitFor();
       await page.waitForURL('**/dashboard/documents');
     };
     for (const [name, type] of [['Task', 'task'], ['Habit', 'habit']]) {

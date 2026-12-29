@@ -96,7 +96,7 @@ const withoutDefaultAlignment = ({ attrs, content, ...node }: JSONContent): JSON
   return { ...node, ...(kept && Object.keys(kept).length && { attrs: kept }), ...(content && { content: content.map(withoutDefaultAlignment) }) };
 };
 const relatedModules = {
-  identity: 'Identity', personal: 'Personal Growth', 'christian-life': 'Christian Life', employment: 'Employment',
+  identity: 'Identity', personal: 'Personal growth', 'christian-life': 'Christian life', employment: 'Employment',
   finance: 'Finance', health: 'Health', immigration: 'Immigration', 'evidence-of-grace': 'Grace Log',
 } as const;
 const relatedModule = (value: unknown): keyof typeof relatedModules | undefined =>

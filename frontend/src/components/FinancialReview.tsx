@@ -44,10 +44,10 @@ export default function FinancialReview({ initialDate }: { initialDate: string }
       return next;
     }, { replace: true });
   };
-  return <section className="financial-review" aria-label="Financial Review">
+  return <section className="financial-review" aria-label="Financial review">
     <header className="review-header">
       <div className="finance-overview-title">
-        <h2>Manual Financial Review</h2>
+        <h2>Manual financial review</h2>
         <p className="finance-muted">Manual worksheet · Not linked to transactions</p>
       </div>
       <div className="review-controls">

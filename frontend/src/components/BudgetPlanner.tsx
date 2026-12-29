@@ -82,7 +82,7 @@ function ManualActual({ line, selection, close }: { line: BudgetLine; selection:
         <input required inputMode="decimal" pattern={amountPattern.source.slice(1, -1)} value={amount}
           disabled={save.isPending} onChange={event => setAmount(event.target.value)} />
       </label>
-      <small>Planner only. Matching transactions replace this amount, never add to it. Financial Review and source records won’t change.</small>
+      <small>Planner only. Matching transactions replace this amount, never add to it. Financial review and source records won’t change.</small>
       <button className="btn-primary" disabled={save.isPending || amount === line.manual_actual}>
         {line.manual_actual == null ? 'Save manual actual' : 'Correct manual actual'}
       </button>
@@ -1010,7 +1010,7 @@ export default function BudgetPlanner({ initialDate, displayOptions, openReport,
     {!comparisonMonth && !sheetOpen && validDate && <details className="budget-planner-reconcile">
       <summary>Track categories without a planner row</summary>
       <div className="finance-actions">
-        {([['rent', 'Rent & utilities'], ['car', 'Car maintenance'], ['debt', 'Debt payments'], ['tax', 'Tax Payments'],
+        {([['rent', 'Rent & utilities'], ['car', 'Car maintenance'], ['debt', 'Debt payments'], ['tax', 'Tax payments'],
           ['giving', 'Tithe & offering'], ['family', 'Family support'], ['loans', 'Money lent'], ['savings', 'Savings'],
           ['investments', 'Investment contributions']] as const).map(([tracker, label]) =>
           <Link key={tracker} to={trackerLocation(tracker, selection)}>{label}</Link>)}

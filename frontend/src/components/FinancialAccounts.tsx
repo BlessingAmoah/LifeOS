@@ -375,7 +375,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         </div>
       </div>
       <p>Recorded balance · Not updated by transactions
-        <ShortHelp term="recorded balance">Live Net Worth uses the latest dated balance. If you record $100 and then $120 for the same date, only $120 counts.</ShortHelp>
+        <ShortHelp term="recorded balance">Live net worth uses the latest dated balance. If you record $100 and then $120 for the same date, only $120 counts.</ShortHelp>
       </p>
       {balancesHidden && <p>Balances are hidden on this page. Show balances to edit existing account details.</p>}
       {showForm && (

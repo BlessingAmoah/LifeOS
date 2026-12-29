@@ -249,7 +249,7 @@ const Health = () => {
   return (
     <div className={`health${isToday ? ' health-today-page' : isHistory ? ' health-history-page' : ` health-${viewMode}-page`}`}>
       <div className="page-header history-heading">
-        <div><h1>{viewMode === 'insights' ? 'Health Insights' : 'Health'}</h1>
+        <div><h1>{viewMode === 'insights' ? 'Health insights' : 'Health'}</h1>
           {isToday && <p>Check in, review what you recorded, and keep track of your goals.</p>}
           {isHistory && <p>Review past check-ins or fill in a day you missed.</p>}
           {viewMode === 'goals' && <p>Set goals and keep track of your progress at your own pace.</p>}

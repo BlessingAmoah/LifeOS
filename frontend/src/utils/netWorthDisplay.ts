@@ -1,3 +1,5 @@
+import { financeMoney } from './finance';
+
 interface SnapshotValues {
   total_assets?: unknown;
   total_liabilities?: unknown;
@@ -19,7 +21,7 @@ export const getNetWorthDisplay = (snapshot: SnapshotValues) => {
   const date = typeof snapshot.snapshot_date === 'string' && snapshot.snapshot_date.trim() !== ''
     ? new Date(snapshot.snapshot_date) : null;
   const validDate = date !== null && Number.isFinite(date.getTime());
-  const format = (value: number | null) => value === null ? 'N/A' : `$${value.toFixed(2)}`;
+  const format = (value: number | null) => financeMoney('USD', value === null ? null : value.toFixed(2), 'N/A');
   return {
     assets: format(assets),
     liabilities: format(liabilities),

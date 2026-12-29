@@ -166,7 +166,7 @@ try {
     assert.ok(await button('Import statement').evaluate(el => el === document.activeElement));
     const nav = page.getByRole('navigation', { name: 'Finance views' });
     await nav.getByText('More', { exact: true }).press('Enter');
-    await nav.getByRole('group', { name: 'Imports & Receipts' }).getByRole('button', { name: 'Receipt Drafts' }).waitFor();
+    await nav.getByRole('group', { name: 'Imports & receipts' }).getByRole('button', { name: 'Receipt drafts' }).waitFor();
     await nav.getByRole('button', { name: 'Payroll' }).click();
     await page.goBack();
     await button('Import statement').waitFor();

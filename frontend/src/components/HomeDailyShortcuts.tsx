@@ -16,7 +16,7 @@ const actions = [
   { id: 'statement', label: 'Import statement', workspace: 'Finance', description: 'Open the statement import form', review: true, to: '/dashboard/finance?view=transactions&panel=import' },
   { id: 'paystub', label: 'Upload paystub', workspace: 'Finance', description: 'Open the paystub upload form', review: true, to: '/dashboard/finance?view=payroll&panel=upload' },
   { id: 'privacy', label: 'Balance privacy settings', workspace: 'Settings', description: 'Open Workspace preferences in Account', review: true, to: '/dashboard/profile' },
-  { id: 'audit', label: 'Open Quarterly Audit', workspace: 'Quarterly Audit', description: 'Open the quarterly review', review: true, to: '/dashboard/quarterly-audit' },
+  { id: 'audit', label: 'Open Quarterly audit', workspace: 'Quarterly audit', description: 'Open the quarterly review', review: true, to: '/dashboard/quarterly-audit' },
 ] as const;
 export type Action = typeof actions[number];
 export type ActionId = Action['id'];

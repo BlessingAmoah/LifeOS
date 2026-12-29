@@ -128,7 +128,7 @@
   padding: .35rem .5rem;
   overflow-wrap: anywhere;
 }
-.workspace-add-menu button {
+.workspace-add-menu :is(a, button) {
   width: 100%;
   border: 0;
   background: transparent;
@@ -136,8 +136,9 @@
   cursor: pointer;
   text-align: start;
   font: inherit;
+  text-decoration: none;
 }
-.workspace-add-menu button:is(:hover, :focus-visible) { background: var(--info-bg); }
+.workspace-add-menu :is(a, button):is(:hover, :focus-visible) { background: var(--info-bg); }
 .workspace-capture-status:not(:empty) {
   position: fixed;
   z-index: 6;
@@ -149,9 +150,9 @@
   background: var(--surface);
   color: var(--text);
 }
-.workspace-capture-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+:is(.workspace-capture-fields, .planner-add-fields) { border: 0; padding: 0; margin: 0; min-width: 0; }
 .workspace-capture-fields :is(input, textarea, select) { display: block; width: 100%; min-height: 44px; }
-.workspace-capture .planner-add-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+:is(.workspace-capture, .planner-add-dialog) .planner-add-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .workspace-capture .planner-add-actions button { min-height: 44px; }
 .workspace-add { position: relative; }
 .workspace-add summary { white-space: nowrap; list-style: none; }
@@ -170,9 +171,8 @@
 .workspace-writing > summary { min-height: 44px; padding-block: .6rem; color: var(--link); cursor: pointer; }
 .workspace-writing > ul { display: grid; gap: .45rem; padding: 0; list-style: none; }
 .workspace-writing li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; }
-.workspace-writing li :is(a, button), .growth-section-picker select, .planner-goals select { min-height: 44px; }
-.growth-section-picker { margin-block: .5rem .75rem; }
-.growth-section-picker select, .planner-goals select { max-width: 100%; }
+.workspace-writing li :is(a, button), .planner-goals select { min-height: 44px; }
+.planner-goals select { max-width: 100%; }
 .layout[data-density="compact"] .sidebar-group { margin-top: .2rem; }
 .layout[data-density="compact"] .sidebar-group-label { margin-block-start: .2rem; }
 .layout[data-density="compact"] .main-content { padding: .75rem; }
@@ -207,26 +207,6 @@
 
 .nav-label {
   font-weight: 500;
-}
-
-.sidebar-footer {
-  padding: 1rem 1.5rem;
-  border-top: 1px solid var(--border);
-}
-
-.logout-btn {
-  width: 100%;
-  padding: 0.5rem;
-  background: var(--danger);
-  color: white;
-  border: none;
-  border-radius: 0.375rem;
-  font-weight: 500;
-  transition: background-color 0.2s;
-}
-
-.logout-btn:hover {
-  background: #b91c1c;
 }
 
 .main-content {

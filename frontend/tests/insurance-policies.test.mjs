@@ -40,7 +40,7 @@ test('Insurance preserves exact amounts, separates currencies and surfaces loadi
   assert.match(healthAmounts, /N\/A \(not recorded\)/);
   assert.doesNotMatch(healthAmounts, /Cash value/);
   assert.match(html, /Renewal due in 30 days/);
-  assert.match(amounts, /Cash value<\/dt><dd>GHS 1,250\.25 · <time datetime="2026-11-30">2026-11-30<\/time> · Counts toward Live Net Worth/i);
+  assert.match(amounts, /Cash value<\/dt><dd>GHS 1,250\.25 · <time datetime="2026-11-30">2026-11-30<\/time> · Counts toward Live net worth/i);
   assert.match(renderAmounts({ ...policy, is_archived: true }), /2026-11-30<\/time> · Not counted/);
   assert.doesNotMatch(html, /Renewal due in 31 days|NaN|Invalid Date/);
   const liveKey = ['live-net-worth', '2026-11-30'];

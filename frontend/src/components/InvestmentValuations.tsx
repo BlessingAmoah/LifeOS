@@ -202,9 +202,9 @@ const holdingSortOptions = [
 type HoldingSort = typeof holdingSortOptions[number]['value'];
 const holdingTypes = [
   { value: 'all', label: 'All holdings' }, { value: 'stock', label: 'Stock' },
-  { value: 'bond', label: 'Bond' }, { value: 'mutual_fund', label: 'Mutual Fund' },
+  { value: 'bond', label: 'Bond' }, { value: 'mutual_fund', label: 'Mutual fund' },
   { value: 'etf', label: 'ETF' }, { value: 'crypto', label: 'Cryptocurrency' },
-  { value: 'real_estate', label: 'Real Estate' }, { value: 'other', label: 'Other' },
+  { value: 'real_estate', label: 'Real estate' }, { value: 'other', label: 'Other' },
 ] as const;
 const holdingsPerPage = 25;
 

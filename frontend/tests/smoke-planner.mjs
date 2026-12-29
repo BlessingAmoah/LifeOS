@@ -748,7 +748,7 @@ try {
     await page.goto(`${origin}/dashboard/planner/calendar?view=habits&date=2026-12-24`);
     await calendarView.waitFor();
     await views.locator('summary').press('Enter');
-    for (const [group, link] of [['Goals', 'My Goals'], ['History', 'Conversion history'], ['Cleanup', 'Review overlaps']]) {
+    for (const [group, link] of [['Goals', 'My goals'], ['History', 'Conversion history'], ['Cleanup', 'Review overlaps']]) {
       await views.getByRole('group', { name: group, exact: true }).getByRole('link', { name: link, exact: true }).waitFor();
     }
     await views.getByRole('link', { name: 'Weekly plan' }).click();

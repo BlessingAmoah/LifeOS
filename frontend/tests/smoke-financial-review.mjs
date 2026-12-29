@@ -70,7 +70,7 @@ try {
     });
 
     await page.goto(`${origin}/dashboard/finance?view=review&review_mode=automatic`);
-    const review = page.getByRole('region', { name: 'Financial Review', exact: true });
+    const review = page.getByRole('region', { name: 'Financial review', exact: true });
     const manual = review.getByRole('region', { name: 'Manual financial review' });
     const tabs = manual.getByRole('navigation', { name: 'Review sections' });
     const open = name => tabs.getByRole('button', { name: new RegExp(`^${name}`) }).click();
@@ -234,7 +234,7 @@ try {
     await page.getByRole('heading', { name: 'Budget planner', exact: true }).waitFor();
     const budgetNavigation = page.getByRole('navigation', { name: 'Finance views' });
     await budgetNavigation.getByText('More', { exact: true }).click();
-    await budgetNavigation.getByRole('button', { name: 'Manual Review', exact: true }).click();
+    await budgetNavigation.getByRole('button', { name: 'Manual review', exact: true }).click();
     await manual.getByText('Notes added').click();
     await manual.getByText('Separate yearly report').waitFor();
     assert.deepEqual(writes, ['/budgets/review/manual', '/budgets/review/manual', '/budgets/review/manual']);
@@ -309,7 +309,7 @@ try {
     for (const [width, columns] of [[320, 1], [390, 2], [1280, 3]]) {
       await page.setViewportSize({ width, height: 844 });
       assert.equal(await manual.locator('.review-saved-entries').evaluate(list => getComputedStyle(list).gridTemplateColumns.split(' ').length),
-        columns, `Manual Financial Review Grid at ${width}px`);
+        columns, `Manual financial review grid at ${width}px`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     }
     const help = manual.getByRole('button', { name: 'How totals are calculated' });

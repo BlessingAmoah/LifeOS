@@ -124,8 +124,8 @@ test('the navbar profile destination renders the profile without ending the sess
       React.createElement(MemoryRouter, { initialEntries: ['/dashboard/evidence-of-grace?pillar=christian_life'] },
         React.createElement(EvidenceOfGrace))
     )).replace(/<!--.*?-->/g, '');
-    assert.match(html, /href="\/dashboard\/christian-life"[^>]*>Back to Christian Life/);
-    assert.match(html, /<option value="christian_life" selected="">Christian Life<\/option>/);
+    assert.match(html, /href="\/dashboard\/christian-life"[^>]*>Back to Christian life/);
+    assert.match(html, /<option value="christian_life" selected="">Christian life<\/option>/);
     assert.match(html, /2026 · Q4 \(1\).*A quiet moment.*2026 · Q3 \(1\).*A timely call.*Has testimony/);
     assert.doesNotMatch(html, /I felt less alone/);
   });
@@ -155,8 +155,8 @@ test('the navbar profile destination renders the profile without ending the sess
     const commitments = render('/dashboard/quarterly-audit?auditView=commitments');
     assert.match(commitments, /From this audit.*Review the budget each Friday/);
     const linked = render('/dashboard/quarterly-audit?pillar=christian_life');
-    assert.match(linked, /<h2[^>]*>Christian Life<\/h2>.*data-status="Not started">Not started/);
-    assert.match(linked, /href="\/dashboard\/christian-life"[^>]*>Back to Christian Life/);
+    assert.match(linked, /<h2[^>]*>Christian life<\/h2>.*data-status="Not started">Not started/);
+    assert.match(linked, /href="\/dashboard\/christian-life"[^>]*>Back to Christian life/);
     assert.doesNotMatch(linked, /<textarea[^>]*>Build a buffer<\/textarea>/);
   });
 

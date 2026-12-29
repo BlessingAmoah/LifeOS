@@ -75,8 +75,8 @@ const Contact = () => {
               For questions about our Privacy Policy or Terms of Service, please review:
             </p>
             <ul className="legal-links">
-              <li><Link to="/privacy-policy">Privacy Policy</Link></li>
-              <li><Link to="/terms-of-service">Terms of Service</Link></li>
+              <li><Link to="/privacy-policy">Privacy policy</Link></li>
+              <li><Link to="/terms-of-service">Terms of service</Link></li>
             </ul>
           </section>
         </div>

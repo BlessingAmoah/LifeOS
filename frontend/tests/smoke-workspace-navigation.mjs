@@ -647,7 +647,7 @@ try {
         { path: 'immigration?view=notes', title: 'No case notes yet', action: /^\+? ?Add note$/,
           openForm: 'Add case note', field: 'Title' },
         { path: 'finance?view=planning', title: 'No financial goals yet', action: /^\+ Add goal$/,
-          openForm: 'Create financial plan', field: 'Plan Type *', choice: 'Financial plan' },
+          openForm: 'Create financial plan', field: 'Plan type *', choice: 'Financial plan' },
       ]) {
         await open(path);
         const emptyHeading = page.getByRole('heading', { name: title, exact: true });
@@ -740,7 +740,7 @@ try {
       const search = page.getByRole('searchbox', { name: 'Search transaction descriptions' });
       await search.fill('Market');
       for (const [shortcut, heading, close] of [
-        ['Expense Drafts', 'Expenses', 'Close receipt drafts'],
+        ['Expense drafts', 'Expenses', 'Close receipt drafts'],
         ['Import history', 'Import history', 'Close import history'],
       ]) {
         await reviewTransactions.click();
@@ -762,9 +762,9 @@ try {
     assert.ok(moreTarget.width >= 44 && moreTarget.height >= 44);
     await allFinance.focus();
     await page.keyboard.press('Enter');
-    const importGroup = finance.getByRole('group', { name: 'Imports & Receipts' });
+    const importGroup = finance.getByRole('group', { name: 'Imports & receipts' });
     await importGroup.getByRole('button', { name: 'Import statement' }).waitFor();
-    await importGroup.getByRole('button', { name: 'Receipt Drafts' }).waitFor();
+    await importGroup.getByRole('button', { name: 'Receipt drafts' }).waitFor();
     await finance.getByRole('button', { name: 'Payroll', exact: true }).focus();
     await page.keyboard.press('Escape');
     assert.ok(await allFinance.evaluate(element => element === document.activeElement));
@@ -892,10 +892,10 @@ try {
     const canada = page.getByRole('region', { name: 'How income was used' });
     await overviewCurrency.selectOption('CAD');
     await canada.getByText('Over income by 50.0%').waitFor();
-    await page.getByRole('link', { name: 'Open Budget' }).click();
+    await page.getByRole('link', { name: 'Open budget' }).click();
     await page.waitForURL(url => url.searchParams.get('budget') === 'limits');
     await page.goBack();
-    await page.getByRole('button', { name: 'Open Goals' }).click();
+    await page.getByRole('button', { name: 'Open goals' }).click();
     await page.waitForURL(url => url.searchParams.get('view') === 'goals');
     await page.goBack();
     await page.getByRole('button', { name: 'View transactions' }).click();
@@ -924,19 +924,19 @@ try {
     await budgetScope.waitFor({ state: 'hidden' });
     if (!(await budgetMenu.isVisible())) await openBudgetTools();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.equal(await budgetNav.getByRole('button', { name: 'Tax Payments', exact: true }).count(), 0);
+    assert.equal(await budgetNav.getByRole('button', { name: 'Tax payments', exact: true }).count(), 0);
     await open('finance?view=budgets&budget=tax');
     assert.equal(new URL(page.url()).searchParams.get('budget'), 'tax');
-    const tax = page.getByRole('region', { name: 'Tax Payments', exact: true });
+    const tax = page.getByRole('region', { name: 'Tax payments', exact: true });
     await inFirstScreen(tax.getByText('Total: -$25.00', { exact: true }));
     await tax.getByText(/do not enter payroll withholding/).waitFor();
-    const taxHelp = tax.getByRole('button', { name: 'About Tax Payments calculations' });
+    const taxHelp = tax.getByRole('button', { name: 'About Tax payments calculations' });
     await taxHelp.focus();
     await tax.getByRole('tooltip').getByText(/Transfers are excluded/).waitFor();
     await taxHelp.press('Escape');
     const aliases = tax.getByRole('button', { name: 'Matching categories' });
     await aliases.click();
-    const aliasPanel = page.getByRole('dialog', { name: 'Tax Payments categories' });
+    const aliasPanel = page.getByRole('dialog', { name: 'Tax payments categories' });
     await aliasPanel.getByText('estimated taxes', { exact: true }).waitFor();
     await page.keyboard.press('Escape');
     await aliases.and(page.locator(':focus')).waitFor();
@@ -1490,9 +1490,9 @@ try {
     await page.getByRole('tooltip').getByText(/averages skip missing amounts but count recorded zeros/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Open in Finance Reports' }).click();
+    await page.getByRole('button', { name: 'Open in Finance reports' }).click();
     const unifiedReports = page.getByRole('region', { name: 'Finance reports' });
-    await unifiedReports.getByRole('button', { name: 'Cash Flow', exact: true, pressed: true }).waitFor();
+    await unifiedReports.getByRole('button', { name: 'Cash flow', exact: true, pressed: true }).waitFor();
     assert.equal(await unifiedReports.getByLabel('From').inputValue(), '2026-01-01');
     assert.equal(await unifiedReports.getByLabel('Report currency').inputValue(), 'USD');
     const period = unifiedReports.getByRole('combobox', { name: 'Period', exact: true });
@@ -1511,7 +1511,7 @@ try {
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-        `Cash Flow report overflows at ${width}px`);
+        `Cash flow report overflows at ${width}px`);
     }
     await page.setViewportSize({ width: 320, height: 844 });
     await reviewMonth.click();
@@ -1678,7 +1678,7 @@ try {
     await page.setViewportSize(reportViewport);
     await page.reload();
     await trendLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
-    await unifiedReports.getByRole('button', { name: 'Needs, Wants & Debt', exact: true }).click();
+    await unifiedReports.getByRole('button', { name: 'Needs, wants & debt', exact: true }).click();
     await unifiedReports.getByLabel('Report currency').selectOption('USD');
     const spendingGroups = unifiedReports.getByRole('region', { name: 'Needs, wants and debt' });
     const groupLayout = spendingGroups.getByRole('group', { name: 'Expense category layout' });
@@ -1764,7 +1764,7 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await incomeAndSpending.getByText('All dates · USD · All categories', { exact: true }).waitFor();
-    const summaryHelp = page.getByRole('button', { name: 'About Financial Summary scope' });
+    const summaryHelp = page.getByRole('button', { name: 'About Financial summary scope' });
     const scopeRules = page.getByText('Transfers and non-USD transactions are excluded. No currency conversion is applied.', { exact: true });
     const reportTooltip = page.getByRole('tooltip');
     await reportTooltip.waitFor({ state: 'hidden' });
@@ -1794,9 +1794,9 @@ try {
     await open('finance?view=cashflow&year=2025');
     await page.getByText('2025 · Monthly · USD income and expenses', { exact: true }).waitFor();
     await scopeRules.waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: 'About Cash Flow scope' }).click();
+    await page.getByRole('button', { name: 'About Cash flow scope' }).click();
     await page.getByRole('tooltip').getByText(/Transfers and non-USD transactions/).waitFor();
-    await page.getByRole('heading', { name: 'Cash Flow Overview' }).click();
+    await page.getByRole('heading', { name: 'Cash flow overview' }).click();
     await scopeRules.waitFor({ state: 'hidden' });
     await open('finance?view=goals');
     await page.getByRole('heading', { name: 'No financial goals yet' }).waitFor();
@@ -1819,7 +1819,7 @@ try {
           assert.equal(await main.locator('.btn-primary').count(), 1);
           await inFirstScreen(main.getByRole('button', { name: 'Add application' }));
           await page.getByRole('button', { name: 'Set career focus' }).click();
-          await page.getByRole('textbox', { name: 'Current Theme' }).and(page.locator(':focus')).waitFor();
+          await page.getByRole('textbox', { name: 'Current theme' }).and(page.locator(':focus')).waitFor();
           await page.getByRole('button', { name: 'Cancel', exact: true }).click();
         } else {
           await inFirstScreen(page.getByRole('region', { name: 'Identity Statement' })
@@ -1847,7 +1847,7 @@ try {
       await page.keyboard.press('Escape');
       const snapshotHelp = page.getByRole('button', { name: 'About net worth snapshots' });
       assert.equal(await snapshotHelp.count(), 1);
-      assert.equal(await page.getByText(/does not update or feed into Live Net Worth/i).count(), 0);
+      assert.equal(await page.getByText(/does not update or feed into Live net worth/i).count(), 0);
       await snapshotHelp.press('Enter');
       await page.getByRole('dialog', { name: 'Snapshot and live net worth' }).getByText(/can differ/).waitFor();
       await page.keyboard.press('Escape');
@@ -1910,10 +1910,10 @@ try {
     await open('employment?year=2025');
     const employmentMenu = await checkViewDisclosure('Employment views', 'Applications');
     await employmentMenu.click();
-    await page.getByRole('button', { name: 'Skills Roadmap', exact: true }).click();
+    await page.getByRole('button', { name: 'Skills roadmap', exact: true }).click();
     await page.getByRole('button', { name: /Add skill/ }).first().waitFor();
     assert.equal(await historyYear.count(), 0);
-    assert.match(await employmentMenu.innerText(), /Skills Roadmap/);
+    assert.match(await employmentMenu.innerText(), /Skills roadmap/);
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await page.getByRole('button', { name: 'Create goal', exact: true }).waitFor();
     assert.equal(await historyYear.count(), 0);
@@ -1950,7 +1950,7 @@ try {
       await focus.getByText('Interview readiness', { exact: true }).waitFor();
       await focus.getByText('Current company', { exact: true }).waitFor();
       await focus.getByRole('button', { name: 'Edit career focus' }).click();
-      assert.equal(await focus.getByLabel('Current Focus', { exact: true }).inputValue(), 'Practice examples');
+      assert.equal(await focus.getByLabel('Current focus', { exact: true }).inputValue(), 'Practice examples');
       await focus.getByRole('button', { name: 'Cancel' }).click();
       await focus.getByRole('button', { name: 'Update current role' }).click();
       const currentStatus = focus.getByRole('combobox', { name: 'Status', exact: true });
@@ -2019,7 +2019,7 @@ try {
     await applicationMenu.getByRole('button', { name: 'Edit application', exact: true }).click();
     const editApplication = page.getByRole('dialog', { name: 'Edit application' });
     assert.equal(await editApplication.getByLabel('Date applied *').inputValue(), '2026-12-01');
-    assert.equal(await editApplication.getByLabel('Salary Range').inputValue(), '$90k–$110k');
+    assert.equal(await editApplication.getByLabel('Salary range').inputValue(), '$90k–$110k');
     await editApplication.getByLabel('Location').fill('Hybrid');
     await editApplication.getByRole('button', { name: 'Save application' }).click();
     await applicationRecord.getByText('Hybrid', { exact: true }).waitFor();
@@ -2650,7 +2650,7 @@ try {
     await page.getByRole('heading', { name: 'Finance', exact: true }).waitFor();
     assert.deepEqual(await finance.getByRole('button').allTextContents(), ['Overview', 'Transactions', 'Budget', 'Goals']);
     await allFinance.click();
-    await finance.getByRole('button', { name: 'Manual Review', exact: true }).waitFor();
+    await finance.getByRole('button', { name: 'Manual review', exact: true }).waitFor();
     transactionRows = [
       { id: 'txn-1', transaction_date: '2026-11-30', category: 'Salary', description: 'Example transfer description '.repeat(3), amount: '200.00', type: 'income', currency: 'USD' },
       { id: 'txn-2', transaction_date: '2026-11-29', category: 'Groceries', description: 'Example grocery payment', amount: '75.00', type: 'expense', currency: 'USD' },
@@ -2763,7 +2763,7 @@ try {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await open('finance?view=categories');
-    await page.getByRole('heading', { name: 'Category Catalog' }).waitFor();
+    await page.getByRole('heading', { name: 'Category catalog' }).waitFor();
     await page.getByLabel('Category type').selectOption('savings');
     await page.getByText('Rent Fund', { exact: true }).waitFor();
     assert.equal(await page.getByText('Housing & Utilities', { exact: true }).count(), 0);

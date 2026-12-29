@@ -24,36 +24,36 @@ import { CareerScheduleTime, changeInterviewFollowUp, scheduleInput, type Interv
 import './Career.css';
 
 const employmentGroups = [
-  { label: 'Career Plan', items: [
+  { label: 'Career plan', items: [
     { id: 'dashboard', label: 'Overview' },
     { id: 'goals', label: 'Goals' },
-    { id: 'skills', label: 'Skills Roadmap' },
+    { id: 'skills', label: 'Skills roadmap' },
     { id: 'milestones', label: 'Milestones' },
   ] },
-  { label: 'Job Search', items: [
+  { label: 'Job search', items: [
     { id: 'applications', label: 'Applications' },
-    { id: 'resumes', label: 'Resume Versions' },
-    { id: 'interviews', label: 'Interview Prep' },
+    { id: 'resumes', label: 'Resume versions' },
+    { id: 'interviews', label: 'Interview prep' },
   ] },
-  { label: 'Work Record', items: [
-    { id: 'roles', label: 'Role Tracking' },
+  { label: 'Work record', items: [
+    { id: 'roles', label: 'Role tracking' },
     { id: 'feedback', label: 'Feedback' },
-    { id: 'impact', label: 'Impact Notes' },
+    { id: 'impact', label: 'Impact notes' },
   ] },
 ] as const;
 type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
 type MutationNotice = { error: boolean; message: string };
 const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
 const redesignedPages: Partial<Record<EmploymentView, { title: string; className: string; description: string }>> = {
-  goals: { title: 'Career Goals', className: 'career-goals-page', description: 'See what you’re working toward and what needs attention.' },
-  skills: { title: 'Skills Roadmap', className: 'career-skills-page', description: 'Track what you know today and what you want to learn next.' },
+  goals: { title: 'Career goals', className: 'career-goals-page', description: 'See what you’re working toward and what needs attention.' },
+  skills: { title: 'Skills roadmap', className: 'career-skills-page', description: 'Track what you know today and what you want to learn next.' },
   applications: { title: 'Applications', className: 'career-applications-page', description: 'See where each application stands and update its stage as things move forward.' },
   milestones: { title: 'Milestones', className: 'career-milestones-page', description: 'Remember what you achieved, how it helped, and what you learned along the way.' },
-  resumes: { title: 'Resume Versions', className: 'career-resumes-page', description: 'Keep your current resume easy to find and save tailored versions for different roles.' },
-  interviews: { title: 'Interview Prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
-  roles: { title: 'Role Tracking', className: 'career-role-page', description: 'Keep track of where you work now, what you’re targeting next, and where you want to go.' },
+  resumes: { title: 'Resume versions', className: 'career-resumes-page', description: 'Keep your current resume easy to find and save tailored versions for different roles.' },
+  interviews: { title: 'Interview prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
+  roles: { title: 'Role tracking', className: 'career-role-page', description: 'Keep track of where you work now, what you’re targeting next, and where you want to go.' },
   feedback: { title: 'Feedback', className: 'career-feedback-page', description: 'Keep what people said and what you want to do with it in one place.' },
-  impact: { title: 'Impact Notes', className: 'career-impact-page', description: 'Remember what you did, what changed, and how you can show it.' },
+  impact: { title: 'Impact notes', className: 'career-impact-page', description: 'Remember what you did, what changed, and how you can show it.' },
 };
 
 interface CareerProfile {
@@ -406,11 +406,11 @@ const Career = () => {
                 <form onSubmit={handleProfileSubmit(data => updateCareerProfile.mutate(data))} className="career-form">
                   <h3>Edit career focus</h3>
                   <div className="form-group">
-                    <label htmlFor="career-current-theme">Current Theme</label>
+                    <label htmlFor="career-current-theme">Current theme</label>
                     <input id="career-current-theme" autoFocus type="text" {...registerProfile('current_theme')} placeholder="e.g., Interview readiness" />
                   </div>
                   <div className="form-group">
-                    <label htmlFor="career-current-focus">Current Focus</label>
+                    <label htmlFor="career-current-focus">Current focus</label>
                     <textarea id="career-current-focus" rows={3} {...registerProfile('current_focus')} placeholder="Description of your current career focus/season" />
                   </div>
                   <div className="career-overview-actions">
@@ -517,7 +517,7 @@ const Career = () => {
                 <h2 id="career-development-title">Career development</h2>
                 <ul className="career-overview-rows">
                   <li><div>
-                    <h3>{overviewSkill?.name ?? 'Skills Roadmap'}</h3>
+                    <h3>{overviewSkill?.name ?? 'Skills roadmap'}</h3>
                     {overviewSkillsLoading ? <p role="status">Loading skills…</p> : overviewSkillsError ?
                       <ErrorMessage message="Skills unavailable." onRetry={() => queryClient.invalidateQueries({ queryKey: ['skills'] })} /> :
                       overviewSkill ? <p className="career-overview-muted career-skill-level">{overviewSkill.proficiency_level}

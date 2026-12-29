@@ -45,7 +45,7 @@ export default function FinanceCategoryCatalog() {
     try { return localStorage.getItem(key) === 'true'; } catch { return false; }
   });
   return <section className="financial-card">
-    <h2>Category Catalog</h2>
+    <h2>Category catalog</h2>
     <p>Built-in categories are fixed. Add a custom category to use it across Finance for the same entry type.</p>
     <div className="finance-actions">
       <label>Category type <select value={kind} onChange={event => setKind(event.target.value as FinanceCategoryKind)}>

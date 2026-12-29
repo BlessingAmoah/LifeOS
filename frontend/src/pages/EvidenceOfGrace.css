@@ -72,6 +72,7 @@
   min-width: 0;
   font-weight: 600;
 }
+.grace-filters .history-year-picker { font-size: inherit; }
 
 .grace-form :is(input, textarea, select),
 .grace-filters :is(input, select),

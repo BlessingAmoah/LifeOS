@@ -21,8 +21,8 @@ const builtInPillars = [
   { value: 'finance', label: 'Finance' },
   { value: 'immigration', label: 'Immigration' },
   { value: 'health', label: 'Health' },
-  { value: 'christian_life', label: 'Christian Life' },
-  { value: 'personal_growth', label: 'Personal Growth' },
+  { value: 'christian_life', label: 'Christian life' },
+  { value: 'personal_growth', label: 'Personal growth' },
 ] as const;
 
 const reflectionFields = [
@@ -99,7 +99,7 @@ function QuarterlyAudit() {
     return <div className="quarterly-audit-page">
       <header className="audit-header">
         <Link to="/dashboard">Back to Dashboard</Link>
-        <h1>Quarterly Audit</h1>
+        <h1>Quarterly audit</h1>
         <p>Current quarter</p>
       </header>
       <ErrorMessage message="Could not load the current quarter." onRetry={() => void refetch()} />
@@ -359,7 +359,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, upcoming = false, vis
         <Link to={backPage ?? '/dashboard'}>
           Back to {backPage ? pillar.label : 'Dashboard'}
         </Link>
-        <h1>Quarterly Audit</h1>
+        <h1>Quarterly audit</h1>
         <p>Reflect on the quarter, choose what changes, and follow through.</p>
         <div className="audit-summary">
           <div className="audit-progress">

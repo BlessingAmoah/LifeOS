@@ -160,8 +160,8 @@ function EvidenceOfGrace() {
     setSearch('');
     searchField.current?.focus();
   };
-  const returnTo = selectedPillar === 'christian_life' ? { path: '/dashboard/christian-life', label: 'Christian Life' }
-    : selectedPillar === 'personal_growth' ? { path: '/dashboard/personal', label: 'Personal Growth' }
+  const returnTo = selectedPillar === 'christian_life' ? { path: '/dashboard/christian-life', label: 'Christian life' }
+    : selectedPillar === 'personal_growth' ? { path: '/dashboard/personal', label: 'Personal growth' }
     : { path: '/dashboard', label: 'Dashboard' };
   const visible = (entries ?? []).filter(entry => {
     const text = [entry.title, entry.description, entry.testimony].join(' ').toLowerCase();

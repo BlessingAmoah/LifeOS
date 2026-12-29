@@ -31,7 +31,7 @@ export default function WorkspaceAdd() {
   }} onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
   }}>
-    <summary ref={toggle} aria-label="Global Add">+ Add</summary>
+    <summary ref={toggle} aria-label="Global add">+ Add</summary>
     <div className="workspace-add-menu">
       {activity.filter(item => !(item.local as readonly string[]).includes(section)).map(item =>
         item.id === 'task' || item.id === 'expense' || item.id === 'journal'

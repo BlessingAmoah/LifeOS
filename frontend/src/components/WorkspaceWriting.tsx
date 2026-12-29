@@ -4,8 +4,8 @@ const writingDestinations = [
   ['Journal note', '/dashboard/journal', 'Journal · title optional'],
   ['Prayer', '/dashboard/journal', 'Journal reflection · title optional'],
   ['Scripture', '/dashboard/journal', 'Journal reflection · title optional'],
-  ['Personal reflection', '/dashboard/personal?section=reflections', 'Personal Growth · choose a reflection field'],
-  ['Book notes', '/dashboard/personal?section=books', 'Personal Growth · Book Archive'],
+  ['Personal reflection', '/dashboard/personal?section=reflections', 'Personal growth · choose a reflection field'],
+  ['Book notes', '/dashboard/personal?section=books', 'Personal growth · Book Archive'],
   ['Grace Log', '/dashboard/evidence-of-grace#new-entry', 'Grace Log · pillar, title, and reflection'],
   ['Career reflection', '/dashboard/journal', 'Journal reflection · title optional'],
 ] as const;
