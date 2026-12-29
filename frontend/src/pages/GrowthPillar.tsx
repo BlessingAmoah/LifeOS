@@ -46,7 +46,8 @@ const growth: Section[] = [
     example: 'I’m practicing patience. When our plans changed, I asked what would make the new plan easier instead of rushing to fix it.' },
 ];
 const growthSections = [['identity', 'Identity'], ['learning', 'Learning'], ['books', 'Books'], ['reflections', 'Reflections']] as const;
-const faithCollections = [['all', 'All sections'], ['rule', 'Rule of Life'], ['notes', 'Faith Notes']] as const;
+const faithSections = [['rule', 'Rule of Life'], ['notes', 'Faith Notes']] as const;
+type SectionKey = typeof growthSections[number][0] | typeof faithSections[number][0];
 const periods = {
   current: 'Current · Latest per card', all: 'All dates', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly',
 } as const;
@@ -87,8 +88,9 @@ function ReflectionDate({ record }: { record: Reflection }) {
 export default function GrowthPillar({ pillar }: { pillar: Pillar }) {
   const userId = useAuthStore(state => state.user?.id);
   const [params, setParams] = useSearchParams();
-  const section = pillar === 'personal_growth' ? growthSections.find(([id]) => id === params.get('section'))?.[0] : undefined;
-  return <GrowthWorkspace key={`${userId}:${pillar}:${section ?? ''}`} userId={userId} pillar={pillar} section={section}
+  const section = (pillar === 'personal_growth' ? growthSections : faithSections).find(([id]) => id === params.get('section'))?.[0];
+  // Personal sections swap whole views (Identity), so they remount; Christian Life filters keep the chosen period.
+  return <GrowthWorkspace key={`${userId}:${pillar}:${pillar === 'personal_growth' ? section ?? '' : ''}`} userId={userId} pillar={pillar} section={section}
     selectSection={value => {
       const next = new URLSearchParams(params);
       if (value) next.set('section', value); else next.delete('section');
@@ -97,7 +99,7 @@ export default function GrowthPillar({ pillar }: { pillar: Pillar }) {
 }
 
 function GrowthWorkspace({ userId, pillar, section, selectSection }: {
-  userId?: string; pillar: Pillar; section?: typeof growthSections[number][0]; selectSection: (value: string) => void;
+  userId?: string; pillar: Pillar; section?: SectionKey; selectSection: (value: string) => void;
 }) {
   const christian = pillar === 'christian_life';
   const identityOnly = section === 'identity';
@@ -115,7 +117,6 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
   const [pendingDelete, setPendingDelete] = useState<Reflection | null>(null);
   const [reviewed, setReviewed] = useState<Reflection | null | undefined>();
   const [notice, setNotice] = useState('');
-  const [collection, setCollection] = useState<typeof faithCollections[number][0]>('all');
   const [period, setPeriod] = useState<Period>('current');
   const [date, setDate] = useState<string | null>(null);
   const layoutKey = userId ? `lifeos-${christian ? 'christian-life' : 'personal-growth'}-layout:${userId}` : null;
@@ -182,9 +183,10 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     undefined, undefined, undefined, save.isPending);
 
   const cards = christian ? faith : growth;
-  const selectedGroup = christian ? faithCollections.find(([key]) => key === collection)?.[1] : growthSections.find(([key]) => key === section)?.[1];
-  const activeCards = cards.filter(card => (christian ? collection === 'all' : !section) || selectedGroup === card.group);
-  const cardGroups = christian ? faithCollections.slice(1).filter(([key]) => collection === 'all' || collection === key)
+  const sectionOptions: readonly (readonly [SectionKey, string])[] = christian ? faithSections : growthSections;
+  const selectedGroup = sectionOptions.find(([key]) => key === section)?.[1];
+  const activeCards = cards.filter(card => !section || selectedGroup === card.group);
+  const cardGroups = christian ? faithSections.filter(([key]) => !section || section === key)
     .map(([key, label]) => ({ key, label, cards: activeCards.filter(card => card.group === label) }))
     : [{ key: 'personal', label: '', cards: activeCards }];
   const activeKeys = new Set(activeCards.map(card => card.key));
@@ -238,14 +240,14 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       <h2 id="faith-scripture">Isaiah 43:19 (WEB)</h2>
       <blockquote>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</blockquote>
     </section>}
-    {!christian && <div className="reflection-panel reflection-toolbar">
-      <div className="reflection-picker"><label className="reflection-hint" htmlFor="growth-section">Growth section</label>
+    <div className="reflection-panel reflection-toolbar growth-section-toolbar">
+      <div className="reflection-picker"><label className="reflection-hint" htmlFor="growth-section">{christian ? 'Faith' : 'Growth'} section</label>
         <select id="growth-section" value={section ?? ''} disabled={save.isPending} onChange={event => selectSection(event.target.value)}>
-          <option value="">All sections</option>{growthSections.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          <option value="">All sections</option>{sectionOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </div>
       {!identityOnly && layoutControl}
-    </div>}
+    </div>
     {!identityOnly && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
       <div><h2 id="growth-latest">Last reflection</h2><p id="growth-latest-category">{latestCard.group} · {latestCard.title}</p>
         <small>{dateLabel(knownLatest)}</small>
@@ -271,13 +273,6 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     {identityOnly && <Identity embedded />}
     {!identityOnly && <section className="reflection-panel reflection-workspace" aria-labelledby="growth-workspace">
       <h2 id="growth-workspace">Reflection archive</h2>
-      {christian && <div className="reflection-toolbar">
-        <div className="growth-actions" role="group" aria-label="Reflection collection">
-          {faithCollections.map(([key, label]) => <button key={key} type="button"
-            className={key === collection ? 'btn-primary' : 'btn-secondary'} aria-pressed={key === collection}
-            onClick={() => setCollection(key)}>{key === 'all' ? <>All<span className="growth-label-extra"> sections</span></> : label}</button>)}
-        </div>
-      </div>}
       <div className="reflection-filters">
         <div className="reflection-picker"><label className="reflection-period-label" htmlFor="reflection-period">View entries</label>
           <select id="reflection-period" value={period} onChange={event => {
@@ -289,7 +284,6 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
           <input id="reflection-date" type="date" min="1900-01-01" max="9998-12-31" value={date ?? today}
             onChange={event => { setDate(event.target.value); setNotice(''); }} />
         </div>}
-        {christian && layoutControl}
       </div>
       <p className="reflection-hint reflection-period-hint" role="status">{period === 'current' ? <>
         <span className="reflection-hint-full">Current shows the latest saved entry on each card. Choose All dates or a period for earlier entries.</span>

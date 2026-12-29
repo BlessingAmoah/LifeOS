@@ -664,10 +664,13 @@ try {
     assert.equal(await upwardDraft.getByRole('textbox', { name: 'Upward' }).inputValue(), '');
     await upwardDraft.getByRole('button', { name: 'Cancel', exact: true }).click();
     await writeFollowup.and(page.locator(':focus')).waitFor();
-    await page.getByRole('button', { name: 'Faith Notes', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Faith section' }).selectOption('notes');
     assert.equal(await writeFollowup.count(), 0);
     assert.equal(await page.getByText('Private unsaved book draft').count(), 0);
     assert.equal(growthWrites, 1);
+    await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
+    await lastReflection.getByText('Rule of Life · Upward').waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Faith section' }).inputValue(), '');
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
     await resumeBook.waitFor();
     await page.getByRole('region', { name: 'Last reflection' }).getByText('Books · Book Archive').waitFor();

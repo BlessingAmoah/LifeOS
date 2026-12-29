@@ -74,7 +74,6 @@
   .growth-grid, .growth-related > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .growth-card, .growth-related a { padding: .65rem; }
 }
-.reflection-filters > .growth-actions { margin-inline-start: auto; }
 .reflection-hint-short, .reflection-count-short { display: none; }
 .growth-label-extra { white-space: pre; }
 @media (max-width: 600px) {
@@ -92,16 +91,14 @@
   .reflection-spotlight.reflection-toolbar .reflection-note { display: none; }
   .reflection-spotlight .growth-actions { flex-wrap: nowrap; margin-top: 0; }
 
-  .reflection-workspace > .reflection-toolbar > .growth-actions { flex: 1; flex-wrap: nowrap; gap: 0; }
-  .reflection-workspace > .reflection-toolbar > .growth-actions button { flex: 1 1 auto; border-radius: 0; padding-inline: .5rem; }
-  .reflection-workspace > .reflection-toolbar > .growth-actions button:first-child { border-radius: .5rem 0 0 .5rem; }
-  .reflection-workspace > .reflection-toolbar > .growth-actions button:last-child { border-radius: 0 .5rem .5rem 0; }
-  .reflection-workspace > .reflection-toolbar > .growth-actions button + button { margin-inline-start: -1px; }
   .reflection-filters { flex-wrap: nowrap; }
   .reflection-filters > .reflection-picker { flex: 1; }
-  .reflection-filters > .growth-actions { flex-wrap: nowrap; gap: 0; }
-  .reflection-filters > .growth-actions button:first-child { border-radius: .5rem 0 0 .5rem; }
-  .reflection-filters > .growth-actions button:last-child { border-radius: 0 .5rem .5rem 0; margin-inline-start: -1px; }
+  .growth-section-toolbar { flex-wrap: nowrap; align-items: end; }
+  .growth-section-toolbar > .reflection-picker { flex: 1; }
+  .growth-section-toolbar > .growth-actions { flex-wrap: nowrap; gap: 0; margin-top: 0; }
+  .growth-section-toolbar > .growth-actions button { padding-inline: .7rem; }
+  .growth-section-toolbar > .growth-actions button:first-child { border-radius: .5rem 0 0 .5rem; }
+  .growth-section-toolbar > .growth-actions button:last-child { border-radius: 0 .5rem .5rem 0; margin-inline-start: -1px; }
   .reflection-period-hint { font-size: .8rem; }
   .reflection-period-hint .reflection-hint-full { display: none; }
   .reflection-hint-short { display: inline; }
