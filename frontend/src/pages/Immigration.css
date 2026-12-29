@@ -442,9 +442,11 @@
 .status-timeline-spotlights {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
   gap: .75rem;
 }
+
+.status-timeline-spotlight { align-content: start; }
+.immigration .status-card { max-width: none; }
 
 .status-timeline-workbench > p {
   margin: 0;

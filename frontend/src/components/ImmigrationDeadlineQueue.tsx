@@ -71,7 +71,8 @@ export default function ImmigrationDeadlineQueue({ items, today, ready, linkedCo
           <ShortHelp term="automatic expirations">{`Active status and saved document expirations appear within ${statusExpirationWindow} calendar days, including today. Edit or renew them at the source. Only manual deadlines can be marked complete here.`}</ShortHelp>
         </div>
         <div className="deadline-queue-bar">
-          <button type="button" className="btn-secondary" aria-pressed={scope === 'open'} onClick={() => setScope('open')}>All open</button>
+          <button type="button" className={scope === 'open' ? 'btn-primary' : 'btn-secondary'} aria-pressed={scope === 'open'}
+            onClick={() => setScope('open')}>All open</button>
           <div className="deadline-queue-bar" role="group" aria-label="Deadline layout">
             {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary"
               aria-pressed={layout === mode} onClick={() => { setLayout(mode); writeLocalWorkspace(layoutKey, mode); }}>
