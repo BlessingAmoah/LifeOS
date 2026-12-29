@@ -792,7 +792,7 @@ const Immigration = () => {
       <header className="deadline-header">
         <div>
           <h3>{deadline.title}</h3>
-          <p className="deadline-meta">Manual deadline · {deadline.deadline_type} · <time dateTime={deadlineDate(deadline)}>
+          <p className="deadline-meta">{['Manual deadline', deadline.deadline_type?.trim()].filter(Boolean).join(' · ')} · <time dateTime={deadlineDate(deadline)}>
             {!deadline.completed && deadlineDate(deadline) === today ? 'Today' : deadlineLabel(deadline)}
           </time></p>
           {deadline.completed_date && deadline.completed && <p className="deadline-meta">

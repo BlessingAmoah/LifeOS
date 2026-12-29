@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient, type UseMutationResult } from '@
 import { useForm } from 'react-hook-form';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
+import { profileInitials } from '../utils/profileInitials';
 import VerificationModal from '../components/VerificationModal';
 import PasswordResetModal from '../components/PasswordResetModal';
 import ErrorMessage from '../components/ErrorMessage';
@@ -306,10 +307,10 @@ function profileFormValues(profile?: ProfileData) {
 
 function ProfilePicture({ profile, preview }: { profile?: ProfileData; preview?: string }) {
   const picture = preview || profile?.profileImageUrl || profile?.profile_image_url;
-  const initials = profileFormValues(profile).fullName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
+  const email = useAuthStore(state => state.user?.email);
   return <div className="profile-picture-wrapper" aria-hidden="true">
     {picture ? <img src={picture} alt="" className="profile-picture" />
-      : <div className="profile-picture-placeholder">{initials || 'U'}</div>}
+      : <div className="profile-picture-placeholder">{profileInitials(profile, email)}</div>}
   </div>;
 }
 

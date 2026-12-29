@@ -374,8 +374,9 @@
 
 @media (max-width: 480px) {
   .career-skills-panel { gap: .45rem; }
-  .career-skills-panel .career-skill-controls { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-  .career-skills-panel .career-skill-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-skills-panel .career-skill-controls { grid-template-columns: minmax(0, 1fr) fit-content(55%); }
+  .career-skill-ladder { grid-template-columns: repeat(4, minmax(min-content, 1fr)); }
+  .career-skill-ladder li { overflow-wrap: normal; font-size: .6875rem; }
   .career-skills-panel :is(.career-skill-layout, .career-skill-filters) button { padding: .3rem .4rem; font-size: .82rem; }
   .career-skill-bar h2 { flex-basis: 100%; }
   .career-skill-layout { margin-inline-start: 0; }

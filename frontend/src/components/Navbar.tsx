@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../context/AuthContext';
+import { profileDisplayName, profileInitials } from '../utils/profileInitials';
 import api from '../services/api';
 import DashboardHistory from './DashboardHistory';
 import type { SearchReturn } from './GlobalSearch';
@@ -88,9 +89,9 @@ const Navbar = () => {
     );
   }
 
-  const displayName = profile?.preferredName || profile?.preferred_name || profile?.fullName || profile?.full_name || user?.email || 'User';
+  const displayName = profileDisplayName(profile, user?.email);
   const avatarUrl = profile?.profileImageUrl || profile?.profile_image_url;
-  const initials = displayName.trim().split(/\s+/u).slice(0, 2).map((part: string) => Array.from(part)[0]).join('').toUpperCase() || 'U';
+  const initials = profileInitials(profile, user?.email);
   const appleKeyboard = /Mac|iPhone|iPad/u.test(globalThis.navigator?.platform ?? '');
   const avatar = avatarUrl ? (
     <img src={avatarUrl} alt="" className="navbar-avatar" />

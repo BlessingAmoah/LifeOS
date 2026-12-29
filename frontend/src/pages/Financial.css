@@ -362,6 +362,11 @@
   margin-bottom: 0.75rem;
 }
 
+@media (max-width: 480px) {
+  .investment-holding-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .investment-holding-controls > div:has(#holding-sort) { grid-column: 1 / -1; }
+}
+
 .investment-holding-controls > :is(div, label) {
   display: grid;
   min-width: 0;
@@ -1778,6 +1783,10 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
 .finance-main-nav[data-budget] { margin-bottom: .5rem; }
 .finance-main-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .3rem; }
 .finance-main-nav .finance-main-tabs > button { padding-inline: .35rem; }
+@media (min-width: 601px) {
+  .finance-main-tabs { gap: .35rem; padding: .5rem; }
+  .finance-main-nav .finance-main-tabs > button, .finance-main-tabs > details > summary { padding-inline: .65rem; font-weight: 600; }
+}
 .finance-main-tabs summary {
   display: flex;
   align-items: center;
