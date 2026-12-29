@@ -180,7 +180,8 @@ details > summary {
   font-weight: 600;
 }
 
-.layout :where(.form-group, .budget-planner, .transaction-filters) :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+/* Every text field and dropdown in the app shares one look; component rules may still refine it. */
+.layout :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), select, textarea) {
   min-inline-size: 0;
   min-block-size: 44px;
   max-inline-size: 100%;
@@ -191,8 +192,13 @@ details > summary {
   background: var(--surface);
 }
 
+/* Filter fields outside the original form areas no longer use the small browser default text. */
+.layout :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), select, textarea):not(:where(.form-group, .budget-planner, .transaction-filters) *) {
+  font-size: .95rem;
+}
+
 @media (pointer: coarse) {
-  .layout :where(.form-group, .budget-planner, .transaction-filters) :where(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+  .layout :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), select, textarea) {
     font-size: 1rem;
   }
 }
