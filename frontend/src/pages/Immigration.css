@@ -210,6 +210,7 @@
   padding: .5rem;
 }
 .deadline-shortcuts strong { font-size: 1.25rem; }
+.main-content :is(.deadline-shortcuts, .immigration-document-shortcuts) > .btn-secondary { width: auto; justify-content: start; }
 .immigration-deadline-workspace [aria-pressed='true'] {
   border-color: var(--primary);
   box-shadow: inset 0 0 0 1px var(--primary);

@@ -40,6 +40,8 @@
   min-width: 0;
 }
 .career-application-buckets strong { font-variant-numeric: tabular-nums; }
+/* Fill each column; the layout's fit-content button width otherwise leaves gaps. */
+.main-content .career-application-buckets > .btn-secondary { width: auto; }
 .career-application-options button[aria-pressed='true'], .career-application-buckets button[aria-pressed='true'] {
   color: var(--positive);
   border-color: var(--positive);

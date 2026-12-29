@@ -18,9 +18,10 @@
 .career-feedback-bar, .career-feedback-options { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; }
 .career-feedback-bar { justify-content: space-between; }
 .career-feedback-summary, .career-feedback-metadata, .career-feedback-filters { display: grid; gap: .65rem; }
-.career-feedback-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.career-feedback-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .career-feedback-summary button { display: grid; justify-items: start; text-align: start; }
 .career-feedback-summary strong { font-size: 1.2rem; }
+.main-content .career-feedback-summary > .btn-secondary { width: auto; justify-content: start; overflow-wrap: anywhere; }
 .career-feedback-panel button[aria-pressed='true'], .career-feedback-badge {
   color: var(--positive);
   border-color: var(--positive);
