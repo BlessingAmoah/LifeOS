@@ -126,7 +126,7 @@
 .budget-planner-negative { color: var(--negative); font-weight: 700; }
 .budget-expense-groups { margin-block: .75rem; }
 .budget-expense-groups .short-help > [role="tooltip"] { inset-block-end: 100%; }
-.budget-expense-groups :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.budget-expense-groups :is(th, td) { white-space: normal; overflow-wrap: break-word; }
 .budget-expense-groups td small { display: block; }
 .budget-planner-controls button[aria-pressed="true"] { border-color: var(--link); box-shadow: inset 0 -2px var(--link); }
 .budget-planner-rollup th:first-child { position: sticky; left: 0; background: var(--surface); color: var(--text); white-space: normal; min-width: 9rem; max-width: 16rem; overflow-wrap: anywhere; }
@@ -145,6 +145,7 @@
 .financial-review-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 768px) {
   .budget-expense-groups table { table-layout: fixed; }
+  .budget-expense-groups th:first-child { width: 30%; }
   .budget-expense-groups :is(th, td) { padding: .35rem .25rem; font-size: .85rem; }
   .budget-sheet-desktop-label, .budget-view-planner[aria-pressed="true"].btn-secondary { display: none; }
   .budget-sheet-phone-label, .budget-sheet-comparison { display: block; }

@@ -1347,7 +1347,7 @@
 .finance-overview-ledger-head,
 .finance-overview-ledger .finance-record-trigger {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(3rem, .26fr) minmax(5rem, .44fr);
+  grid-template-columns: minmax(0, 1fr) minmax(3rem, .26fr) minmax(max-content, .44fr);
   gap: .35rem;
   align-items: center;
   padding: .35rem .45rem;
@@ -1367,7 +1367,7 @@
 .finance-overview-ledger .finance-record-trigger time { color: var(--text-light); font-size: .85rem; }
 .finance-overview-ledger-head > :last-child,
 .finance-overview-transaction-amount { justify-self: end; text-align: end; }
-.finance-overview-transaction-amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+.finance-overview-transaction-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .finance-overview-progress + .finance-overview-progress { margin-top: .55rem; }
 .finance-overview-progress progress { display: block; width: 100%; }
@@ -1644,6 +1644,7 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
 .transaction-ledger-amount { font-variant-numeric: tabular-nums; }
 .transaction-ledger-amount small { display: block; color: var(--text-light); }
 .transaction-ledger .transaction-ledger-actions { width: 1%; text-align: end; }
+.transaction-ledger thead th:last-child { white-space: nowrap; }
 .transaction-ledger .transaction-detail-trigger {
   display: block;
   min-height: 44px;

@@ -108,6 +108,7 @@
 .planner-review-activity { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
 .planner-review-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), max-content)); align-items: end; }
 .planner-review-controls label { display: grid; gap: .25rem; }
+.planner-review-controls .planner-add-actions { align-items: end; }
 .planner-review-controls :is(select, input, button), .planner-heading .btn-secondary,
 .planner-day-review :is(select, input, button) { min-height: 44px; }
 .planner-review-list { padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
