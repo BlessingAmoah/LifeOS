@@ -1,7 +1,8 @@
 import { useId, useRef, useState, useEffect } from 'react';
 import WritingPages from './WritingPages';
 import { writingFonts } from './writingFonts';
-import WritingInserts from './WritingInserts';
+import WritingInserts, { clipboardPicture, pastedPicture } from './WritingInserts';
+import WritingAlignIcon from './WritingAlignIcon';
 import { documentCheckbox, documentListClipboard, exitEmptyDocumentTask, formatDocumentChecklist, indentDocumentList,
   repairDocumentTasks } from '../utils/documentLists';
 import './RichTextEditor.css';
@@ -232,17 +233,19 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
             type="button"
             onClick={insertBulletList}
             className="toolbar-btn"
-            title="Bullet List"
+            title="Bullet list"
+            aria-label="Bullet list"
           >
-            •
+            <span aria-hidden="true">•≡</span>
           </button>
           <button
             type="button"
             onClick={insertNumberedList}
             className="toolbar-btn"
-            title="Numbered List"
+            title="Numbered list"
+            aria-label="Numbered list"
           >
-            1.
+            <span aria-hidden="true">1≡</span>
           </button>
           <button type="button" className="toolbar-btn" title="Checklist" aria-label="Checklist" onClick={insertChecklist}>
             ☑
@@ -250,29 +253,17 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
         </div>
 
         <div className="toolbar-group">
-          <button
-            type="button"
-            onClick={() => execCommand('justifyLeft')}
-            className="toolbar-btn"
-            title="Align Left"
-          >
-            ⬅
+          <button type="button" onClick={() => execCommand('justifyLeft')} className="toolbar-btn"
+            title="Align left" aria-label="Align left">
+            <WritingAlignIcon side="left" />
           </button>
-          <button
-            type="button"
-            onClick={() => execCommand('justifyCenter')}
-            className="toolbar-btn"
-            title="Align Center"
-          >
-            ⬌
+          <button type="button" onClick={() => execCommand('justifyCenter')} className="toolbar-btn"
+            title="Align center" aria-label="Align center">
+            <WritingAlignIcon side="center" />
           </button>
-          <button
-            type="button"
-            onClick={() => execCommand('justifyRight')}
-            className="toolbar-btn"
-            title="Align Right"
-          >
-            ➡
+          <button type="button" onClick={() => execCommand('justifyRight')} className="toolbar-btn"
+            title="Align right" aria-label="Align right">
+            <WritingAlignIcon side="right" />
           </button>
         </div>
         <div className="toolbar-group">
@@ -318,6 +309,27 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
           handleInput();
         }}
         onPaste={event => {
+          const file = clipboardPicture(event.clipboardData);
+          if (file) {
+            event.preventDefault();
+            const range = getSelection()?.rangeCount ? getSelection()?.getRangeAt(0).cloneRange() : undefined;
+            void pastedPicture(file).then(media => {
+              const editor = editorRef.current;
+              if (!media || !editor?.isConnected) return;
+              const image = document.createElement('img');
+              image.src = media.src;
+              image.alt = media.alt;
+              image.dataset.writingImage = media.size;
+              editor.focus();
+              if (range && editor.contains(range.commonAncestorContainer)) {
+                getSelection()?.removeAllRanges();
+                getSelection()?.addRange(range);
+              }
+              document.execCommand('insertHTML', false, image.outerHTML);
+              handleInput();
+            });
+            return;
+          }
           const html = documentListClipboard(event.clipboardData);
           if (!html) return;
           event.preventDefault();

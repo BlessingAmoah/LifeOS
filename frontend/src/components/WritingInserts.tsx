@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { isMediaSize, mediaSizes, writingLink, type MediaSize, type WritingLink, type WritingMedia } from './writingMedia';
+import { isMediaSize, mediaSizes, writingImage, writingLink, type MediaSize, type WritingLink, type WritingMedia } from './writingMedia';
 import './WritingInserts.css';
 
 const crops = { original: 0, square: 1, wide: 16 / 9, portrait: 3 / 4 };
@@ -20,6 +20,24 @@ function renderMedia(source: HTMLCanvasElement | ImageBitmap, crop: Crop, maxSid
   output.getContext('2d')?.drawImage(source, (source.width - width) / 2, (source.height - height) / 2, width, height,
     0, 0, output.width, output.height);
   return output.toDataURL('image/png');
+}
+
+const pictureType = /^image\/(?:png|jpeg|webp)$/;
+
+// A copied picture arrives as a file; copied web content with text keeps the normal paste.
+export function clipboardPicture(clipboard: DataTransfer | null) {
+  if (!clipboard || clipboard.getData('text/plain').trim()) return undefined;
+  return Array.from(clipboard.files).find(file => pictureType.test(file.type) && file.size <= 15_000_000);
+}
+
+export async function pastedPicture(file: File): Promise<WritingMedia | null> {
+  try {
+    const image = await createImageBitmap(file);
+    try {
+      const src = renderMedia(image, 'original', 1200);
+      return writingImage(src) ? { src, alt: 'Pasted picture', size: 'medium' } : null;
+    } finally { image.close(); }
+  } catch { return null; }
 }
 
 export default function WritingInserts({ disabled, remember, insertMedia, insertLink }: {
@@ -105,7 +123,7 @@ export default function WritingInserts({ disabled, remember, insertMedia, insert
     setBitmap(undefined);
     setFeedback('');
     if (!file) return;
-    if (!/^image\/(?:png|jpeg|webp)$/.test(file.type) || file.size > 15_000_000) {
+    if (!pictureType.test(file.type) || file.size > 15_000_000) {
       setFeedback('Choose a PNG, JPEG, or WebP picture under 15 MB.');
       return;
     }

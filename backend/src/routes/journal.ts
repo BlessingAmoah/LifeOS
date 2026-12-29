@@ -93,8 +93,12 @@ function extractText(document: unknown) {
       || marks.length > 8 || !marks.every(validMark) || new Set(marks.map(mark => mark.type)).size !== marks.length)) return false;
     if (attrs !== undefined || ['heading', 'writingImage', 'taskItem'].includes(type)) {
       if (!isRecord(attrs)) return false;
+      const { textAlign, ...blockAttrs } = attrs;
+      const aligned = textAlign === undefined || textAlign === 'center' || textAlign === 'right';
       if (type === 'heading') {
-        if (Object.keys(attrs).length !== 1 || !boundedInteger(attrs.level, 1, 6)) return false;
+        if (!aligned || Object.keys(blockAttrs).length !== 1 || !boundedInteger(blockAttrs.level, 1, 6)) return false;
+      } else if (type === 'paragraph') {
+        if (textAlign === undefined || !aligned || Object.keys(blockAttrs).length) return false;
       } else if (type === 'orderedList') {
         if (Object.keys(attrs).some(key => key !== 'start' && key !== 'type')
           || typeof attrs.start !== 'number' || !Number.isSafeInteger(attrs.start)

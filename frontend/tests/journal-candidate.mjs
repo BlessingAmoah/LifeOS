@@ -624,6 +624,9 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(await strike.getAttribute('aria-pressed'), 'true');
     await editWithToolbar('Strikethrough');
     assert.equal(await strikeTarget.locator('s').count(), 0);
+    await editWithToolbar('Align center');
+    assert.equal(await strikeTarget.evaluate(node => getComputedStyle(node).textAlign), 'center');
+    assert.equal(await page.getByRole('button', { name: 'Align center' }).getAttribute('aria-pressed'), 'true');
     await editWithToolbar('Strikethrough');
     await page.getByRole('alert').getByText(/Could not save your entry/).waitFor();
     assert.match(await editor.innerText(), /Quiet walk/);
@@ -653,6 +656,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(saved.content.attrs.paper, 'mint');
     assert.equal(saved.content.content[1].type, 'orderedList');
     assert.deepEqual(saved.content.content.filter(node => node.type === 'heading').map(node => node.attrs.level), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(saved.content.content.find(node => node.type === 'heading').attrs, { level: 1, textAlign: 'center' });
+    assert.doesNotMatch(JSON.stringify(saved.content), /textAlign":null/, 'Left alignment is the default and is not stored');
     assert.deepEqual(saved.content.content.find(node => node.type === 'heading').content, [
       { type: 'text', text: 'Imported', marks: [{ type: 'strike' }] }, { type: 'text', text: ' main' },
     ]);
@@ -678,6 +683,14 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     invalidMark.content[0].content[0].marks[1].attrs.color = 'navy';
     invalidMark.content[0].content[0].marks.at(-1).attrs.font = 'unknown';
     assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidMark })).status, 400);
+    const invalidAlign = structuredClone(saved.content);
+    invalidAlign.content.find(node => node.type === 'heading').attrs.textAlign = 'justify';
+    assert.equal((await request(auth, endpoint, 'PUT', { ...saved, content: invalidAlign })).status, 400);
+    const rightAligned = { type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: 'right' }, content: [{ type: 'text', text: 'Signed' }] }] };
+    assert.equal((await request(auth, `/entries/${randomUUID()}`, 'PUT', { ...saved, title: 'Aligned fixture', folder_id: null,
+      revision: 0, content: rightAligned })).status, 201);
+    assert.equal((await request(auth, `/entries/${randomUUID()}`, 'PUT', { ...saved, title: 'Aligned fixture', folder_id: null,
+      revision: 0, content: { type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: null } }] } })).status, 400);
 
     const remote = { ...saved, title: 'Edited on another device', content: structuredClone(saved.content) };
     remote.content.content[0].content[0].marks.find(mark => mark.type === 'ink').attrs.color = 'red';

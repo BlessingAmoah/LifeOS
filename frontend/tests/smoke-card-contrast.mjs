@@ -408,6 +408,49 @@ try {
             selectors.push('.finance-spending-groups :is(button, input):not(dialog *)');
           }
           if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
+          if (target === 'journal' && width < 1280) {
+            const search = await page.locator('.journal-workspace-search > *').evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+            assert.ok(search.every(item => item.y === search[0].y), `journal search, Search and Filters should share one row at ${width}px`);
+            const filters = page.locator('.journal-workspace-search .journal-dropdown');
+            await filters.locator('summary').click();
+            const menu = await filters.locator('.journal-dropdown-content').boundingBox();
+            assert.ok(menu.x >= 0 && menu.x + menu.width <= width, `journal Filters menu should stay on screen at ${width}px`);
+            await filters.locator('summary').click();
+          }
+          if (target === 'journal?entry=entry') {
+            const help = await page.locator('.journal-editor .visually-hidden').first().boundingBox();
+            assert.ok(help.width <= 1 && help.height <= 1, 'journal editor tab help should be visually hidden');
+            if (width === 1280) {
+              assert.ok((await page.locator('.journal-toolbar').boundingBox()).height <= 120,
+                'journal toolbar selects should size to their labels on desktop');
+              const body = page.getByRole('textbox', { name: 'Entry body' });
+              await body.evaluate(editor => {
+                editor.focus();
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 8;
+                const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), char => char.charCodeAt(0));
+                const clipboardData = new DataTransfer();
+                clipboardData.items.add(new File([bytes], 'shot.png', { type: 'image/png' }));
+                editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+              });
+              assert.equal(await body.getByRole('img', { name: 'Pasted picture' }).getAttribute('data-writing-image'), 'medium',
+                'A copied picture pastes straight into a Journal entry');
+              await page.locator('.journal-editor').getByText('Saved', { exact: true }).waitFor();
+            } else {
+              const toolbar = page.locator('.journal-toolbar');
+              assert.ok((await toolbar.boundingBox()).height <= 64, `journal toolbar should be one row at ${width}px`);
+              const clipped = await toolbar.locator('select, summary, .writing-insert-button').evaluateAll(controls =>
+                controls.filter(control => control.scrollWidth > control.clientWidth + 1).map(control => control.textContent.slice(0, 20)));
+              assert.deepEqual(clipped, [], `journal toolbar labels should not be cut off at ${width}px`);
+              const colors = toolbar.locator('.journal-dropdown').first();
+              await colors.locator('summary').scrollIntoViewIfNeeded();
+              await colors.locator('summary').click();
+              const panel = await colors.locator('.journal-dropdown-content').boundingBox();
+              assert.ok(panel.x >= 0 && panel.x + panel.width <= width && panel.y >= 0 && panel.y + panel.height <= 844,
+                `journal Colors menu should stay on screen at ${width}px`);
+              await colors.locator('summary').click();
+            }
+          }
           if (target === 'health?view=logs' || target === 'health?view=goals') {
             const history = target.endsWith('logs');
             const panel = page.getByRole('region', { name: history ? 'Health logs' : 'Health goals', exact: true });

@@ -1,7 +1,18 @@
-import { Mark, Node } from '@tiptap/react';
+import { Extension, Mark, Node } from '@tiptap/react';
 import { isMediaSize, isWritingSize, writingImage, writingLink } from './writingMedia';
 
+// Left is the default, so only center and right are stored.
+export const isWritingAlignment = (value: unknown): value is 'center' | 'right' => value === 'center' || value === 'right';
+
 export const journalWritingTools = [
+  Extension.create({
+    name: 'writingAlign',
+    addGlobalAttributes: () => [{ types: ['paragraph', 'heading'], attributes: { textAlign: {
+      default: null,
+      parseHTML: element => isWritingAlignment(element.style.textAlign) ? element.style.textAlign : null,
+      renderHTML: ({ textAlign }) => isWritingAlignment(textAlign) ? { style: `text-align:${textAlign}` } : {},
+    } } }],
+  }),
   Mark.create({
     name: 'fontSize',
     addAttributes: () => ({ points: {

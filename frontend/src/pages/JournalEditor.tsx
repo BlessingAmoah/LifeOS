@@ -3,8 +3,9 @@ import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react'
 import { Selection } from '@tiptap/pm/state';
 import WritingPages from '../components/WritingPages';
 import { isWritingFont, writingFonts } from '../components/writingFonts';
-import WritingInserts from '../components/WritingInserts';
-import { journalWritingTools } from '../components/JournalWritingTools';
+import WritingInserts, { clipboardPicture, pastedPicture } from '../components/WritingInserts';
+import WritingAlignIcon from '../components/WritingAlignIcon';
+import { isWritingAlignment, journalWritingTools } from '../components/JournalWritingTools';
 import { isWritingSize, writingSizes } from '../components/writingMedia';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -88,6 +89,10 @@ const prompts = {
 const draftWarning = 'Leave this entry without saving the latest changes?';
 const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): JournalDraft =>
   ({ folder_id, kind, title, subtitle, content });
+const withoutDefaultAlignment = ({ attrs, content, ...node }: JSONContent): JSONContent => {
+  const kept = attrs && Object.fromEntries(Object.entries(attrs).filter(([key, value]) => key !== 'textAlign' || isWritingAlignment(value)));
+  return { ...node, ...(kept && Object.keys(kept).length && { attrs: kept }), ...(content && { content: content.map(withoutDefaultAlignment) }) };
+};
 const relatedModules = {
   identity: 'Identity', personal: 'Personal Growth', 'christian-life': 'Christian Life', employment: 'Employment',
   finance: 'Finance', health: 'Health', immigration: 'Immigration', 'evidence-of-grace': 'Grace Log',
@@ -188,7 +193,17 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
     editorProps: {
       attributes: { role: 'textbox', 'aria-label': 'Entry body', 'aria-multiline': 'true',
         ...(readOnly ? {} : { 'aria-describedby': tabHelpId }) },
-      handlePaste: pasteJournalList,
+      handlePaste: (view, event, slice) => {
+        const file = clipboardPicture(event.clipboardData);
+        if (!file) return pasteJournalList(view, event, slice);
+        void pastedPicture(file).then(media => {
+          const picture = view.state.schema.nodes.writingImage;
+          if (media && picture && !view.isDestroyed && view.editable) {
+            view.dispatch(view.state.tr.replaceSelectionWith(picture.create(media)).scrollIntoView());
+          }
+        });
+        return true;
+      },
       transformPastedHTML: journalClipboardHTML,
       handleKeyDown: indentJournalText,
       handleDOMEvents: {
@@ -210,7 +225,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       },
     },
     onUpdate: ({ editor: current }) => setDraft(value => ({
-      ...value, content: withMetadata(current.getJSON(), value.content.attrs),
+      ...value, content: withMetadata(withoutDefaultAlignment(current.getJSON()), value.content.attrs),
     })),
   });
   useEffect(() => {
@@ -362,6 +377,14 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
           apply: () => formatting().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
         { label: 'Outdent list item', icon: '⇤', disabled: !editor.can().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
           apply: () => formatting().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+        ...(['left', 'center', 'right'] as const).map(side => ({
+          label: `Align ${side}`, icon: <WritingAlignIcon side={side} />, disabled: false,
+          active: (editor.getAttributes(editor.isActive('heading') ? 'heading' : 'paragraph').textAlign ?? 'left') === side,
+          apply: () => {
+            const textAlign = isWritingAlignment(side) ? side : null;
+            formatting().updateAttributes('paragraph', { textAlign }).updateAttributes('heading', { textAlign }).run();
+          },
+        })),
         { label: 'Undo', icon: '↶', disabled: !editor.can().undo(), apply: () => formatting().undo().run() },
         { label: 'Redo', icon: '↷', disabled: !editor.can().redo(), apply: () => formatting().redo().run() },
       ].map(({ label, icon, active, apply, disabled }) => <button key={label} type="button" className="btn-secondary journal-format-icon"

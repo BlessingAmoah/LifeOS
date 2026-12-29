@@ -525,6 +525,19 @@ try {
     await notePicture.getByLabel('Image description').fill('A trail picture');
     await notePicture.getByRole('button', { name: 'Insert picture' }).click();
     assert.equal(await noteBody.getByRole('img', { name: 'A trail picture' }).getAttribute('data-writing-image'), 'large');
+    await noteBody.evaluate((editor, base64) => {
+      editor.focus();
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], 'shot.png', { type: 'image/png' }));
+      editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, png.toString('base64'));
+    assert.equal(await noteBody.getByRole('img', { name: 'Pasted picture' }).getAttribute('data-writing-image'), 'medium',
+      'A copied picture pastes straight into a text note');
+    const toolbarBox = await noteToolbar.boundingBox();
+    assert.ok(width > 480 || toolbarBox.height <= 64, `The note toolbar stays one row at ${width}px`);
+    assert.deepEqual(await noteToolbar.locator('button, select, input').evaluateAll(controls => controls
+      .filter(control => { const box = control.getBoundingClientRect(); return box.width && (box.width < 44 || box.height < 44); })
+      .map(control => control.title || control.textContent)), [], `Note toolbar controls are 44px targets at ${width}px`);
     const pasteList = (text, html = '') => noteBody.evaluate((editor, [plain, rich]) => {
       editor.focus();
       const selection = window.getSelection();

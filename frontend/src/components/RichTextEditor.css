@@ -13,7 +13,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  padding: 0.75rem;
+  padding: 0.5rem;
   background: var(--background);
   border-bottom: 1px solid var(--border);
   align-items: center;
@@ -33,7 +33,9 @@
   cursor: pointer;
   font-size: 0.875rem;
   transition: all 0.2s;
-  min-width: 32px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -49,7 +51,9 @@
 }
 
 .toolbar-select {
+  min-height: 44px;
   padding: 0.5rem;
+  color: var(--text);
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--surface);
@@ -63,12 +67,31 @@
 }
 
 .toolbar-color {
-  width: 40px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  background: var(--surface);
   cursor: pointer;
-  padding: 2px;
+  padding: 6px;
+}
+
+.toolbar-group + .toolbar-group {
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid var(--border);
+}
+
+@media (max-width: 480px) {
+  /* One swipeable row keeps the sticky toolbar short while writing on a phone. */
+  .editor-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .editor-toolbar::-webkit-scrollbar { display: none; }
+  .editor-toolbar > .toolbar-group { flex: none; }
+  .editor-toolbar .writing-insert-button { white-space: nowrap; }
 }
 
 .editor-content {
