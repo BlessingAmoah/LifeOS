@@ -2334,7 +2334,9 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const savedPayroll = await savedPaystub.json();
     const { id: paystubId } = savedPayroll;
     assert.equal(savedPayroll.auto_linked_deposits, 1);
-    assert.equal((await upload('paystubs/import', payroll, 'renamed.pdf')).status, 409);
+    const unchanged = await upload('paystubs/import', payroll, 'renamed.pdf');
+    assert.equal(unchanged.status, 200);
+    assert.deepEqual(await unchanged.json(), { ...savedPayroll, auto_linked_deposits: 0 });
     assert.equal(await ledgerSize(), before);
     const historyPath = '/transactions-import/paystubs';
     assert.equal((await (await call(historyPath)).json()).length, 1);
@@ -2368,14 +2370,23 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.equal(refreshed.status, 201);
     assert.equal((await refreshed.json()).id, paystubId);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
+    const legacy = period => period.items.filter(item => item.label !== '401(k)')
+      .map(item => item.label === 'Base Salary' ? { ...item, amount: '99.00' } : item);
     await pg.query(`UPDATE paystub_imports
-      SET summary = jsonb_set(jsonb_set(summary, '{items}', $2), '{ytd,items}', $3) WHERE id = $1`,
-    [paystubId, ...[savedPayroll, savedPayroll.ytd].map(period =>
-      JSON.stringify(period.items.filter(item => item.label !== '401(k)')))]);
+      SET summary = jsonb_set(jsonb_set(jsonb_set(summary, '{items}', $2), '{ytd,items}', $3), '{deductions}', '[]')
+      WHERE id = $1`, [paystubId, JSON.stringify(legacy(savedPayroll)), JSON.stringify(legacy(savedPayroll.ytd))]);
     const repaired = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(repaired.status, 201);
-    assert.deepEqual(await repaired.json(), { ...savedPayroll, auto_linked_deposits: 0 });
-    assert.equal((await upload('paystubs/import', payroll, 'sample.pdf')).status, 409);
+    const repairedPayroll = await repaired.json();
+    assert.deepEqual(repairedPayroll, {
+      ...savedPayroll,
+      items: [...legacy(savedPayroll), savedPayroll.items.find(item => item.label === '401(k)')],
+      ytd: { ...savedPayroll.ytd, items: [...legacy(savedPayroll.ytd), savedPayroll.ytd.items.find(item => item.label === '401(k)')] },
+      auto_linked_deposits: 0,
+    });
+    const repeated = await upload('paystubs/import', payroll, 'sample.pdf');
+    assert.equal(repeated.status, 200);
+    assert.deepEqual(await repeated.json(), repairedPayroll);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: null })).status, 204);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, null);

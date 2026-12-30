@@ -615,13 +615,21 @@ router.get('/paystubs', authenticate, query('year').optional().isInt({ min: 1900
   }
 });
 
-const addsPaystubItems = (path: "'items'" | "'ytd'->'items'") => {
-  const saved = `COALESCE(paystub_imports.summary->${path}, '[]'::jsonb)`;
-  const incoming = `EXCLUDED.summary->${path}`;
-  return `(${incoming} @> ${saved} AND jsonb_array_length(${incoming}) > jsonb_array_length(${saved}))`;
+const paystubDetailPatch = (period: '' | "->'ytd'") => {
+  const saved = `paystub_imports.summary${period}`;
+  const incoming = `EXCLUDED.summary${period}`;
+  return ['items', 'deductions'].map(key => {
+    const list = `COALESCE(${saved}->'${key}', '[]'::jsonb)`;
+    return `COALESCE((
+      SELECT jsonb_build_object('${key}', ${list} || jsonb_agg(entry ORDER BY position))
+      FROM jsonb_array_elements(${incoming}->'${key}') WITH ORDINALITY AS detail(entry, position)
+      WHERE NOT (${list} @> jsonb_build_array(entry - 'amount'))
+      HAVING count(*) > 0
+    ), '{}'::jsonb)`;
+  }).join(' || ');
 };
-const addsCurrentItems = addsPaystubItems("'items'");
-const addsYtdItems = addsPaystubItems("'ytd'->'items'");
+const currentPaystubPatch = paystubDetailPatch('');
+const ytdPaystubPatch = paystubDetailPatch("->'ytd'");
 
 for (const stage of ['preview', 'import'] as const) {
   router.post(`/paystubs/${stage}`, authenticate, uploadStatement, async (req: AuthRequest, res) => {
@@ -637,24 +645,27 @@ for (const stage of ['preview', 'import'] as const) {
           GROUP BY d.ordinal ORDER BY d.ordinal`, [req.userId, JSON.stringify(summary.deposits)]);
         return res.json({ ...summary, deposit_accounts });
       }
+      const hash = fileHash(req.file.buffer);
       const { rows: [saved] } = await pool.query<{ id: string; summary: Paystub; auto_linked_deposits: number }>(`
         WITH saved AS (
           INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
         ON CONFLICT (user_id, file_sha256) DO UPDATE
           SET summary = paystub_imports.summary
             || CASE WHEN NOT (paystub_imports.summary ? 'ytd') THEN jsonb_build_object('ytd', EXCLUDED.summary->'ytd')
-                    WHEN ${addsYtdItems} THEN jsonb_build_object('ytd', (paystub_imports.summary->'ytd')
-                      || jsonb_build_object('items', EXCLUDED.summary->'ytd'->'items'))
-                    ELSE '{}'::jsonb END
-            || CASE WHEN ${addsCurrentItems}
-                    THEN jsonb_build_object('items', EXCLUDED.summary->'items') ELSE '{}'::jsonb END
+                    ELSE jsonb_build_object('ytd', (paystub_imports.summary->'ytd') || ${ytdPaystubPatch}) END
+            || ${currentPaystubPatch}
           WHERE NOT (paystub_imports.summary ? 'ytd')
-            OR ${addsCurrentItems} OR ${addsYtdItems}
+            OR (${currentPaystubPatch}) <> '{}'::jsonb OR (${ytdPaystubPatch}) <> '{}'::jsonb
           RETURNING id, user_id, pay_date, summary
         ), ${autoMatchPaystub('saved')}
         SELECT id, summary, (SELECT count(*)::int FROM linked) AS auto_linked_deposits FROM saved`,
-      [req.userId, fileHash(req.file.buffer), summary.pay_date, summary]);
-      if (!saved) return res.status(409).json({ error: 'This paystub is already saved.' });
+      [req.userId, hash, summary.pay_date, summary]);
+      if (!saved) {
+        const { rows: [existing] } = await pool.query<{ id: string; summary: Paystub }>(
+          'SELECT id, summary FROM paystub_imports WHERE user_id = $1 AND file_sha256 = $2', [req.userId, hash]);
+        if (!existing) return res.status(409).json({ error: 'The saved paystub changed. Preview the PDF again.' });
+        return res.json({ id: existing.id, ...existing.summary, auto_linked_deposits: 0 });
+      }
       return res.status(201).json({ id: saved.id, ...saved.summary, auto_linked_deposits: saved.auto_linked_deposits });
     } catch (error) {
       if (error instanceof StatementPreviewError) return res.status(error.status).json({ error: error.message });
