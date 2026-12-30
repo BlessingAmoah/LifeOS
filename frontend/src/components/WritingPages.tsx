@@ -223,9 +223,11 @@ export default function WritingPages({ children, selector, placeCaret }: {
       <div className="writing-page-footer writing-page-footer-last" aria-hidden="true">Page {total}</div>
     </div>
     <nav className="writing-page-navigation" aria-label="Writing pages">
-      <button type="button" onClick={() => go(page - 1)} disabled={page === 0}>Previous</button>
-      <span aria-live="polite">Page {page + 1} of {total}</span>
-      <button type="button" onClick={() => go(page + 1)} disabled={page + 1 >= total}>Next</button>
+      <div className="writing-page-step">
+        <button type="button" onClick={() => go(page - 1)} disabled={page === 0}>Previous</button>
+        <span aria-live="polite">Page {page + 1} of {total}</span>
+        <button type="button" onClick={() => go(page + 1)} disabled={page + 1 >= total}>Next</button>
+      </div>
       {total > 1 && <div className="writing-page-jump">
         <input inputMode="numeric" aria-label="Page number" placeholder={String(page + 1)}
           value={destination} onChange={event => setDestination(event.target.value)}

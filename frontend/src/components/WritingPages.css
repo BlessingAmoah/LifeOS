@@ -35,14 +35,16 @@
 }
 
 .writing-page-navigation,
+.writing-page-step,
 .writing-page-jump {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: .35rem;
 }
 
 .writing-page-navigation {
+  flex-wrap: wrap;
+  column-gap: .75rem;
   position: sticky;
   inset-block-end: 0;
   z-index: 1;
@@ -70,7 +72,8 @@
   padding: .25rem .4rem;
 }
 
-.writing-page-navigation .writing-page-jump input {
-  inline-size: 4.5rem;
-  width: 4.5rem;
+.writing-page-navigation .writing-page-jump input[inputmode] {
+  width: 3.5rem;
+  min-width: 44px;
+  text-align: center;
 }
