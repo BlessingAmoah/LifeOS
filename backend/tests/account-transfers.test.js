@@ -79,6 +79,32 @@ test('paystub preview reads a pre-tax 401(k) deduction without a Retirement head
   }
 });
 
+test('paystub preview reads right-column retirement independently of neighboring earnings', async () => {
+  const { readPdfPaystub } = require('../dist/utils/pdfStatement');
+  const result = await readPdfPaystub(textPdf([[
+    [[350, 'Advice Date: 04/04/2026']],
+    [[40, 'Earnings'], [190, 'This Period'], [250, 'Year-to-Date'], [350, 'Retirement']],
+    [[40, 'Base Salary'], [190, '100.00'], [250, '800.00'], [350, '*401K'], [380, 'Pre'], [400, 'Tax'], [442, '10.00-'], [505, '80.00-']],
+    [[40, 'Total Earnings'], [190, '100.00'], [250, '800.00'], [350, 'Total Retirement'], [442, '10.00-'], [505, '80.00-']],
+    [[40, 'Total Taxes'], [190, '25.00-'], [250, '200.00-'], [350, 'Net Pay'], [435, '65.00'], [500, '520.00']],
+    [[350, 'XXXX3456'], [435, '65.00'], [500, 'Checking']],
+    [[350, 'Net Pay'], [455, 'This Period'], [535, 'Year-to-Date']],
+    [[350, 'Other Benefits and Information']],
+    [[350, '401KEmployerMatch'], [455, '5.00'], [535, '40.00']],
+  ]]));
+  for (const [period, salary, deduction, match] of [
+    [result, '100.00', '10.00', '5.00'],
+    [result.ytd, '800.00', '80.00', '40.00'],
+  ]) {
+    assert.deepEqual(period.deductions, [{ label: 'Retirement', amount: deduction }]);
+    assert.deepEqual(period.items, [
+      { kind: 'employee_contribution', label: '401K Pre Tax', amount: `-${deduction}` },
+      { kind: 'earnings', label: 'Base Salary', amount: salary },
+      { kind: 'employer_contribution', label: '401KEmployerMatch', amount: match },
+    ]);
+  }
+});
+
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
 
 async function crashWorker(job) {

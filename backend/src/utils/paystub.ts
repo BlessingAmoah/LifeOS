@@ -32,15 +32,15 @@ function retirementAmounts(text: string) {
   return amounts.length === 2 && amounts.every(amount => amountPattern.test(amount)) ? amounts : undefined;
 }
 
-function retirementRows(lines: { text: string; x: number }[][]) {
+function retirementRows(lines: { text: string; x: number }[][], right: boolean) {
   const rows = new Map<number, { label: string; amounts: string[] }>();
   let inRetirement = false;
   for (let index = lines.length - 1; index >= 0; index--) {
-    const left = lines[index].filter(cell => cell.x < 300);
-    const text = left.map(cell => cell.text).join(' ')
+    const cells = lines[index].filter(cell => (cell.x >= 300) === right);
+    const text = cells.map(cell => cell.text).join(' ')
       .replace(/\bempty\s+cell\b/gi, '').trim();
     if (retirementSubtotal.test(text)) inRetirement = true;
-    else if (/^total\b/i.test(text) || payrollSection.test(left[0]?.text ?? '')) inRetirement = false;
+    else if (/^(?:total|net pay)\b/i.test(text) || payrollSection.test(cells[0]?.text ?? '')) inRetirement = false;
     else if (inRetirement) {
       const match = preTax401k.exec(text);
       if (!match) continue;
@@ -65,8 +65,13 @@ function payrollItems(pages: { text: string; x: number }[][][], yearToDate: bool
   const columnAmounts = (cells: { text: string; x: number }[], { start, end }: NonNullable<ReturnType<typeof periodColumns>>) =>
     cells.filter(cell => (yearToDate ? cell.x >= end : cell.x >= start && cell.x < end) && amountPattern.test(cell.text));
   for (const lines of pages) {
-    // Some stubs show the pre-tax row and subtotal without a separate Retirement heading.
-    const retirement = retirementRows(lines);
+    // Retirement can be on either side, with or without a separate heading.
+    const leftRetirement = retirementRows(lines, false);
+    const rightRetirement = retirementRows(lines, true);
+    const addEmployee401k = ({ label, amounts }: { label: string; amounts: string[] }) => {
+      const amount = itemAmount(amounts[yearToDate ? 1 : 0]);
+      if (amount) items.push({ kind: 'employee_contribution', label, amount });
+    };
     let columns: ReturnType<typeof periodColumns>;
     let rightColumns: ReturnType<typeof periodColumns>;
     let benefits = false;
@@ -87,10 +92,11 @@ function payrollItems(pages: { text: string; x: number }[][][], yearToDate: bool
         }
       }
 
-      const employee401k = retirement.get(index);
+      const right401k = rightRetirement.get(index);
+      if (right401k) addEmployee401k(right401k);
+      const employee401k = leftRetirement.get(index);
       if (employee401k) {
-        const amount = itemAmount(employee401k.amounts[yearToDate ? 1 : 0]);
-        if (amount) items.push({ kind: 'employee_contribution', label: employee401k.label, amount });
+        addEmployee401k(employee401k);
         continue;
       }
 
@@ -180,7 +186,8 @@ export function extractPayroll(pages: { text: string; x: number }[][][]): Paystu
     return { error: 'The masked deposits do not add up to current-period net pay. Check that the PDF includes the full direct-deposit breakdown.' };
   }
   const deductionTotals = ['Retirement', 'Benefits', 'Other'].flatMap(label => {
-    const values = amounts(`total ${label.toLowerCase()}`, false);
+    const heading = `total ${label.toLowerCase()}`;
+    const values = [...amounts(heading, false), ...(label === 'Retirement' ? amounts(heading, true) : [])];
     return values.length === 1 ? [{ label, amounts: values[0] }] : [];
   });
   const deductions = (column: number) => deductionTotals.map(({ label, amounts }) => ({ label, amount: decimal(amounts[column]) }));
