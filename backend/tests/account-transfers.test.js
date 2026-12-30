@@ -45,6 +45,37 @@ test('paystub preview reads grouped fields and PDF placeholders but rejects mism
   await assert.rejects(readPdfPaystub(payroll('74.99')), /masked deposits do not add up to current-period net pay/);
 });
 
+test('paystub preview reads a pre-tax 401(k) deduction without a Retirement heading', async () => {
+  const { readPdfPaystub } = require('../dist/utils/pdfStatement');
+  for (const [deduction, ytd] of [
+    [[[40, '*401K Pre Tax'], [190, '16.25-'], [250, '325.00-']], '-325.00'],
+    [[[40, '*401K Pre Tax'], [190, '16.25 - 325.00']], '325.00'],
+  ]) {
+    const payroll = textPdf([[
+      [[350, 'Advice Date: 04/04/2026']],
+      [[40, 'Total Earnings'], [190, '100.00'], [250, '800.00']],
+      deduction,
+      [[40, 'Total Retirement'], [190, '16.25-'], [250, '325.00']],
+      [[40, 'Taxes']],
+      [[40, 'Total Taxes'], [190, '25.00-'], [250, '200.00-']],
+      [[350, 'Net Pay'], [435, '58.75'], [500, '275.00']],
+      [[350, 'XXXX3456'], [435, '58.75'], [500, 'Checking']],
+      [[350, 'Net Pay'], [455, 'This Period'], [535, 'Year-to-Date']],
+      [[350, 'Other Benefits and Information']],
+      [[350, '401KEmployerMatch'], [455, '5.00'], [535, '100.00']],
+    ]]);
+    const result = await readPdfPaystub(payroll);
+    assert.deepEqual(result.items, [
+      { kind: 'employee_contribution', label: '401K Pre Tax', amount: '-16.25' },
+      { kind: 'employer_contribution', label: '401KEmployerMatch', amount: '5.00' },
+    ]);
+    assert.deepEqual(result.ytd.items, [
+      { kind: 'employee_contribution', label: '401K Pre Tax', amount: ytd },
+      { kind: 'employer_contribution', label: '401KEmployerMatch', amount: '100.00' },
+    ]);
+  }
+});
+
 const socket = process.env.LIFEOS_TEST_PG_SOCKET;
 
 async function crashWorker(job) {
@@ -2307,6 +2338,15 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     const refreshed = await upload('paystubs/import', payroll, 'sample.pdf');
     assert.equal(refreshed.status, 201);
     assert.equal((await refreshed.json()).id, paystubId);
+    assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
+    await pg.query(`UPDATE paystub_imports
+      SET summary = jsonb_set(jsonb_set(summary, '{items}', $2), '{ytd,items}', $3) WHERE id = $1`,
+    [paystubId, ...[savedPayroll, savedPayroll.ytd].map(period =>
+      JSON.stringify(period.items.filter(item => item.label !== '401(k)')))]);
+    const repaired = await upload('paystubs/import', payroll, 'sample.pdf');
+    assert.equal(repaired.status, 201);
+    assert.deepEqual(await repaired.json(), { ...savedPayroll, auto_linked_deposits: 0 });
+    assert.equal((await upload('paystubs/import', payroll, 'sample.pdf')).status, 409);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, salaryId);
     assert.equal((await call(`${matchPath}/0`, 'PUT', { transaction_id: null })).status, 204);
     assert.equal((await (await call(matchPath)).json())[0].linked_id, null);

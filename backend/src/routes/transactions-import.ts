@@ -615,6 +615,14 @@ router.get('/paystubs', authenticate, query('year').optional().isInt({ min: 1900
   }
 });
 
+const addsPaystubItems = (path: "'items'" | "'ytd'->'items'") => {
+  const saved = `COALESCE(paystub_imports.summary->${path}, '[]'::jsonb)`;
+  const incoming = `EXCLUDED.summary->${path}`;
+  return `(${incoming} @> ${saved} AND jsonb_array_length(${incoming}) > jsonb_array_length(${saved}))`;
+};
+const addsCurrentItems = addsPaystubItems("'items'");
+const addsYtdItems = addsPaystubItems("'ytd'->'items'");
+
 for (const stage of ['preview', 'import'] as const) {
   router.post(`/paystubs/${stage}`, authenticate, uploadStatement, async (req: AuthRequest, res) => {
     if (!req.file || !isPdf(req.file)) return res.status(400).json({ error: 'Choose one text-based PDF paystub.' });
@@ -634,11 +642,14 @@ for (const stage of ['preview', 'import'] as const) {
           INSERT INTO paystub_imports (user_id, file_sha256, pay_date, summary) VALUES ($1,$2,$3,$4)
         ON CONFLICT (user_id, file_sha256) DO UPDATE
           SET summary = paystub_imports.summary
-            || CASE WHEN NOT (paystub_imports.summary ? 'ytd') THEN jsonb_build_object('ytd', EXCLUDED.summary->'ytd') ELSE '{}'::jsonb END
-            || CASE WHEN NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items'
+            || CASE WHEN NOT (paystub_imports.summary ? 'ytd') THEN jsonb_build_object('ytd', EXCLUDED.summary->'ytd')
+                    WHEN ${addsYtdItems} THEN jsonb_build_object('ytd', (paystub_imports.summary->'ytd')
+                      || jsonb_build_object('items', EXCLUDED.summary->'ytd'->'items'))
+                    ELSE '{}'::jsonb END
+            || CASE WHEN ${addsCurrentItems}
                     THEN jsonb_build_object('items', EXCLUDED.summary->'items') ELSE '{}'::jsonb END
           WHERE NOT (paystub_imports.summary ? 'ytd')
-            OR (NOT (paystub_imports.summary ? 'items') AND EXCLUDED.summary ? 'items')
+            OR ${addsCurrentItems} OR ${addsYtdItems}
           RETURNING id, user_id, pay_date, summary
         ), ${autoMatchPaystub('saved')}
         SELECT id, summary, (SELECT count(*)::int FROM linked) AS auto_linked_deposits FROM saved`,

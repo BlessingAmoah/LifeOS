@@ -18,6 +18,30 @@ const decimal = (value: bigint) => `${value / 100n}.${String(value % 100n).padSt
 const contributionPlan = /\b(?:40[13]\s*\(?[kb]\)?|457\s*\(?b\)?|hsa|dcfsa|fsa|espp|pension|retirement)(?!\w)/i;
 const employerLabel = /\bemployer\b|\bemployer(?=match|contribution)|\ber\b|\b(?:401k|403b|457b)employer/i;
 const contributionLabel = (label: string) => contributionPlan.test(label) || /match|contribution/i.test(label);
+const retirementSubtotal = /^total retirement(?:\s*:|\s+(?=[-$\d])|$)/i;
+const payrollSection = /^(?:earnings|taxes|retirement|benefits|other|deductions)(?:\s*:)?$/i;
+const preTax401k = /^(?:\*+\s*)?(401\s*(?:k|\(k\))\s+pre[ -]?tax)\s+(.+)$/i;
+
+function retirementRows(lines: { text: string; x: number }[][]) {
+  const rows = new Map<number, { label: string; amounts: string[] }>();
+  let inRetirement = false;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const left = lines[index].filter(cell => cell.x < 300);
+    const text = left.map(cell => cell.text).join(' ')
+      .replace(/\bempty\s+cell\b/gi, '').trim();
+    if (retirementSubtotal.test(text)) inRetirement = true;
+    else if (/^total\b/i.test(text) || payrollSection.test(left[0]?.text ?? '')) inRetirement = false;
+    else if (inRetirement) {
+      const match = preTax401k.exec(text);
+      if (!match) continue;
+      const amounts = match[2].replace(/(\.\d{2})\s+-(?=\s|$)/g, '$1-').trim().split(/\s+/);
+      if (amounts.length === 2 && amounts.every(amount => amountPattern.test(amount))) {
+        rows.set(index, { label: match[1], amounts });
+      }
+    }
+  }
+  return rows;
+}
 
 function payrollItems(pages: { text: string; x: number }[][][], yearToDate: boolean): NonNullable<Paystub['items']> {
   const items: NonNullable<Paystub['items']> = [];
@@ -33,11 +57,13 @@ function payrollItems(pages: { text: string; x: number }[][][], yearToDate: bool
   const columnAmounts = (cells: { text: string; x: number }[], { start, end }: NonNullable<ReturnType<typeof periodColumns>>) =>
     cells.filter(cell => (yearToDate ? cell.x >= end : cell.x >= start && cell.x < end) && amountPattern.test(cell.text));
   for (const lines of pages) {
+    // Some stubs show the pre-tax row and subtotal without a separate Retirement heading.
+    const retirement = retirementRows(lines);
     let columns: ReturnType<typeof periodColumns>;
     let rightColumns: ReturnType<typeof periodColumns>;
     let benefits = false;
     let kind: NonNullable<Paystub['items']>[number]['kind'] | undefined;
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
       const right = line.filter(cell => cell.x >= 300);
       rightColumns = periodColumns(right) ?? rightColumns;
       const rightLabel = right.map(cell => cell.text.replace(/\bempty\s+cell\b/gi, '').trim()).filter(Boolean).join(' ');
@@ -51,6 +77,13 @@ function payrollItems(pages: { text: string; x: number }[][][], yearToDate: bool
           const amount = itemAmount(amounts[0].text);
           if (amount) items.push({ kind: 'employer_contribution', label: name, amount });
         }
+      }
+
+      const employee401k = retirement.get(index);
+      if (employee401k) {
+        const amount = itemAmount(employee401k.amounts[yearToDate ? 1 : 0]);
+        if (amount) items.push({ kind: 'employee_contribution', label: employee401k.label, amount });
+        continue;
       }
 
       const left = line.filter(cell => cell.x < 300);
