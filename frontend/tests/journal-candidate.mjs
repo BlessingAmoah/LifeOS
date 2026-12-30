@@ -452,6 +452,8 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const waitForEditorFocus = () => editor.and(page.locator(':focus')).waitFor();
     const editWithToolbar = async name => {
       await page.getByRole('button', { name, exact: true }).click();
+      // Touch-enabled macOS Chromium can receive both immediate focus and Tiptap's next-frame focus.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve())));
       await waitForEditorFocus();
     };
     await editor.click();

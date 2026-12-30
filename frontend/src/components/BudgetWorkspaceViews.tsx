@@ -8,6 +8,7 @@ import { financeCents, financeDecimalFromCents, financeErrorMessage, financeMone
 import { categoryKey, isLongWorkspacePeriod, needsCategories, rowKey, wantsCategories, workspaceMonths,
   type PlanLine, type SavedBudgetView } from '../utils/budgetWorkspace';
 import BudgetMonthTargets, { monthTargetSummary } from './BudgetMonthTargets';
+import BudgetRollForward from './BudgetRollForward';
 import { columnCells, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
 import { BudgetTransactionForm, type WorkspaceSelection } from './BudgetWorkspaceTracking';
 import DetailPanel from './DetailPanel';
@@ -265,6 +266,8 @@ export function BudgetCategoryView({ selection, group, saved, columns, incomeTod
     <div className="budget-workspace-heading"><h2>{title}</h2>
       <div className="budget-tracker-actions">
         {scope && <BudgetHiddenRows scope={scope} rows={hidden.rows} />}
+        {canEdit && !loading && !error && !hidden.error && <BudgetRollForward selection={selection}
+          scope={{ categories: new Set(filtered.map(rowKey)) }} />}
         {(group || (!loading && !error && !!targetChoices?.length)) && <DetailPanel title={incomeToday ? 'Add income target' : `Add ${title} row`}
           trigger={incomeToday ? '+ Add target' : '+ Add row'} triggerClassName="btn-primary">
           {close => long && !group ? <CategoryMonthsForm close={close} selection={selection} choices={targetChoices} />

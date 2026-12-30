@@ -505,8 +505,131 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await page.getByRole('row', { name: /2026-05-22.*\$24\.00.*Fixture tire rotation/ }).waitFor();
     assert.deepEqual((await request(`/budgets/planner${scope}&view=sheet`)).data
       .filter(row => row.category === 'Vehicle upkeep').map(row => row.actual), ['24.00']);
+
+    for (const [tracker, title, width] of [['savings', 'Savings', 1280], ['investments', 'Investments', 390]]) {
+      const path = `${workspace}/entries/${tracker}`;
+      const category = `Fixture ${tracker} correction`;
+      const added = await add(path, { category });
+      const withdrawal = await add(path, { category, kind: 'withdrawal', date: '2026-06-02', amount: '5.00' });
+      const range = `${path}?from=2026-01-01&to=2026-12-31&currency=USD`;
+      const entry = async () => (await request(range)).data.find(row => row.id === added.id);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=${tracker}&report_from=2026-01-01&report_to=2026-12-31`);
+      await page.getByRole('button', { name: `Open ${title} tracker to manage contributions` }).click();
+      const section = page.getByRole('region', { name: `${title} tracker` });
+      const table = section.getByRole('region', { name: `${title} by month` });
+      const summary = table.getByRole('row', { name: new RegExp(category) });
+      const label = `Actions for ${category} (Fixture bank)`;
+      const trigger = summary.getByRole('button', { name: label, exact: true });
+      const menu = page.getByRole('dialog', { name: label, exact: true });
+      await trigger.waitFor();
+      const [actionBounds, tableBounds] = await Promise.all([trigger.boundingBox(), table.boundingBox()]);
+      assert.ok(actionBounds.x >= tableBounds.x && actionBounds.x + actionBounds.width <= tableBounds.x + tableBounds.width,
+        'The row action icon must be reachable without scrolling the annual table horizontally');
+      assert.equal(await section.getByRole('button', { name: 'Manage records', exact: true }).count(), 0);
+      const openRecord = async id => {
+        await trigger.click();
+        assert.ok(await menu.getByRole('button', { name: 'Edit record', exact: true }).isDisabled());
+        await menu.getByLabel('Contribution or withdrawal').selectOption(id);
+      };
+      for (const [amount, corrected] of [['40.50', '40.50'], ['0', '0.00']]) {
+        await openRecord(added.id);
+        await menu.getByRole('button', { name: 'Edit contribution', exact: true }).click();
+        if (amount === '0') await menu.getByRole('button', { name: 'Set to zero', exact: true }).click();
+        else await menu.getByLabel('Amount (USD)').fill(amount);
+        assert.equal(await menu.getByLabel('Amount (USD)').inputValue(), amount);
+        await menu.getByRole('button', { name: 'Save changes', exact: true }).click();
+        await menu.waitFor({ state: 'hidden' });
+        assert.equal((await entry()).amount, corrected);
+      }
+      await summary.getByText('$0.00', { exact: true }).first().waitFor();
+
+      await openRecord(added.id);
+      await menu.getByRole('button', { name: 'Delete contribution', exact: true }).click();
+      const confirm = page.getByRole('alertdialog', { name: `Delete contribution for ${category} (Fixture bank)?` });
+      await confirm.getByRole('button', { name: 'Delete contribution', exact: true }).click();
+      await menu.getByRole('button', { name: 'Edit withdrawal', exact: true }).waitFor();
+      assert.equal(await entry(), undefined);
+      assert.equal((await request(range)).data.find(row => row.id === withdrawal.id).amount, '5.00');
+      await menu.getByRole('button', { name: 'Close details' }).click();
+      await summary.getByRole('cell', { name: '—', exact: true }).last().waitFor();
+      assert.equal(await summary.getByText('$0.00', { exact: true }).count(), 0);
+    }
+
+    const roll = page.getByRole('dialog', { name: 'Roll forward planned amounts' });
+    const previewRoll = async (label, destination) => {
+      await page.getByRole('button', { name: 'Roll forward', exact: true }).click();
+      await roll.getByLabel(label, { exact: true }).fill(destination);
+      await roll.getByRole('button', { name: 'Preview roll forward' }).click();
+      const changes = roll.getByRole('region', { name: 'Roll forward preview' });
+      await changes.waitFor();
+      return changes;
+    };
+    const applyRoll = async count => {
+      await roll.getByRole('button', { name: 'Copy to destination' }).click();
+      await roll.getByText(`Copied ${count} ${count === 1 ? 'target' : 'targets'}.`, { exact: true }).waitFor();
+      await roll.getByRole('button', { name: 'Close details' }).click();
+    };
+
+    for (const [tracker, title, width] of [['savings', 'Savings', 1280], ['investments', 'Investments', 390]]) {
+      const path = `${workspace}/entries/${tracker}`;
+      const category = `Fixture ${tracker} rollover`;
+      const target = { category, kind: 'target', period: 'monthly' };
+      const yearly = tracker === 'savings';
+      const dates = yearly ? ['2030-01-01', '2030-02-01', '2030-03-01'] : ['2029-07-01', '2029-08-01', '2029-09-01'];
+      await add(path, { ...target, date: '2028-01-01', amount: '44.00' });
+      await add(path, { ...target, date: '2028-02-01', amount: '0.00' });
+      await add(path, { ...target, date: '2028-03-01', amount: '25.20' });
+      await add(path, { category, date: '2028-01-09', amount: '75.00' });
+      await add(path, { ...target, date: dates[0], amount: '0.00' });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=${tracker}&budget_mode=workspace`);
+      if (yearly) await page.getByLabel('Year', { exact: true }).selectOption('2028');
+      else {
+        await page.getByRole('button', { name: 'Quarterly', exact: true }).click();
+        await page.getByLabel('Date in period', { exact: true }).fill('2028-02-15');
+      }
+      const section = page.getByRole('region', { name: `${title} tracker` });
+      await section.getByRole('button', { name: 'Targets', exact: true }).click();
+      const changes = await previewRoll(yearly ? 'Destination year' : 'Month in destination quarter', yearly ? '2030' : '2029-08');
+      await changes.getByText('2 targets to copy. 1 existing target will be kept.').waitFor();
+      await changes.getByText(`${dates[1]} · monthly`, { exact: true }).waitFor();
+      await applyRoll(2);
+      const destination = `${path}?from=${dates[0]}&to=${dates[2]}&currency=USD`;
+      assert.deepEqual((await request(destination)).data
+        .map(row => [row.date, row.amount, row.kind]).sort(), [
+        [dates[0], '0.00', 'target'], [dates[1], '0.00', 'target'], [dates[2], '25.20', 'target'],
+      ]);
+    }
+
+    const monthly = date => `?date=${date}&period=monthly&currency=USD`;
+    const rollIncome = { entry_type: 'income', category: 'Fixture rolled income', planned: '120.00' };
+    const rollExpense = { entry_type: 'expense', category: 'Fixture rolled expense', planned: '65.00' };
+    for (const target of [rollIncome, rollExpense]) assert.equal(
+      (await request(`/budgets/planner${monthly('2028-05-01')}`, 'PUT', target)).status, 204);
+    assert.equal((await request(`/budgets/planner${monthly('2030-07-01')}`, 'PUT', { ...rollExpense, planned: '40.00' })).status, 204);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=planner`);
+    await page.locator('.budget-scope-picker summary').click();
+    await page.getByLabel('Budget month', { exact: true }).fill('2028-05');
+    await page.locator('.budget-bulk-tools summary').click();
+    const changes = await previewRoll('Destination month', '2030-07');
+    await changes.getByText('1 target to copy. 1 existing target will be kept.').waitFor();
+    await changes.getByText('Fixture rolled income (income)', { exact: true }).waitFor();
+    await applyRoll(1);
+    assert.deepEqual((await request(`/budgets/planner/targets${monthly('2030-07-01')}`)).data
+      .map(row => [row.category, row.planned]), [[rollExpense.category, '40.00'], [rollIncome.category, '120.00']]);
+
+    await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=income`);
+    await page.getByLabel('Year', { exact: true }).selectOption('2028');
+    const incomeRoll = await previewRoll('Destination year', '2029');
+    await incomeRoll.getByText('2029-05-01 · monthly', { exact: true }).waitFor();
+    assert.equal(await incomeRoll.getByText('Fixture rolled expense (expense)', { exact: true }).count(), 0);
+    await applyRoll(1);
+    assert.deepEqual((await request(`/budgets/planner/targets${monthly('2029-05-01')}`)).data
+      .map(row => [row.category, row.planned]), [[rollIncome.category, '120.00']]);
   } finally {
     await browser.close();
   }
-  console.log('Verified Budget workspace tabs, tracker dates and ownership, saved views and columns, and combined annual actuals.');
+  console.log('Verified Budget workspace tabs, tracker dates and ownership, contribution corrections, roll forward, saved views and columns, and combined annual actuals.');
 }

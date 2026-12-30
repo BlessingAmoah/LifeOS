@@ -452,6 +452,11 @@ export default function BudgetWorkspace({ today, openFinance, view, setView, chi
       </DetailPanel>
       {validRange && (view === 'cashflow' || view === 'spending-groups') && <button type="button" className="btn-secondary"
         onClick={() => openReport(view === 'spending-groups' ? 'needs' : view, range)}>Open in Finance reports</button>}
+      {recordedTracker && (view === 'savings' || view === 'investments') && <button type="button" className="btn-secondary"
+        onClick={() => {
+          if (validRange) select({ date: range.start_date, currency: range.currency, period: 'yearly' });
+          chooseTab(view);
+        }}>Open {view === 'savings' ? 'Savings' : 'Investments'} tracker to manage contributions</button>}
       {validRange
         ? <BudgetActivity key={`${view}:${params.get('tracker_category') ?? ''}`}
           view={view === 'spending-groups' ? 'needs' : view as ActivityView} filters={range} openFinance={openFinance}

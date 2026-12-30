@@ -163,6 +163,14 @@
 .budget-tracker-table td:not(.budget-custom-cell), .budget-tracker-table thead th { white-space: nowrap; }
 .budget-tracker-table th[scope='row'] { min-width: 9rem; }
 .budget-annual-tracker td:nth-child(2) { white-space: normal; min-width: 7.5rem; overflow-wrap: anywhere; }
+.budget-contribution-actions tr > :last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--surface);
+}
+.budget-contribution-actions :is(thead, tfoot) tr > :last-child { background: var(--muted-bg); }
+.budget-row-records { flex: 1 1 100%; min-width: 0; }
 .budget-tracker-table .budget-custom-cell { min-width: 7rem; max-width: 14rem; overflow-wrap: anywhere; }
 .budget-custom-cell button { width: 100%; overflow-wrap: anywhere; }
 .budget-tracker-ledger { margin-top: .6rem; }

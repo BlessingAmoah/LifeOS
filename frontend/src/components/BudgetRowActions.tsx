@@ -12,6 +12,12 @@ import { workspaceApi } from './BudgetWorkspaceColumns';
 
 type HiddenRow = { row_key: string; label: string };
 export type RowTarget = { form: (close: () => void) => ReactNode; remove: () => void; removing: boolean };
+type RowRecords = {
+  items: { id: string; kind: 'contribution' | 'withdrawal'; label: string; fields: () => ReactNode;
+    form: (close: () => void) => ReactNode; remove: () => void }[];
+  removing: boolean;
+  error: Error | null;
+};
 type Row = HiddenRow & ({ kind: 'income' | 'expense'; category: string }
   | { kind: 'savings' | 'investments' | 'debt'; category: string; account: string });
 
@@ -51,9 +57,14 @@ export function BudgetHiddenRows({ scope, rows }: { scope: string; rows: HiddenR
   </DetailPanel>;
 }
 
-function Actions({ scope, row, reserved, target, close }: { scope: string; row: Row; reserved: string[]; target?: RowTarget; close: () => void }) {
+function Actions({ scope, row, reserved, target, records, close }: {
+  scope: string; row: Row; reserved: string[]; target?: RowTarget; records?: RowRecords; close: () => void;
+}) {
   const client = useQueryClient();
-  const [editing, setEditing] = useState<'name' | 'account' | 'target'>();
+  const [editing, setEditing] = useState<'name' | 'account' | 'target' | 'record'>();
+  const [recordId, setRecordId] = useState('');
+  const record = records?.items.length === 1 ? records.items[0] : records?.items.find(item => item.id === recordId);
+  const recordKind = record?.kind ?? 'record';
   const [name, setName] = useState(row.category);
   const originalAccount = 'account' in row ? row.account : '';
   const [account, setAccount] = useState(originalAccount);
@@ -80,11 +91,12 @@ function Actions({ scope, row, reserved, target, close }: { scope: string; row: 
       close();
     },
   });
-  if (editing === 'target' && target) return <>
-    {target.form(close)}
+  const editForm = editing === 'target' ? target?.form : editing === 'record' ? record?.form : undefined;
+  if (editForm) return <>
+    {editForm(close)}
     <button type="button" className="btn-secondary" onClick={() => setEditing(undefined)}>Back</button>
   </>;
-  return editing ? <form className="budget-tracker-form" onSubmit={event => {
+  return editing === 'name' || editingAccount ? <form className="budget-tracker-form" onSubmit={event => {
     event.preventDefault();
     if (changed) rename.mutate();
   }}>
@@ -106,6 +118,24 @@ function Actions({ scope, row, reserved, target, close }: { scope: string; row: 
         consequence="This removes the target only. Contributions are unchanged." confirmLabel="Delete target"
         disabled={target.removing} onConfirm={() => { close(); target.remove(); }}>Delete target</ConfirmButton>
     </>}
+    {records && records.items.length > 0 && <div className="budget-tracker-form budget-row-records">
+      {records.items.length === 1 ? <p>{record?.label}</p>
+        : <label>Contribution or withdrawal<select value={record?.id ?? ''} disabled={records.removing}
+          onChange={event => setRecordId(event.target.value)}>
+          <option value="">Choose a record</option>
+          {records.items.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select></label>}
+      <div className="budget-tracker-actions">
+        <button type="button" className="btn-secondary" disabled={!record || records.removing}
+          onClick={() => setEditing('record')}>Edit {recordKind}</button>
+        <ConfirmButton className="btn-secondary" confirmationTitle={`Delete ${recordKind} for ${row.label}?`}
+          consequence={`${record?.label ?? ''}. This removes the tracker record, not any bank transaction.`}
+          confirmLabel={`Delete ${recordKind}`} disabled={!record || records.removing}
+          onConfirm={() => record?.remove()}>Delete {recordKind}</ConfirmButton>
+      </div>
+      {record?.fields()}
+      {records.error && <ErrorMessage message={financeErrorMessage(records.error)} />}
+    </div>}
     <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('name')}>Rename</button>
     {(row.kind === 'savings' || row.kind === 'investments') &&
       <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('account')}>Edit bank / account</button>}
@@ -119,9 +149,11 @@ const reservedNames = {
   expense: [...budgetCategories.expense, ...needsCategories, ...wantsCategories, ...Object.values(budgetTrackerCategories).flat()],
 };
 
-export function BudgetRowActions({ scope, row, originalKey, target }: { scope: string; row: Row; originalKey?: string; target?: RowTarget }) {
+export function BudgetRowActions({ scope, row, originalKey, target, records }: {
+  scope: string; row: Row; originalKey?: string; target?: RowTarget; records?: () => RowRecords;
+}) {
   return <CardActions name={row.label}>
-    {close => <Actions scope={scope} row={row} target={target} reserved={row.kind === 'income' || row.kind === 'expense'
+    {close => <Actions scope={scope} row={row} target={target} records={records?.()} reserved={row.kind === 'income' || row.kind === 'expense'
       ? reservedNames[row.kind].filter(label => categoryKey(label) !== originalKey)
       : []} close={close} />}
   </CardActions>;

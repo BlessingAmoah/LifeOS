@@ -6,6 +6,7 @@ import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../uti
 import { budgetAmountPattern } from '../utils/budgetPlan';
 import { useDraftNavigationWarning } from './DraftNavigationGuard';
 import type { BudgetSelection } from './BudgetPlanner';
+import BudgetRollForward from './BudgetRollForward';
 import ErrorMessage from './ErrorMessage';
 
 type Target = { entry_type: 'income' | 'expense'; category: string; planned: string };
@@ -106,9 +107,12 @@ export default function BudgetBulkTools({ selection, current, editing, onDirty, 
     <h4>Copy / paste targets</h4>
     <p>Update planned amounts for the {period} budget starting {date} ({currency}). Existing targets can be replaced;
       actuals and transactions stay unchanged.</p>
-    <button type="button" className="btn-secondary" disabled={editing || busy} onClick={() => {
-      prepare(); copy.mutate();
-    }}>Copy previous period</button>
+    <div className="budget-tracker-actions">
+      <button type="button" className="btn-secondary" disabled={editing || busy} onClick={() => {
+        prepare(); copy.mutate();
+      }}>Copy previous period</button>
+      <BudgetRollForward selection={selection} scope={{}} disabled={editing || busy || dirty} />
+    </div>
     {copy.isPending && <p role="status">Loading previous targets...</p>}
     <div className="form-group">
       <label htmlFor="budget-paste-targets">Paste spreadsheet rows</label>
