@@ -12,15 +12,25 @@ export type Paystub = PayAmounts & {
   ytd: PayAmounts;
 };
 
-const amountPattern = /^(?:-?\$?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}-?)$/;
+const moneyDigits = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}`;
+const amountPattern = new RegExp(`^-?\\$?${moneyDigits}-?$`);
 const cents = (text: string) => BigInt(text.replace(/[^\d]/g, ''));
 const decimal = (value: bigint) => `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
 const contributionPlan = /\b(?:40[13]\s*\(?[kb]\)?|457\s*\(?b\)?|hsa|dcfsa|fsa|espp|pension|retirement)(?!\w)/i;
 const employerLabel = /\bemployer\b|\bemployer(?=match|contribution)|\ber\b|\b(?:401k|403b|457b)employer/i;
 const contributionLabel = (label: string) => contributionPlan.test(label) || /match|contribution/i.test(label);
-const retirementSubtotal = /^total retirement(?:\s*:|\s+(?=[-$\d])|$)/i;
+const retirementSubtotal = /^total retirement(?:\s*:\s*|\s*(?=[-$\d])|$)/i;
 const payrollSection = /^(?:earnings|taxes|retirement|benefits|other|deductions)(?:\s*:)?$/i;
-const preTax401k = /^(?:\*+\s*)?(401\s*(?:k|\(k\))\s+pre[ -]?tax)\s+(.+)$/i;
+const preTax401k = /^(?:\*+\s*)?(401\s*(?:k|\(k\))\s+pre[ -]?tax)\s*([-$\d].*)$/i;
+const joinedRetirementAmounts = new RegExp(`^(\\$?${moneyDigits}-)(\\$?${moneyDigits}-?)$`);
+
+function retirementAmounts(text: string) {
+  const clean = text.trim();
+  const joined = joinedRetirementAmounts.exec(clean);
+  if (joined) return joined.slice(1);
+  const amounts = clean.replace(/(\.\d{2})\s+-(?=\s|$)/g, '$1-').split(/\s+/);
+  return amounts.length === 2 && amounts.every(amount => amountPattern.test(amount)) ? amounts : undefined;
+}
 
 function retirementRows(lines: { text: string; x: number }[][]) {
   const rows = new Map<number, { label: string; amounts: string[] }>();
@@ -34,10 +44,8 @@ function retirementRows(lines: { text: string; x: number }[][]) {
     else if (inRetirement) {
       const match = preTax401k.exec(text);
       if (!match) continue;
-      const amounts = match[2].replace(/(\.\d{2})\s+-(?=\s|$)/g, '$1-').trim().split(/\s+/);
-      if (amounts.length === 2 && amounts.every(amount => amountPattern.test(amount))) {
-        rows.set(index, { label: match[1], amounts });
-      }
+      const amounts = retirementAmounts(match[2]);
+      if (amounts) rows.set(index, { label: match[1], amounts });
     }
   }
   return rows;
@@ -127,11 +135,13 @@ export function extractPayroll(pages: { text: string; x: number }[][][]): Paystu
   const amounts = (label: string, right: boolean) => lines.flatMap(line => {
     const cells = line.filter(cell => (cell.x >= 300) === right)
       .map(cell => cell.text.replace(/\bempty\s+cell\b/gi, '').trim());
-    const heading = new RegExp(`^${label}(?:\\s*:\\s*|\\s+(?=[-$\\d])|$)`, 'i');
+    const heading = label === 'total retirement' ? retirementSubtotal
+      : new RegExp(`^${label}(?:\\s*:\\s*|\\s+(?=[-$\\d])|$)`, 'i');
     const index = cells.findIndex(cell => heading.test(cell));
     if (index < 0) return [];
-    const numbers = [cells[index].replace(heading, ''), ...cells.slice(index + 1)]
-      .join(' ').split(/\s+/).filter(text => amountPattern.test(text));
+    const tail = [cells[index].replace(heading, ''), ...cells.slice(index + 1)].join(' ');
+    const numbers = (label === 'total retirement' ? retirementAmounts(tail) : undefined)
+      ?? tail.split(/\s+/).filter(text => amountPattern.test(text));
     return numbers.length === 2 ? [numbers.map(cents)] : [];
   });
   const grossValues = amounts('total earnings', false);

@@ -47,15 +47,16 @@ test('paystub preview reads grouped fields and PDF placeholders but rejects mism
 
 test('paystub preview reads a pre-tax 401(k) deduction without a Retirement heading', async () => {
   const { readPdfPaystub } = require('../dist/utils/pdfStatement');
-  for (const [deduction, ytd] of [
-    [[[40, '*401K Pre Tax'], [190, '16.25-'], [250, '325.00-']], '-325.00'],
-    [[[40, '*401K Pre Tax'], [190, '16.25 - 325.00']], '325.00'],
+  for (const [deduction, subtotal, ytd] of [
+    [[[40, '*401K Pre Tax'], [190, '1,016.25-'], [250, '2,325.00-']], [[40, 'Total Retirement'], [190, '1,016.25-'], [250, '2,325.00-']], '-2325.00'],
+    [[[40, '*401K Pre Tax'], [190, '1,016.25 - 2,325.00']], [[40, 'Total Retirement'], [190, '1,016.25-'], [250, '2,325.00']], '2325.00'],
+    [[[40, '*401K Pre Tax'], [190, '1,016.25-2,325.00']], [[40, 'Total Retirement'], [190, '1,016.25-2,325.00']], '2325.00'],
   ]) {
     const payroll = textPdf([[
       [[350, 'Advice Date: 04/04/2026']],
-      [[40, 'Total Earnings'], [190, '100.00'], [250, '800.00']],
+      [[40, 'Total Earnings'], [190, '1,100.00'], [250, '2,800.00']],
       deduction,
-      [[40, 'Total Retirement'], [190, '16.25-'], [250, '325.00']],
+      subtotal,
       [[40, 'Taxes']],
       [[40, 'Total Taxes'], [190, '25.00-'], [250, '200.00-']],
       [[350, 'Net Pay'], [435, '58.75'], [500, '275.00']],
@@ -66,13 +67,15 @@ test('paystub preview reads a pre-tax 401(k) deduction without a Retirement head
     ]]);
     const result = await readPdfPaystub(payroll);
     assert.deepEqual(result.items, [
-      { kind: 'employee_contribution', label: '401K Pre Tax', amount: '-16.25' },
+      { kind: 'employee_contribution', label: '401K Pre Tax', amount: '-1016.25' },
       { kind: 'employer_contribution', label: '401KEmployerMatch', amount: '5.00' },
     ]);
     assert.deepEqual(result.ytd.items, [
       { kind: 'employee_contribution', label: '401K Pre Tax', amount: ytd },
       { kind: 'employer_contribution', label: '401KEmployerMatch', amount: '100.00' },
     ]);
+    assert.deepEqual(result.deductions, [{ label: 'Retirement', amount: '1016.25' }]);
+    assert.deepEqual(result.ytd.deductions, [{ label: 'Retirement', amount: '2325.00' }]);
   }
 });
 
