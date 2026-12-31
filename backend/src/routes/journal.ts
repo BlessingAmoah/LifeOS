@@ -110,7 +110,7 @@ function extractText(document: unknown) {
       } else if (type === 'tableCell' || type === 'tableHeader') {
         if (!validCellAttributes(attrs)) return false;
       } else if (type === 'writingImage') {
-        if (!validWritingImage(attrs)) return false;
+        if (!aligned || !validWritingImage(blockAttrs)) return false;
         text.push(' ', attrs.alt as string, ' ');
       } else if (type === 'doc') {
         if (!Object.keys(attrs).length || !Object.entries(attrs).every(([key, value]) =>

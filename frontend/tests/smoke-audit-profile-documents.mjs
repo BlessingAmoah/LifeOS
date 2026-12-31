@@ -550,6 +550,7 @@ try {
     const pictureTools = page.getByRole('toolbar', { name: 'Picture tools' });
     const toolsBox = await pictureTools.boundingBox();
     assert.ok(toolsBox.x >= 0 && toolsBox.x + toolsBox.width <= width + 1 || width <= 480, `Picture tools fit at ${width}px`);
+    await pictureTools.getByRole('button', { name: 'Align picture center' }).click();
     await pictureTools.getByRole('button', { name: 'Crop', exact: true }).click();
     const cropDialog = page.getByRole('dialog', { name: 'Crop picture' });
     await cropDialog.getByRole('button', { name: 'Square', exact: true }).click();
@@ -561,6 +562,19 @@ try {
     await pictureTools.getByRole('slider', { name: 'Picture width' }).fill('40');
     assert.equal(await widePicture.getAttribute('data-writing-width'), '40', 'A cropped picture can be made smaller');
     assert.equal((await widePicture.boundingBox()).width, 40);
+    const margins = () => widePicture.evaluate(image => {
+      const { marginLeft, marginRight } = getComputedStyle(image);
+      return [parseFloat(marginLeft), parseFloat(marginRight)];
+    });
+    const [left, right] = await margins();
+    assert.ok(left > 5 && Math.abs(left - right) < 1, `The cropped picture stays centered at ${width}px`);
+    await noteToolbar.getByRole('button', { name: 'Align right', exact: true }).click();
+    const [rightAlignedGap, rightEdge] = await margins();
+    assert.ok(rightAlignedGap > left && rightEdge < 1);
+    await pictureTools.getByRole('button', { name: 'Align picture left' }).click();
+    assert.deepEqual(await margins(), [0, 0]);
+    await noteToolbar.getByRole('button', { name: 'Align center', exact: true }).click();
+    await noteBody.getByRole('img', { name: 'Pasted picture' }).first().click();
     await pictureTools.getByRole('button', { name: 'Remove' }).click();
     assert.equal(await noteBody.getByRole('img', { name: 'Pasted picture' }).count(), 1);
     const toolbarBox = await noteToolbar.boundingBox();
@@ -632,6 +646,7 @@ try {
     assert.equal(documentCreates[1][1].folder_id, 'records');
     assert.match(documentCreates[1][1].content, /<font face="Georgia">Selected passage<\/font>/);
     assert.match(documentCreates[1][1].content, /data-checked="true"[^>]*><input[^>]*checked[^>]*><span[^>]*>Pending task/);
+    assert.match(documentCreates[1][1].content, /<img[^>]*alt="Pasted picture"[^>]*data-writing-align="center"/);
     assert.match(documentCreates[2][1], /name="folder_id"\r\n\r\nrecords\r\n/);
     assert.equal(await button('Records').getAttribute('aria-current'), 'location');
     await button('Local note').click();

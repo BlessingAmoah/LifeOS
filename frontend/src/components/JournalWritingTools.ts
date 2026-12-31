@@ -1,8 +1,5 @@
 import { Extension, Mark, Node } from '@tiptap/react';
-import { isMediaSize, isPictureWidth, isWritingSize, writingImage, writingLink } from './writingMedia';
-
-// Left is the default, so only center and right are stored.
-export const isWritingAlignment = (value: unknown): value is 'center' | 'right' => value === 'center' || value === 'right';
+import { isMediaSize, isPictureWidth, isWritingAlignment, isWritingSize, writingImage, writingLink } from './writingMedia';
 
 export const journalWritingTools = [
   Extension.create({
@@ -45,6 +42,12 @@ export const journalWritingTools = [
       alt: { default: '', renderHTML: ({ alt }) => ({ alt: typeof alt === 'string' ? alt : '' }) },
       size: { default: 'medium', parseHTML: element => element.getAttribute('data-writing-image'),
         renderHTML: ({ size }) => ({ 'data-writing-image': isMediaSize(size) ? size : 'medium' }) },
+      textAlign: { default: null,
+        parseHTML: element => {
+          const align = element.getAttribute('data-writing-align');
+          return isWritingAlignment(align) ? align : null;
+        },
+        renderHTML: ({ textAlign }) => isWritingAlignment(textAlign) ? { 'data-writing-align': textAlign } : {} },
       width: { default: null, parseHTML: element => {
         const width = Number(element.getAttribute('data-writing-width'));
         return isPictureWidth(width) ? width : null;

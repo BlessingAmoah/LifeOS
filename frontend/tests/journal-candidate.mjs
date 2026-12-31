@@ -1098,6 +1098,10 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal(imagePixels.corner, 0);
     await insertedImage.click();
     const pictureTools = page.getByRole('toolbar', { name: 'Picture tools' });
+    await toolbar.getByRole('button', { name: 'Align center', exact: true }).click();
+    assert.equal(await pictureTools.getByRole('button', { name: 'Align picture center' }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await insertedLink.locator('..').evaluate(node => getComputedStyle(node).textAlign), 'start',
+      'Aligning a selected picture does not change the surrounding text');
     await pictureTools.getByRole('button', { name: 'Crop', exact: true }).click();
     const cropDialog = page.getByRole('dialog', { name: 'Crop picture' });
     const cropArea = cropDialog.getByRole('group', { name: /^Crop area/ });
@@ -1113,13 +1117,21 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
     const croppedEntry = await (await request(auth, `/entries/${writingToolsEntry.id}`)).json();
     const croppedPicture = croppedEntry.content.content.find(node => node.type === 'writingImage').attrs;
-    assert.deepEqual({ ...croppedPicture, src: undefined }, { src: undefined, alt: 'A transparent sketch', size: 'small', width: 100 });
+    assert.deepEqual({ ...croppedPicture, src: undefined },
+      { src: undefined, alt: 'A transparent sketch', size: 'small', width: 100, textAlign: 'center' });
     assert.equal((await request(auth, `/entries/${writingToolsEntry.id}`, 'PUT', { ...croppedEntry,
       content: { ...croppedEntry.content, content: croppedEntry.content.content.map(node => node.type === 'writingImage'
         ? { ...node, attrs: { ...node.attrs, width: 8 } } : node) } })).status, 400, 'Picture widths stay within 16–1200px');
+    assert.equal((await request(auth, `/entries/${writingToolsEntry.id}`, 'PUT', { ...croppedEntry,
+      content: { ...croppedEntry.content, content: croppedEntry.content.content.map(node => node.type === 'writingImage'
+        ? { ...node, attrs: { ...node.attrs, textAlign: 'justify' } } : node) } })).status, 400);
     await page.reload();
     assert.equal(await insertedImage.evaluate(image => [image.naturalHeight, image.style.width]).then(String),
       `${Math.round(imagePixels.height * .8)},100px`);
+    assert.ok(await insertedImage.evaluate(image => {
+      const { marginLeft, marginRight } = getComputedStyle(image);
+      return parseFloat(marginLeft) > 5 && Math.abs(parseFloat(marginLeft) - parseFloat(marginRight)) < 1;
+    }), 'The saved picture is centered after reload');
 
     await page.goto(`${frontend}/dashboard/journal`);
     await page.getByRole('button', { name: /^Blank file/ }).click();

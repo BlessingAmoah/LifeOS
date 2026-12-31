@@ -1,4 +1,8 @@
 export const writingSizes = [8, 10, 12, 14, 18, 24, 36] as const;
+export const writingAlignments = ['left', 'center', 'right'] as const;
+export type WritingAlignment = typeof writingAlignments[number];
+export const isWritingAlignment = (value: unknown): value is Exclude<WritingAlignment, 'left'> =>
+  value === 'center' || value === 'right';
 export const mediaSizes = ['small', 'medium', 'large'] as const;
 export type MediaSize = typeof mediaSizes[number];
 export type WritingMedia = { src: string; alt: string; size: MediaSize };

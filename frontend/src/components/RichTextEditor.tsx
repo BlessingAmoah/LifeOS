@@ -4,6 +4,7 @@ import { writingFonts } from './writingFonts';
 import WritingInserts, { clipboardPicture, pastedPicture } from './WritingInserts';
 import WritingAlignIcon from './WritingAlignIcon';
 import PictureTools, { type PicturePatch } from './PictureTools';
+import { isWritingAlignment, writingAlignments } from './writingMedia';
 import { documentCheckbox, documentListClipboard, exitEmptyDocumentTask, formatDocumentChecklist, indentDocumentList,
   repairDocumentTasks } from '../utils/documentLists';
 import './RichTextEditor.css';
@@ -14,8 +15,11 @@ interface RichTextEditorProps {
   placeholder?: string;
 }
 
+const justifyCommands = { left: 'justifyLeft', center: 'justifyCenter', right: 'justifyRight' };
+
 const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: RichTextEditorProps) => {
   const editorRef = useRef<HTMLDivElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
   const selectionRef = useRef<Range | null>(null);
   const allowTabNavigation = useRef(false);
   const shortcutsId = useId();
@@ -97,6 +101,8 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
     }
     if (patch.size) image.dataset.writingImage = patch.size;
     if (patch.alt !== undefined) image.alt = patch.alt;
+    if (patch.textAlign === null) delete image.dataset.writingAlign;
+    else if (patch.textAlign) image.dataset.writingAlign = patch.textAlign;
     if (patch.width === null) {
       image.removeAttribute('style');
       delete image.dataset.writingWidth;
@@ -141,7 +147,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
 
   return (
     <div className="rich-text-editor">
-      <div className="editor-toolbar" role="group" aria-label="Text formatting">
+      <div ref={toolbarRef} className="editor-toolbar" role="group" aria-label="Text formatting">
         <div className="toolbar-group">
           <select
             onChange={(e) => {
@@ -295,18 +301,15 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
         </div>
 
         <div className="toolbar-group">
-          <button type="button" onClick={() => execCommand('justifyLeft')} className="toolbar-btn"
-            title="Align left" aria-label="Align left">
-            <WritingAlignIcon side="left" />
-          </button>
-          <button type="button" onClick={() => execCommand('justifyCenter')} className="toolbar-btn"
-            title="Align center" aria-label="Align center">
-            <WritingAlignIcon side="center" />
-          </button>
-          <button type="button" onClick={() => execCommand('justifyRight')} className="toolbar-btn"
-            title="Align right" aria-label="Align right">
-            <WritingAlignIcon side="right" />
-          </button>
+          {writingAlignments.map(side => <button key={side} type="button" className="toolbar-btn" data-picture-alignment
+            title={`Align ${side}`} aria-label={`Align ${side}`}
+            aria-pressed={picture ? (picture.dataset.writingAlign ?? 'left') === side : undefined}
+            onClick={() => {
+              if (picture?.isConnected) changePicture({ textAlign: isWritingAlignment(side) ? side : null });
+              else execCommand(justifyCommands[side]);
+            }}>
+            <WritingAlignIcon side={side} />
+          </button>)}
         </div>
         <div className="toolbar-group">
           <WritingInserts remember={() => selectionRef.current?.toString() ?? ''}
@@ -409,7 +412,7 @@ const RichTextEditor = ({ value, onChange, placeholder = 'Start typing...' }: Ri
         data-placeholder={placeholder}
         suppressContentEditableWarning
       /></WritingPages>
-      <PictureTools image={picture} onChange={changePicture} onClose={() => setPicture(null)}
+      <PictureTools image={picture} formattingToolbar={toolbarRef} onChange={changePicture} onClose={() => setPicture(null)}
         onRemove={() => { if (picture) replacePicture(picture, ''); }} />
     </div>
   );

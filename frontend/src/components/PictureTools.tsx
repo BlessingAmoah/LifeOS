@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { mediaSizes, minPictureSide, writingImage, type MediaSize } from './writingMedia';
+import WritingAlignIcon from './WritingAlignIcon';
+import { isWritingAlignment, mediaSizes, minPictureSide, writingAlignments, writingImage, type MediaSize, type WritingAlignment } from './writingMedia';
 
-export type PicturePatch = { src?: string; alt?: string; size?: MediaSize; width?: number | null };
+export type PicturePatch = { src?: string; alt?: string; size?: MediaSize; width?: number | null; textAlign?: Exclude<WritingAlignment, 'left'> | null };
 type Box = { x: number; y: number; w: number; h: number };
 type Drag = { handle: string; x: number; y: number; box: Box };
 
 const shapes = [['Free', 0], ['Square', 1], ['16:9', 16 / 9], ['3:4', 3 / 4], ['Original', -1]] as const;
 const sizeCaps: Record<MediaSize, number> = { small: 12, medium: 22, large: 0 };
 
-export default function PictureTools({ image, onChange, onRemove, onClose }: {
+export default function PictureTools({ image, formattingToolbar, onChange, onRemove, onClose }: {
   image: HTMLImageElement | null;
+  formattingToolbar: RefObject<HTMLDivElement>;
   onChange: (patch: PicturePatch) => void;
   onRemove: () => void;
   onClose: () => void;
@@ -27,10 +29,11 @@ export default function PictureTools({ image, onChange, onRemove, onClose }: {
   const [source, setSource] = useState('');
   const [alt, setAlt] = useState('');
   const titleId = useId();
+  const align = image?.dataset.writingAlign ?? 'left';
 
   const measure = useCallback(() => setFrame(image?.isConnected ? image.getBoundingClientRect() : undefined), [image]);
+  useLayoutEffect(measure, [measure, align]);
   useLayoutEffect(() => {
-    measure();
     if (!image) return;
     const resize = new ResizeObserver(measure);
     resize.observe(image);
@@ -43,11 +46,12 @@ export default function PictureTools({ image, onChange, onRemove, onClose }: {
     const dismiss = (event: Event) => {
       const target = event.target;
       if (target instanceof Node && (target === image || bar.current?.contains(target))) return;
+      if (target instanceof Element && target.closest('[data-picture-alignment]') && formattingToolbar.current?.contains(target)) return;
       onClose();
     };
     addEventListener('pointerdown', dismiss, true);
     return () => removeEventListener('pointerdown', dismiss, true);
-  }, [image, mode, onClose]);
+  }, [image, mode, formattingToolbar, onClose]);
   useEffect(() => { if (mode) dialog.current?.showModal(); }, [mode]);
 
   if (!image || !frame) return null;
@@ -142,6 +146,11 @@ export default function PictureTools({ image, onChange, onRemove, onClose }: {
       style={{ top: frame.top - 3, left: frame.left - 3, width: frame.width + 6, height: frame.height + 6 }} />
     <div ref={bar} className="picture-tools" role="toolbar" aria-label="Picture tools" style={position}>
       <button type="button" className="btn-primary" onClick={openCrop}>Crop</button>
+      {writingAlignments.map(side => <button type="button" key={side} aria-pressed={align === side}
+        aria-label={`Align picture ${side}`} title={`Align picture ${side}`}
+        onClick={() => onChange({ textAlign: isWritingAlignment(side) ? side : null })}>
+        <WritingAlignIcon side={side} />
+      </button>)}
       {mediaSizes.map(value => <button type="button" key={value} aria-pressed={size === value && !width}
         aria-label={`${value[0].toUpperCase()}${value.slice(1)} size`} title={`${value[0].toUpperCase()}${value.slice(1)} size`}
         onClick={() => onChange({ size: value, width: null })}>{value[0].toUpperCase()}</button>)}

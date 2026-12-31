@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
 import { NodeSelection, Selection } from '@tiptap/pm/state';
 import WritingPages from '../components/WritingPages';
@@ -6,8 +6,8 @@ import { isWritingFont, writingFonts } from '../components/writingFonts';
 import WritingInserts, { clipboardPicture, pastedPicture } from '../components/WritingInserts';
 import WritingAlignIcon from '../components/WritingAlignIcon';
 import PictureTools, { type PicturePatch } from '../components/PictureTools';
-import { isWritingAlignment, journalWritingTools } from '../components/JournalWritingTools';
-import { isWritingSize, writingSizes } from '../components/writingMedia';
+import { journalWritingTools } from '../components/JournalWritingTools';
+import { isWritingAlignment, isWritingSize, writingAlignments, writingSizes } from '../components/writingMedia';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
@@ -87,6 +87,7 @@ const prompts = {
   reflection: 'What did I learn, and what would I do differently?',
   meditation: 'What did I notice during my practice today?',
 };
+type FormatButton = { label: string; icon: ReactNode; active?: boolean; apply: () => void; disabled?: boolean; pictureAlignment?: boolean };
 const draftWarning = 'Leave this entry without saving the latest changes?';
 const asDraft = ({ folder_id, kind, title, subtitle, content }: JournalEntry): JournalDraft =>
   ({ folder_id, kind, title, subtitle, content });
@@ -391,17 +392,25 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
           apply: () => formatting().sinkListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
         { label: 'Outdent list item', icon: '⇤', disabled: !editor.can().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem'),
           apply: () => formatting().liftListItem(editor.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
-        ...(['left', 'center', 'right'] as const).map(side => ({
-          label: `Align ${side}`, icon: <WritingAlignIcon side={side} />, disabled: false,
-          active: (editor.getAttributes(editor.isActive('heading') ? 'heading' : 'paragraph').textAlign ?? 'left') === side,
+        ...writingAlignments.map(side => ({
+          label: `Align ${side}`, icon: <WritingAlignIcon side={side} />, pictureAlignment: true,
+          active: ((pictureAt === undefined
+            ? editor.getAttributes(editor.isActive('heading') ? 'heading' : 'paragraph').textAlign
+            : editor.state.doc.nodeAt(pictureAt)?.attrs.textAlign) ?? 'left') === side,
           apply: () => {
             const textAlign = isWritingAlignment(side) ? side : null;
+            if (pictureAt !== undefined) {
+              changePicture({ textAlign });
+              editor.view.focus();
+              return;
+            }
             formatting().updateAttributes('paragraph', { textAlign }).updateAttributes('heading', { textAlign }).run();
           },
         })),
         { label: 'Undo', icon: '↶', disabled: !editor.can().undo(), apply: () => formatting().undo().run() },
         { label: 'Redo', icon: '↷', disabled: !editor.can().redo(), apply: () => formatting().redo().run() },
-      ].map(({ label, icon, active, apply, disabled }) => <button key={label} type="button" className="btn-secondary journal-format-icon"
+      ].map(({ label, icon, active, apply, disabled, pictureAlignment }: FormatButton) => <button key={label} type="button" className="btn-secondary journal-format-icon"
+        data-picture-alignment={pictureAlignment}
         aria-label={label} title={label} aria-pressed={active} disabled={disabled || changingTrash} onClick={apply}>
         <span aria-hidden="true">{icon}</span>
       </button>)}
@@ -465,7 +474,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       editor.view.focus();
     }}>
       <EditorContent editor={editor} className="journal-body" data-journal-paper={readColor(draft.content.attrs?.paper)} />
-      <PictureTools image={pictureNode instanceof HTMLImageElement ? pictureNode : null} onChange={changePicture}
+      <PictureTools image={pictureNode instanceof HTMLImageElement ? pictureNode : null} formattingToolbar={toolbarRef} onChange={changePicture}
         onClose={() => setHiddenPicture(pictureAt)} onRemove={() => {
           if (editor && pictureAt !== undefined) editor.chain().focus().deleteRange({ from: pictureAt, to: pictureAt + 1 }).run();
         }} />
