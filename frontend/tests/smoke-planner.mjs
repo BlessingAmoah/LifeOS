@@ -1123,7 +1123,8 @@ try {
     await setReunion('Partial', 'partial', /^Active goals \(/);
     assert.equal(await reunionCard.locator('.planner-goal-chip').textContent(), 'Partial');
     const statusChips = goals.getByRole('group', { name: 'Goal status', exact: true });
-    assert.deepEqual(await statusChips.getByRole('button').allTextContents(), ['All (2)', 'On track (1)', 'Partial (1)']);
+    assert.deepEqual(await statusChips.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['All (2)', 'On track (1)', 'Partial (1)']);
+    assert.deepEqual(await statusChips.getByRole('button').allTextContents(), ['All2', 'On track1', 'Partial1']);
     await statusChips.getByRole('button', { name: 'Partial (1)' }).click();
     assert.equal(await goals.locator('.planner-goal-row').count(), 1, 'A status chip filters the goal list');
     await statusChips.getByRole('button', { name: 'All (2)' }).click();

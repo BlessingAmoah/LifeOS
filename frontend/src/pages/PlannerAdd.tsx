@@ -79,7 +79,7 @@ export default function PlannerAdd({ goalOnly, onGoalAdded }: { goalOnly?: boole
     <button ref={trigger} type="button" className="btn-primary" aria-haspopup="dialog" onClick={() => {
       setNotice('');
       setOpened({ key, defaults });
-    }}>{goalOnly ? 'Add goal' : 'Add'}</button>
+    }}>{goalOnly ? <><span className="planner-add-plus" aria-hidden="true">+</span>Add goal</> : 'Add'}</button>
     <p className="planner-add-status" role="status">{notice}
       {notice === addedNotice.goal && !goalsView && <> <Link to={`${plannerPaths.today}?view=goals`}>View My goals</Link></>}
     </p>

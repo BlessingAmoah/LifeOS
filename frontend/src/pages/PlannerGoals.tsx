@@ -418,55 +418,20 @@ export default function PlannerGoals() {
   const count = shown.length;
   const ready = sources.every(query => query.isSuccess);
   const clearFilters = () => { setSearch(''); setArea(''); setFilter('all'); setGoalYear(year); };
-  return <section className="planner-goals planner-view-stack" aria-labelledby="planner-goals-title">
-    <header className="planner-panel planner-panel-heading planner-goal-heading">
-      <div>
-        <h2 id="planner-goals-title">My goals</h2>
-        <p>Add a Planner goal here, or review goals from Finance, Employment, and Health.</p>
-      </div>
+  const filtered = Boolean(term || area || filter !== 'all' || goalYear !== year);
+  return <section className="planner-goals planner-panel planner-goal-card" aria-labelledby="planner-goals-title">
+    <header className="planner-goal-heading">
+      <h2 id="planner-goals-title">My goals<span aria-hidden="true"> · {goalYear}</span></h2>
+      <label htmlFor={`${controlsId}-year`} className="visually-hidden">Year</label>
+      <select id={`${controlsId}-year`} className="planner-goal-year" value={goalYear} onChange={event => setGoalYear(Number(event.target.value))}>
+        {years.map(item => <option key={item} value={item}>{item}</option>)}
+      </select>
       <div className="planner-add-actions"><PlannerAdd goalOnly onGoalAdded={clearFilters} /></div>
     </header>
-    <div className="planner-goal-controls">
-      <div className="planner-goal-options planner-goal-status-chips" role="group" aria-label="Goal status">
-        {(['all', ...chips] as const).filter(chip => chip === 'all' || chip === filter || chipCounts[chip])
-          .map(chip => <button key={chip} type="button" className="btn-secondary" data-chip={chip}
-            aria-pressed={chip === filter} onClick={() => setFilter(chip)}>
-            {chip === 'all' ? 'All' : chipNames[chip]} ({chip === 'all' ? matching.length : chipCounts[chip]})
-          </button>)}
-      </div>
-      <div className="planner-goal-fields">
-        <div><label htmlFor={`${controlsId}-search`}>Search goals</label>
-          <input id={`${controlsId}-search`} type="search" value={search} onChange={event => setSearch(event.target.value)}
-            placeholder="Search title, area, or commitment" /></div>
-        <div><label htmlFor={`${controlsId}-area`}>Life area</label>
-          <select id={`${controlsId}-area`} value={area}
-            onChange={event => setArea(isLifeArea(event.target.value) || event.target.value === 'none' ? event.target.value as AreaFilter : '')}>
-            <option value="">All life areas</option>
-            {lifeAreaEntries.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            <option value="none">No life area</option>
-          </select></div>
-        <div><label htmlFor={`${controlsId}-year`}>Year</label>
-          <select id={`${controlsId}-year`} value={goalYear} onChange={event => setGoalYear(Number(event.target.value))}>
-            {years.map(item => <option key={item} value={item}>{item}</option>)}
-          </select></div>
-        <button type="button" className="btn-secondary" onClick={clearFilters}>
-          Clear filters
-        </button>
-      </div>
-      <div className="planner-goal-result-bar">
-        <p role="status">{count} {count === 1 ? 'goal' : 'goals'} {ready ? 'match' : 'found so far'}</p>
-        <div className="planner-goal-options" role="group" aria-label="Goal layout">
-          {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary" aria-pressed={mode === layout}
-            onClick={() => { setSavedLayout({ key: layoutKey, layout: mode }); writeLocalWorkspace(layoutKey, mode); }}>
-            {mode === 'list' ? 'List' : 'Grid'}
-          </button>)}
-        </div>
-      </div>
-    </div>
-    <section className="planner-panel planner-goal-summary" aria-labelledby={`${controlsId}-summary`}>
+    <section className="planner-goal-summary" aria-labelledby={`${controlsId}-summary`}>
       <details open={areasOpen} onToggle={event => setAreasOpen(event.currentTarget.open)}>
         <summary>
-          <h3 id={`${controlsId}-summary`}>Life areas in {goalYear}</h3>
+          <h3 id={`${controlsId}-summary`}>Life areas<span className="visually-hidden"> in {goalYear}</span></h3>
           <span className="planner-count">{usedAreas.filter(row => row.key !== 'none').length} of {lifeAreaEntries.length} with goals</span>
         </summary>
         <div className="planner-goal-area-chips" role="group" aria-label="Filter by life area">
@@ -476,13 +441,47 @@ export default function PlannerGoals() {
             {row.label} <b>{row.total}</b>{' '}
             <span className="visually-hidden">{row.total === 1 ? 'goal' : 'goals'}, {row.onTrack} on track</span>
           </button>)}
-          {emptyAreas.length > 0 && <button type="button" className="btn-secondary planner-goal-empty-toggle"
+          {emptyAreas.length > 0 && <button type="button" className="planner-goal-empty-toggle"
             aria-expanded={showEmptyAreas} onClick={() => setShowEmptyAreas(value => !value)}>
             {showEmptyAreas ? 'Hide empty areas' : `Show ${emptyAreas.length} empty ${emptyAreas.length === 1 ? 'area' : 'areas'}`}
           </button>}
         </div>
       </details>
     </section>
+    <div className="planner-goal-controls">
+      <div className="growth-chips planner-goal-status-chips" role="group" aria-label="Goal status">
+        {(['all', ...chips] as const).filter(chip => chip === 'all' || chip === filter || chipCounts[chip])
+          .map(chip => {
+            const label = chip === 'all' ? 'All' : chipNames[chip];
+            const total = chip === 'all' ? matching.length : chipCounts[chip];
+            return <button key={chip} type="button" className="growth-chip" data-chip={chip} aria-label={`${label} (${total})`}
+              aria-pressed={chip === filter} onClick={() => setFilter(chip)}>
+              {label}<span className="growth-chip-count">{total}</span>
+            </button>;
+          })}
+      </div>
+      <div className="planner-goal-toolbar">
+        <label htmlFor={`${controlsId}-search`} className="visually-hidden">Search goals</label>
+        <input id={`${controlsId}-search`} type="search" value={search} onChange={event => setSearch(event.target.value)}
+          placeholder="Search goals" />
+        <label htmlFor={`${controlsId}-area`} className="visually-hidden">Life area</label>
+        <select id={`${controlsId}-area`} value={area}
+          onChange={event => setArea(isLifeArea(event.target.value) || event.target.value === 'none' ? event.target.value as AreaFilter : '')}>
+          <option value="">All life areas</option>
+          {lifeAreaEntries.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          <option value="none">No life area</option>
+        </select>
+        {filtered && <button type="button" className="btn-secondary" onClick={clearFilters}>Clear filters</button>}
+        <p role="status" className="planner-goal-meta">{count} {count === 1 ? 'goal' : 'goals'} {ready ? 'match' : 'found so far'}</p>
+        <div className="growth-actions growth-layout-toggle planner-goal-layout" role="group" aria-label="Goal layout">
+          {(['list', 'grid'] as const).map(mode => <button key={mode} type="button"
+            className={mode === layout ? 'btn-primary' : 'btn-secondary'} aria-pressed={mode === layout}
+            onClick={() => { setSavedLayout({ key: layoutKey, layout: mode }); writeLocalWorkspace(layoutKey, mode); }}>
+            {mode === 'list' ? 'List' : 'Grid'}
+          </button>)}
+        </div>
+      </div>
+    </div>
     {sources.some(query => query.isPending) && <p role="status">Loading goal sources…</p>}
     {namedSources.filter(({ query }) => query.isError).map(({ label, query }) => <ErrorMessage key={label}
       message={`Could not load ${label}. Available goals are shown.`} retryLabel={`Retry ${label}`}
@@ -493,7 +492,7 @@ export default function PlannerGoals() {
         const list = <ul className="planner-goal-list">{rows.map(([key, goal]) => <GoalRow key={key} goal={goal} today={today}
           selected={Boolean(selectedGoal) && goal.taskId === selectedGoal} />)}</ul>;
         return filter === 'all' && !term && (status === 'paused' || status === 'released')
-          ? <details key={status} className="planner-panel planner-disclosure"><summary>{title}</summary>{list}</details>
+          ? <details key={status} className="planner-disclosure planner-goal-group"><summary>{title}</summary>{list}</details>
           : <section key={status} className="planner-goal-group" aria-labelledby={`planner-goals-${status}`}>
             <h3 id={`planner-goals-${status}`}>{title}</h3>{list}
           </section>;
