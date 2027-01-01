@@ -39,7 +39,8 @@ try {
         const params = Object.fromEntries(url.searchParams);
         const body = method === 'GET' || method === 'DELETE' ? undefined : request.postDataJSON();
         if (method === 'GET') reads.push([path, params]);
-        else writes.push([method, path, body]);
+        // The planner's background overlap sync can fire at any time; keep it out of the review's write log.
+        else if (path !== '/planner-activities/auto-overlaps') writes.push([method, path, body]);
         if (path === '/planner-tasks' && method === 'POST') {
           resolutions.push(goal(`created-${resolutions.length}`, body.title, { life_area: body.life_area, goal_year: body.goal_year,
             annual_target: body.annual_target }));
