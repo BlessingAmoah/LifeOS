@@ -34,7 +34,7 @@ test('day review guards each occurrence against concurrent changes', { skip: !so
   for (const migration of ['010_add_habit_status.sql', '070_add_planner_tasks.sql', '075_add_planner_todos.sql',
     '076_add_habit_schedule.sql', '082_add_recurring_planner_tasks.sql', '083_archive_converted_planner_activities.sql',
     '087_review_planner_overlaps.sql', '088_add_quarterly_planner_repeats.sql', '119_add_goal_status_and_promotion_tracker.sql',
-    '122_add_life_area_goal_milestones.sql']) {
+    '122_add_life_area_goal_milestones.sql', '124_add_habit_weekly_target.sql']) {
     await pg.query(await readFile(join(__dirname, '../../database/migrations', migration), 'utf8'));
   }
   const app = express();
@@ -136,5 +136,25 @@ test('day review guards each occurrence against concurrent changes', { skip: !so
     await stale(await write('completed', until, previous));
     assert.equal((await write('partial', after)).status, 201);
     assert.equal((await write('completed', after, await snapshot(after, '2026-12-24'))).status, 201);
+  });
+
+  await t.test('a times-per-week habit reviews each day of its week on its own', async () => {
+    const { id } = await (await call('/habits', 'POST', { name: 'Gym', frequency: 'weekly', weekly_target: 3 })).json();
+    const read = async () => (await (await call('/habits')).json()).find(row => row.id === id);
+    const snapshot = async day => {
+      const habit = await read();
+      return `${habit.review_version}|${habit.calendarDataWithStatus.filter(log => log.date === day)
+        .map(log => `${log.date}:${log.version}`).join(',')}`;
+    };
+    const write = (completed_on, expected_review, status = 'completed') =>
+      call(`/habits/${id}/logs`, 'POST', { status, completed_on, expected_review });
+    assert.equal((await read()).weekly_target, 3);
+    const tuesday = await snapshot(next);
+    assert.equal((await write(date)).status, 201);
+    assert.equal((await write(next, tuesday)).status, 201, 'another logged day in the week does not make Tuesday stale');
+    await stale(await write(next, tuesday, 'not_today'));
+    assert.equal((await write(after, await snapshot(after))).status, 201);
+    assert.deepEqual((await read()).calendarDataWithStatus.map(log => log.date).sort(), [date, next, after]);
+    assert.equal((await (await call(`/habits/${id}`, 'PUT', { frequency: 'daily' })).json()).weekly_target, 1);
   });
 });

@@ -37,6 +37,13 @@ const quarters = [1, 2, 3, 4] as const;
 const lifeAreaEntries = Object.entries(lifeAreas) as [LifeArea, string][];
 const lifeAreaName = (area: LifeArea | null) => area ? lifeAreas[area] : 'No life area';
 const statuses = ['attention', 'active', 'paused', 'completed'] as const;
+// A goal belongs to its set year, else its target year. Undated goals and unfinished goals from earlier years show in the current year.
+function goalInYear(goal: Goal, selected: number, current: number) {
+  if (goal.year != null) return goal.year === selected;
+  const dated = goal.date ? Number(goal.date.slice(0, 4)) : null;
+  if (dated === selected) return true;
+  return selected === current && (dated == null || (dated < current && goal.status !== 'completed'));
+}
 const statusNames = { all: 'All', attention: 'Needs attention', active: 'Active', paused: 'Paused', completed: 'Completed' };
 const outcomeNames: Record<Outcome, string> = { in_progress: 'In progress', partial: 'Partial', completed: 'Completed', not_completed: 'Not completed' };
 const groupNames = { ...statusNames, active: 'Active goals' };
@@ -338,9 +345,9 @@ export default function PlannerGoals() {
     ...commitments.map((query, index) => ({ label: `${index ? 'previous' : 'current'} quarter Audit commitments`, query })),
   ];
   const term = search.trim().toLowerCase();
-  const inYear = [...goals.entries()].filter(([, goal]) => goal.year == null || goal.year === goalYear);
+  const inYear = [...goals.entries()].filter(([, goal]) => goalInYear(goal, goalYear, year));
   const years = [...new Set([year - 1, year, year + 1, goalYear,
-    ...[...goals.values()].flatMap(goal => goal.year ? [goal.year] : [])])].sort((a, b) => a - b);
+    ...[...goals.values()].flatMap(goal => goal.year ?? (goal.date ? [Number(goal.date.slice(0, 4))] : []))])].sort((a, b) => a - b);
   const matching = inYear.filter(([, goal]) => (!area || (goal.lifeArea ?? 'none') === area) && [
     goal.title, goal.area, lifeAreaName(goal.lifeArea), goal.detail, goal.target, goal.commitment, goal.cadence, goal.periodLabel,
   ].filter(Boolean).join(' ').toLowerCase().includes(term));

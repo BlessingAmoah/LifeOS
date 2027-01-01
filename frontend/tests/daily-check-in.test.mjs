@@ -95,7 +95,7 @@ test('Habit dates follow calendar periods, custom anchors, and short-month bound
 test('Habit streaks count consecutive completed schedule periods, not individual log dates', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   t.after(() => server.close());
-  const { habitStreak } = await server.ssrLoadModule('/src/utils/habitSchedule.ts');
+  const { habitStreak } = await server.ssrLoadModule('/src/utils/habitStats.ts');
   const logs = [
     { date: '2026-12-09', status: 'completed' },
     { date: '2026-12-16', status: 'completed' },

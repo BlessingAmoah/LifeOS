@@ -4,7 +4,7 @@ import { isAxiosError } from 'axios';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
-import { habitReviewVersion } from '../utils/habitSchedule';
+import { habitReviewVersion } from '../utils/habitStats';
 import type { useDailyActivity } from '../hooks/useDailyActivity';
 import type { Task } from '../hooks/usePlannerTasks';
 import { isPlannerCalendarDate } from '../utils/planner';

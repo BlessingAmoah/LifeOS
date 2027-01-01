@@ -3226,7 +3226,7 @@ try {
     await addActivity.getByRole('button', { name: 'Add habit', exact: true }).click();
     await habitGroup('Not due today').getByText('Wed, Jan 6', { exact: true }).waitFor();
     assert.deepEqual(habitWrites.at(-1), ['POST', {
-      name: 'Wednesday planning', category: '', frequency: 'weekly', identity_link: '', recurring: true, scheduled_on: '2027-01-06',
+      name: 'Wednesday planning', category: '', frequency: 'weekly', identity_link: '', recurring: true, scheduled_on: '2027-01-06', weekly_target: 1,
     }]);
     assert.equal(await page.getByRole('checkbox', { name: 'Complete Wednesday planning' }).count(), 0);
     await visitHabitDay('2027-01-06', '?frequency=weekly');

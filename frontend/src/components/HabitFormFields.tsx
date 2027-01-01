@@ -11,6 +11,7 @@ export type HabitForm = {
   identity_link: string;
   recurring: boolean;
   scheduled_on: string;
+  weekly_target: number;
 };
 
 export const frequencyGroups = [
@@ -21,7 +22,7 @@ export const frequencyGroups = [
   { id: 'quarterly', label: 'Quarterly', period: 'this quarter', defaultDate: 'January 1, April 1, July 1, and October 1' },
   { id: 'yearly', label: 'Yearly', period: 'this year', defaultDate: 'January 1' },
 ] as const;
-export const emptyHabit: HabitForm = { name: '', category: '', frequency: 'daily', identity_link: '', recurring: true, scheduled_on: '' };
+export const emptyHabit: HabitForm = { name: '', category: '', frequency: 'daily', identity_link: '', recurring: true, scheduled_on: '', weekly_target: 1 };
 const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const weekdayIndex = (day: Date) => (day.getDay() + 6) % 7;
 
@@ -37,6 +38,7 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
   const category = watch('category');
   const savedCategory = existing && category && !HABIT_CATEGORIES.includes(category);
   const weekly = recurring && frequency === 'weekly';
+  const target = Number(watch('weekly_target')) || 1;
   return <>
     <div className="form-group">
       <label htmlFor={`${id}-preset`}>Select from predefined habits or type custom:</label>
@@ -63,6 +65,12 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
       </select>
     </div>}
     {weekly && <div className="form-group">
+      <label htmlFor={`${id}-target`}>Times per week</label>
+      <select id={`${id}-target`} {...register('weekly_target', { valueAsNumber: true })}>
+        {[1, 2, 3, 4, 5, 6, 7].map(count => <option key={count} value={count}>{count === 1 ? 'Once' : `${count} times`}</option>)}
+      </select>
+    </div>}
+    {weekly && target === 1 && <div className="form-group">
       <label htmlFor={`${id}-weekday`}>Repeat on</label>
       <select id={`${id}-weekday`} value={scheduledOn ? weekdayIndex(parseISO(scheduledOn)) : 0}
         onChange={event => {
@@ -77,7 +85,9 @@ export default function HabitFormFields({ form: { register, setValue, watch }, t
       <label htmlFor={`${id}-date`}>{recurring ? 'Start date (optional)' : 'Scheduled date *'}</label>
       <input id={`${id}-date`} type="date" min="0001-01-01" max="9998-12-31"
         required={!recurring} aria-describedby={`${id}-help`} {...register('scheduled_on')} />
-      <small id={`${id}-help`}>{weekly
+      <small id={`${id}-help`}>{weekly && target > 1
+        ? `Check in on any ${target} days from Monday to Sunday, once per day. The optional start date is the first day you can check in.`
+        : weekly
         ? 'The start date is the first check-in and sets the day this habit repeats each week.'
         : recurring && frequency === 'weekdays'
           ? 'Repeats Monday to Friday on or after the optional start date.'

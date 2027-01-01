@@ -891,6 +891,10 @@ appear under Needs attention. **Employment → More → Promotion** tracks curre
 and expected level, competencies, engineering impact, feedback, accomplishments,
 and compensation by review cycle.
 
+The **Year** filter on My goals uses a goal's set year, or else the year of its
+target date. Goals without either, and unfinished goals whose target date was in
+an earlier year, appear under the current year.
+
 Apply migration `119_add_goal_status_and_promotion_tracker.sql` before deploying
 the backend. The migration only adds a column and new tables, so the current
 backend keeps working after it runs. The backend deployment workflow does not
@@ -1479,7 +1483,7 @@ npm run migrate
 - `DELETE /api/journals/:id` - Delete journal entry
 
 ### Habits
-The **Today** view shows daily, weekday, one-time, and due weekly check-ins. Choose **Every weekday (Mon–Fri)** for a separate check-in each weekday; weekends are not scheduled and do not break a streak. In a recurring weekly habit, use **Repeat on** to pick one day of the week. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins move to **Today**. **Monthly**, **Quarterly**, and **Yearly** each have their own tab for upcoming and due check-ins in the current period. Those check-ins stay in their own tabs, even when due. Use **All habits** or **Calendar** to review or correct a check-in.
+The **Today** view shows daily, weekday, one-time, and due weekly check-ins. Choose **Every weekday (Mon–Fri)** for a separate check-in each weekday; weekends are not scheduled and do not break a streak. In a recurring weekly habit, use **Repeat on** to pick one day of the week. Set **Times per week** (1–7) for goals like gym 3 times a week: the habit stays in **Today** each day until that many days are checked in, shows progress such as "2 of 3 this week", and its streak counts weeks that met the target. With more than one time per week, **Repeat on** is hidden because any day counts. Apply migration `124_add_habit_weekly_target.sql` before deploying the backend. The **Weekly** tab shows upcoming check-ins for the current Monday–Sunday week; due check-ins move to **Today**. **Monthly**, **Quarterly**, and **Yearly** each have their own tab for upcoming and due check-ins in the current period. Those check-ins stay in their own tabs, even when due. Use **All habits** or **Calendar** to review or correct a check-in.
 
 Habits and Core Identity use the same compact card width across tabs, even when only one card is shown. On phones, cards stack in one column. The Calendar date grid is separate; its saved check-ins use the compact card layout.
 
@@ -1535,7 +1539,7 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 
 **Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. In **Status Timeline**, mark the status you currently hold as `Active` and enter its effective start and end dates. While it is active, its end date appears automatically in **Deadlines** from 60 calendar days before expiration through the expiration date itself. Filing dates and other reminders still need to be added manually. **Overview** separates current statuses from pending cases, and **Appointments** tracks interviews, biometrics, and other visits separately without creating reminders. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments.
 
-**Quarterly Audit** shows the period and completion count together and opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving and **Mark pillar complete** to record completion. Once you save a commitment, **Saved next steps** appears below the editor so you can review commitments across pillars. A pillar-specific audit links back to that pillar.
+**Quarterly Audit** shows the period and completion count together and opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving and **Mark pillar complete** to record completion. Once you save a commitment, **Saved next steps** appears below the editor so you can review commitments across pillars. A pillar-specific audit links back to that pillar. From 2027, **Hobbies & lifestyle**, **Relationships & community**, **Service & giving**, and **Life systems** are built-in pillars alongside the original seven (apply migration `125_add_life_area_audit_pillars.sql` before deploying the backend). Earlier audits keep the original seven, and a custom pillar with one of those names in a 2027-or-later audit takes the built-in pillar's place.
 
 Empty record views in **Employment**, **Immigration**, and **Financial Planning** show a short hint and one action to add the first record. If the records cannot load, use **Retry** instead.
 

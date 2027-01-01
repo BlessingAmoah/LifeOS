@@ -12,6 +12,7 @@ const scheduleFields = [
   body('scheduled_on').optional({ values: 'null' }).isString().bail()
     .matches(/^(?!0000|9999)\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true })
     .withMessage('Enter a valid calendar date (YYYY-MM-DD).'),
+  body('weekly_target').optional().isInt({ min: 1, max: 7 }).withMessage('Times per week must be a whole number from 1 to 7.').toInt(),
 ];
 const missingScheduleDate = 'Choose a date for a one-time habit.';
 
@@ -107,14 +108,14 @@ router.post(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, category, frequency, identity_link, recurring = true, scheduled_on = null } = req.body;
+      const { name, category, frequency, identity_link, recurring = true, scheduled_on = null, weekly_target } = req.body;
       if (!recurring) return res.status(400).json({ error: 'Add a one-time activity as a task in Planner.' });
 
       const result = await pool.query(
-        `INSERT INTO habits (user_id, name, category, frequency, identity_link, recurring, scheduled_on)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO habits (user_id, name, category, frequency, identity_link, recurring, scheduled_on, weekly_target)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *, scheduled_on::text AS scheduled_on`,
-        [req.userId, name, category, frequency, identity_link, recurring, scheduled_on]
+        [req.userId, name, category, frequency, identity_link, recurring, scheduled_on, frequency === 'weekly' ? weekly_target ?? 1 : 1]
       );
 
       res.status(201).json(result.rows[0]);
@@ -143,7 +144,7 @@ router.put(
         return res.status(400).json({ errors: errors.array() });
       }
 
-      const { name, category, frequency, identity_link, recurring, scheduled_on } = req.body;
+      const { name, category, frequency, identity_link, recurring, scheduled_on, weekly_target } = req.body;
 
       const result = await pool.query(
         `UPDATE habits 
@@ -152,10 +153,13 @@ router.put(
              frequency = COALESCE($3, frequency),
              identity_link = COALESCE($4, identity_link),
              recurring = COALESCE($5, recurring),
-             scheduled_on = CASE WHEN $6 THEN $7::date ELSE scheduled_on END
+             scheduled_on = CASE WHEN $6 THEN $7::date ELSE scheduled_on END,
+             -- Only weekly habits keep a times-per-week target.
+             weekly_target = CASE WHEN COALESCE($3, frequency) = 'weekly' THEN COALESCE($10::smallint, weekly_target) ELSE 1 END
          WHERE id = $8 AND user_id = $9 AND converted_at IS NULL
          RETURNING *, scheduled_on::text AS scheduled_on`,
-        [name, category, frequency, identity_link, recurring, scheduled_on !== undefined, scheduled_on, req.params.id, req.userId]
+        [name, category, frequency, identity_link, recurring, scheduled_on !== undefined, scheduled_on, req.params.id, req.userId,
+          weekly_target ?? null]
       );
 
       if (result.rows.length === 0) {
@@ -202,6 +206,8 @@ async function logReviewedHabit(id: string, userId: string | undefined, date: st
         CASE WHEN NOT recurring THEN scheduled_on = $4::date
           WHEN frequency = 'weekdays' THEN EXTRACT(ISODOW FROM $4::date) <= 5
             AND (scheduled_on IS NULL OR scheduled_on <= $4::date)
+          -- A weekly habit with a times-per-week target can be checked in on any day of its week.
+          WHEN frequency = 'weekly' AND weekly_target > 1 THEN scheduled_on IS NULL OR scheduled_on <= $4::date
           ELSE planner_task_occurs(COALESCE(frequency, 'daily'), COALESCE(scheduled_on, '0001-01-01'), $4::date)
         END
       FOR UPDATE`, [id, userId, expected.split('|')[0], date]);
@@ -212,7 +218,8 @@ async function logReviewedHabit(id: string, userId: string | undefined, date: st
     const { rows: [saved] } = await db.query(`
       WITH occurrence AS (
         SELECT id, xmin::text AS version, CASE WHEN recurring THEN CASE frequency
-          WHEN 'weekly' THEN date_trunc('week', $2::date::timestamp)::date + 7
+          WHEN 'weekly' THEN CASE WHEN weekly_target > 1 THEN $2::date + 1
+            ELSE date_trunc('week', $2::date::timestamp)::date + 7 END
           WHEN 'monthly' THEN (date_trunc('month', $2::date::timestamp) + interval '1 month')::date
           WHEN 'quarterly' THEN (date_trunc('quarter', $2::date::timestamp) + interval '3 months')::date
           WHEN 'yearly' THEN (date_trunc('year', $2::date::timestamp) + interval '1 year')::date

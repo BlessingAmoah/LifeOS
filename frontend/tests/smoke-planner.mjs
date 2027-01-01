@@ -353,6 +353,20 @@ try {
     await page.getByText('Habit saved.', { exact: true }).waitFor();
     assert.equal(habits.find(item => item.id === 'once').scheduled_on, '2026-12-29');
 
+    habits.push({ ...habit('gym', 'Gym', 'weekly', '2026-12-21'), weekly_target: 3,
+      calendarDataWithStatus: [{ date: '2026-12-21', status: 'completed' }] });
+    await page.goto(`${origin}/dashboard/planner/habits?frequency=weekly`);
+    const gym = habitCard('Gym');
+    assert.equal(await gym.locator('.habit-current-status').textContent(), '1 of 3 this week');
+    assert.equal(await gym.locator('.habit-consistency-line').textContent(),
+      'This week 1 of 3 daysWeeks met (last 8): – none due yet');
+    await dueHabits.getByRole('checkbox', { name: 'Complete Gym' }).click();
+    await checkedHabits.click();
+    await gym.getByText('2 of 3 this week · Done today', { exact: true }).waitFor();
+    assert.deepEqual(habits.at(-1).calendarDataWithStatus.map(log => log.date), ['2026-12-21', today]);
+    assert.equal(await gym.getByRole('checkbox', { name: 'Reopen Gym' }).count(), 1, 'a logged day counts as done for that day');
+    habits.pop();
+
     await page.goto(`${origin}/dashboard/planner/habits?view=monthly`);
     await habitCard('Monthly check-in').waitFor();
     assert.equal(await frequency.inputValue(), 'monthly');
@@ -980,6 +994,15 @@ try {
     await addButton.click();
     assert.equal(await activity.inputValue(), 'habit');
     assert.equal(await add.getByLabel('Frequency *', { exact: true }).inputValue(), 'monthly');
+    const timesPerWeek = add.getByLabel('Times per week', { exact: true });
+    assert.equal(await timesPerWeek.count(), 0, 'only weekly habits ask for times per week');
+    await add.getByLabel('Frequency *', { exact: true }).selectOption('weekly');
+    await add.getByLabel('Repeat on', { exact: true }).waitFor();
+    await timesPerWeek.selectOption('3');
+    await add.getByText('Check in on any 3 days from Monday to Sunday', { exact: false }).waitFor();
+    assert.equal(await add.getByLabel('Repeat on', { exact: true }).count(), 0, 'a times-per-week habit has no fixed weekday');
+    await timesPerWeek.selectOption('1');
+    await add.getByLabel('Frequency *', { exact: true }).selectOption('monthly');
     const presets = add.getByLabel(/Select from predefined habits/);
     await presets.selectOption('Devotion');
     assert.equal(await habitName.inputValue(), 'Devotion');
@@ -990,6 +1013,7 @@ try {
     await habitCard('Read the monthly digest').waitFor();
     assert.equal(created[3].frequency, 'monthly');
     assert.equal(created[3].scheduled_on, null);
+    assert.equal(created[3].weekly_target, 1);
     assert.equal(created.length, 4);
 
     await page.goto(`${origin}/dashboard/planner/tasks`);

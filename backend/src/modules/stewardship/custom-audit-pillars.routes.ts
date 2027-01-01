@@ -6,7 +6,12 @@ import { getCurrentQuarter } from '../../utils/quarterly';
 
 const router = express.Router();
 const builtInNames = ['Identity', 'Employment', 'Finance', 'Immigration', 'Health', 'Christian Life', 'Personal Growth'];
-const builtInKeys = builtInNames.map(name => name.toLowerCase().replace(/ /g, '_'));
+const builtInKeys = [...builtInNames.map(name => name.toLowerCase().replace(/ /g, '_')),
+  'hobbies', 'relationships', 'service', 'life_systems'];
+// The four newer life-area pillars are built in from 2027; earlier audits keep the original seven.
+const lifeAreaPillarsFrom = 2027;
+const lifeAreaPillarNames = ['Hobbies & lifestyle', 'Hobbies', 'Relationships & community', 'Relationships',
+  'Service & giving', 'Service', 'Life systems'];
 const customKey = /^custom-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 const period = [param('quarter').isIn(['Q1', 'Q2', 'Q3', 'Q4']), param('year').isInt({ min: 1900, max: 9998 })];
 const active = '((year, quarter) = ($2, $3) OR (carry_forward AND (year, quarter) < ($2, $3)))';
@@ -18,6 +23,9 @@ export function auditAccess(write = false) {
   return async (req: AuthRequest, res: express.Response, next: express.NextFunction) => {
     if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid audit pillar and period.' });
     const { pillar, quarter, year } = req.params;
+    if (builtInKeys.indexOf(pillar) >= builtInNames.length && Number(year) < lifeAreaPillarsFrom) {
+      return res.status(404).json({ error: 'This pillar is not available in the selected audit.' });
+    }
     const match = customKey.exec(pillar);
     if (!match) return next();
     const current = getCurrentQuarter();
@@ -54,7 +62,8 @@ router.post('/:quarter/:year', [
   const current = getCurrentQuarter();
   if (quarter !== current.quarter || Number(year) !== current.year) return res.status(409).json({ error: 'Only the current audit can be edited.' });
   const { name, purpose = '', carryForward } = req.body;
-  if (builtInNames.some(label => label.toLowerCase() === name.toLowerCase())) {
+  const reserved = Number(year) >= lifeAreaPillarsFrom ? [...builtInNames, ...lifeAreaPillarNames] : builtInNames;
+  if (reserved.some(label => label.toLowerCase() === name.toLowerCase())) {
     return res.status(409).json({ error: 'A pillar with this name is already in this audit.' });
   }
   try {

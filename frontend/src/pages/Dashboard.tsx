@@ -235,12 +235,13 @@ function TodayActions({ today, userId, planPath, daily, actions }: {
       {detail && <small>{detail}</small>}
     </li>;
   };
-  const habitRow = ({ habit, log, done, skipped }: typeof daily.checkIns[number]) => <li key={habit.id}>
+  const habitRow = ({ habit, log, done, skipped, week }: typeof daily.checkIns[number]) => <li key={habit.id}>
     <label><input type="checkbox" checked={done} disabled={actions.busy || skipped}
       aria-label={`${done ? 'Reopen' : 'Complete'} ${habit.name}`}
       onChange={event => actions.changeHabit(habit, done ? log?.date ?? today : today,
         event.currentTarget.checked ? 'completed' : 'not_completed')} /></label>
     <Link to={{ pathname: plannerPaths.habits, search: `record=${habit.id}` }}>{habit.name}</Link>
+    {week && <small>{week.done} of {week.target} this week</small>}
     {!skipped && log?.status === 'partial' && <small>Partial</small>}
     {skipped && <button type="button" className="btn-secondary" disabled={actions.busy}
       onClick={() => actions.changeHabit(habit, log?.date ?? today, 'not_completed')}>Undo skip</button>}

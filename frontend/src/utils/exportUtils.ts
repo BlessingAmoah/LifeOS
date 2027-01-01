@@ -1,5 +1,5 @@
 import type { Habit } from '../hooks/useHabits';
-import { habitExportStats } from './habitSchedule';
+import { habitExportStats } from './habitStats';
 
 /**
  * Export utilities for file downloads

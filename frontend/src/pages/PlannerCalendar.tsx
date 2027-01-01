@@ -15,7 +15,8 @@ import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { useCalendarTasks } from '../hooks/usePlannerTasks';
 import api from '../services/api';
-import { habitOccurrence, habitOccurrenceLog, type HabitLog } from '../utils/habitSchedule';
+import { habitOccurrence, habitOccurrenceLog, habitTarget, habitWeekDone, type HabitLog } from '../utils/habitSchedule';
+import { habitDay } from '../utils/habitStats';
 import { financeMoney } from '../utils/finance';
 import { isPlannerCalendarDate, plannerHabitCheckInsLink, plannerHabitHistoryLink, plannerPaths } from '../utils/planner';
 
@@ -65,11 +66,17 @@ function scheduledHabits(habits: Habit[] | undefined, days: Date[], today: strin
   return (habits ?? []).flatMap(habit => days.flatMap(day => {
     const date = dateKey(day);
     const occurrence = habitOccurrence(habit, day);
-    if (!occurrence || occurrence.dueOn !== date) return [];
-    const logged = habitOccurrenceLog(habit.calendarDataWithStatus ?? [], occurrence, today);
+    const target = habitTarget(habit);
+    // A times-per-week habit shows once, on the first day of its week, with that week's progress.
+    if (!occurrence || (target > 1 ? occurrence.from : occurrence.dueOn) !== date) return [];
+    const logs = habit.calendarDataWithStatus ?? [];
+    const done = target > 1 ? habitWeekDone(logs, occurrence, today) : 0;
+    const logged = target > 1 ? done >= target ? habitOccurrenceLog(logs, { ...occurrence, dueOn: date }, today) : undefined
+      : habitOccurrenceLog(logs, occurrence, today);
     const history = plannerHabitHistoryLink(habit.id, date);
     return [{ id: `${habit.id}:${date}`, title: habit.name, date, to: `${history.pathname}?${history.search}`, logged, habitId: habit.id,
-      detail: logged ? `Checked in${logged.date === date ? '' : ` ${shortDate(logged.date)}`} · ${habitStatus[logged.status]}` : undefined }];
+      detail: target > 1 ? `${done} of ${target} this week`
+        : logged ? `Checked in${logged.date === date ? '' : ` ${shortDate(logged.date)}`} · ${habitStatus[logged.status]}` : undefined }];
   }));
 }
 
@@ -214,7 +221,7 @@ export default function PlannerCalendar() {
   const historyItems: HistoryItem[] = history ? (habits.data ?? []).filter(habit => !record || habit.id === record)
     .flatMap(habit => (habit.calendarDataWithStatus ?? []).flatMap(log => {
       if (log.date < from || log.date > to || !isPlannerCalendarDate(log.date)) return [];
-      const occurrence = habitOccurrence(habit, parseISO(log.date));
+      const occurrence = habitDay(habit, parseISO(log.date));
       return [{ habit, log, scheduled: occurrence?.dueOn ?? null }];
     })).sort((a, b) => b.log.date.localeCompare(a.log.date) || a.habit.name.localeCompare(b.habit.name)) : [];
   const historyFold = `${from}|${record}`;

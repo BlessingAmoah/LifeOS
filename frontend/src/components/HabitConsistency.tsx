@@ -26,7 +26,7 @@ export default function HabitConsistency({ habit, through, today }: { habit: Hab
     const { thisWeek, weeksMet, target } = consistency;
     return <div className="habit-consistency" aria-label={`Consistency for ${habit.name}`} role="group">
       <p className="habit-consistency-line">
-        <span>{week} {amount(thisWeek.score)} of {target}{thisWeek.state === 'skipped' ? ' · skipped' : ''}</span>
+        <span>{week} {amount(thisWeek.score * target)} of {target}{target > 1 ? ' days' : ''}{thisWeek.state === 'skipped' ? ' · skipped' : ''}</span>
         <span>Weeks met (last 8): {ratio(weeksMet)}</span>
       </p>
       <Bar rate={weeksMet.rate} />

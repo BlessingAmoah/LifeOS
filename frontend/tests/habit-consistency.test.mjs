@@ -70,3 +70,48 @@ test('Weekly consistency tracks this week against its target and the last eight 
   assert.equal(habitConsistency({ frequency: 'monthly' }, logs, '2026-12-23'), null);
   assert.equal(habitConsistency({ frequency: 'daily', recurring: false, scheduled_on: '2026-12-23' }, [], '2026-12-23'), null);
 });
+
+test('A times-per-week habit is met by completed days, with partial days counting half toward consistency', async t => {
+  const { habitConsistency } = await load(t);
+  const gym = { frequency: 'weekly', weekly_target: 3, scheduled_on: '2026-11-30' };
+  const logs = [log('2026-11-30'), log('2026-12-02'), log('2026-12-04'),
+    log('2026-12-07'), log('2026-12-08'), log('2026-12-10', 'partial'), log('2026-12-15', 'not_today'),
+    log('2026-12-21'), log('2026-12-22', 'partial')];
+  const open = habitConsistency(gym, logs, '2026-12-23');
+  assert.equal(open.target, 3);
+  assert.deepEqual(open.thisWeek, { score: .5, state: 'pending' });
+  // Met, 2.5 of 3, skipped, and this open week; weeks before the start are not counted.
+  assert.deepEqual(open.weeksMet, { score: 1.5, eligible: 2, rate: .75 });
+  const met = habitConsistency(gym, [...logs.slice(0, -1), log('2026-12-22'), log('2026-12-23')], '2026-12-23');
+  assert.deepEqual(met.thisWeek, { score: 1, state: 'done' });
+  assert.deepEqual(met.weeksMet, { score: 2.5, eligible: 3, rate: 2.5 / 3 });
+  assert.deepEqual(habitConsistency({ ...gym, frequency: 'daily' }, [], '2026-12-23').kind, 'daily',
+    'a stale target is ignored outside weekly habits');
+});
+
+test('A times-per-week habit offers each day until met and streaks count met weeks', async t => {
+  const server = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+  t.after(() => server.close());
+  const { habitCheckIn } = await server.ssrLoadModule('/src/utils/habitSchedule.ts');
+  const { habitExportStats, habitStreak } = await server.ssrLoadModule('/src/utils/habitStats.ts');
+  const gym = { frequency: 'weekly', weekly_target: 3 };
+  const week = [log('2026-12-21'), log('2026-12-22')];
+  assert.deepEqual(habitCheckIn(gym, week.slice(0, 1), '2026-12-22'),
+    { dueOn: '2026-12-22', log: undefined, done: false, skipped: false, week: { done: 1, target: 3 } });
+  assert.deepEqual(habitCheckIn(gym, week, '2026-12-22'),
+    { dueOn: '2026-12-22', log: week[1], done: true, skipped: false, week: { done: 2, target: 3 } });
+  assert.equal(habitCheckIn(gym, week, '2026-12-23').done, false, 'the next day is offered until the target is met');
+  const met = [...week, log('2026-12-23')];
+  assert.deepEqual(habitCheckIn(gym, met, '2026-12-25'),
+    { dueOn: '2026-12-25', log: met[2], done: true, skipped: false, week: { done: 3, target: 3 } });
+  const once = habitCheckIn({ frequency: 'weekly' }, week, '2026-12-23');
+  assert.equal(once.dueOn, '2026-12-21');
+  assert.equal(once.week, undefined);
+
+  const history = [log('2026-12-01'), log('2026-12-03'), log('2026-12-07'), log('2026-12-09'), log('2026-12-11'),
+    log('2026-12-14'), log('2026-12-15'), log('2026-12-19'), ...week];
+  assert.equal(habitStreak(gym, history, '2026-12-23'), 2, 'the open week does not break the streak');
+  assert.equal(habitStreak(gym, [...history, log('2026-12-23')], '2026-12-23'), 3);
+  assert.equal(habitStreak({ frequency: 'weekly' }, history, '2026-12-23'), 4);
+  assert.deepEqual(habitExportStats(gym, history, '2026-12-23'), { weeklySuccessRate: '67%', totalCompletions: 10 });
+});

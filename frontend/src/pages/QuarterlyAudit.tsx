@@ -23,7 +23,24 @@ const builtInPillars = [
   { value: 'health', label: 'Health' },
   { value: 'christian_life', label: 'Christian life' },
   { value: 'personal_growth', label: 'Personal growth' },
+  { value: 'hobbies', label: 'Hobbies & lifestyle' },
+  { value: 'relationships', label: 'Relationships & community' },
+  { value: 'service', label: 'Service & giving' },
+  { value: 'life_systems', label: 'Life systems' },
 ] as const;
+// These four pillars are built in from 2027. A same-named custom pillar in that audit takes their place.
+const lifeAreaPillarsFrom = 2027;
+const lifeAreaPillarNames: Partial<Record<BuiltInPillar, string[]>> = {
+  hobbies: ['hobbies & lifestyle', 'hobbies'], relationships: ['relationships & community', 'relationships'],
+  service: ['service & giving', 'service'], life_systems: ['life systems'],
+};
+function periodPillars(year: number, custom: { label: string }[]) {
+  const names = new Set(custom.map(item => item.label.trim().toLowerCase()));
+  return builtInPillars.filter(({ value }) => {
+    const aliases = lifeAreaPillarNames[value];
+    return !aliases || (year >= lifeAreaPillarsFrom && !aliases.some(name => names.has(name)));
+  });
+}
 
 const reflectionFields = [
   ['vision', 'vision', 'Vision', 'What did you hope for this quarter?'],
@@ -82,7 +99,7 @@ function periodScope(search: URLSearchParams) {
   return params.toString();
 }
 
-const pillarPages: Record<BuiltInPillar, string> = {
+const pillarPages: Partial<Record<BuiltInPillar, string>> = {
   identity: '/dashboard/identity', employment: '/dashboard/employment', finance: '/dashboard/finance',
   immigration: '/dashboard/immigration', health: '/dashboard/health',
   christian_life: '/dashboard/christian-life', personal_growth: '/dashboard/personal',
@@ -150,7 +167,7 @@ function AuditWorkspace({ quarter, year, readOnly = false, upcoming = false, vis
   const customKey = ['custom-audit-pillars', userId, period];
   const custom = useQuery({ queryKey: customKey,
     queryFn: ({ signal }) => api.get<CustomPillar[]>(customPath, { signal }).then(response => response.data) });
-  const pillars = [...builtInPillars, ...(custom.data ?? [])];
+  const pillars = [...periodPillars(year, custom.data ?? []), ...(custom.data ?? [])];
   const matchingReturn = navigationType === 'POP' && auditReturn?.userId === userId &&
     auditReturn?.key === locationKey && auditReturn.period === period ? auditReturn : undefined;
   const [restoring, setRestoring] = useState(matchingReturn);
@@ -347,8 +364,9 @@ function AuditWorkspace({ quarter, year, readOnly = false, upcoming = false, vis
     : inProgress >= 0 ? 'In progress. Continue your saved review.' : 'Not started. Start the next pillar in order.';
   const allComplete = custom.isSuccess && unknownCount === 0 && completed === pillars.length;
   const backPage = requested >= 0 && !('carry_forward' in pillar) ? pillarPages[pillar.value] : null;
-  const duplicate = !!pillarDraft && pillars.some(item => item.label.toLowerCase() ===
-    pillarDraft.name.trim().replace(/\s+/g, ' ').toLowerCase());
+  const draftName = pillarDraft?.name.trim().replace(/\s+/g, ' ').toLowerCase();
+  const duplicate = !!draftName && pillars.some(item => item.label.toLowerCase() === draftName
+    || (!('carry_forward' in item) && lifeAreaPillarNames[item.value]?.includes(draftName)));
   const addPillarError = isAxiosError<{ error?: string }>(addPillar.error) ? addPillar.error.response?.data?.error : undefined;
 
   if (loading) return <LoadingSpinner message="Loading quarterly audit..." size="large" />;

@@ -319,6 +319,10 @@ try {
     assert.equal(Number(updatedGoals.find(item => item.id === linkedGoal.record_id).current_amount), 25);
     assert.equal((await request(audit)).data.vision, reflection.vision);
     assert.deepEqual((await peer(period)).data, []);
+    const hobbies = '/stewardship/quarterly-audit/hobbies';
+    assert.equal((await request(`${hobbies}/Q4/2026`, 'POST', { vision: 'Too early' })).status, 404);
+    assert.equal((await request(`${hobbies}/Q1/2027`, 'POST', { vision: 'Paint each month' })).status, 200);
+    assert.equal((await request(`${hobbies}/Q1/2027`)).data.vision, 'Paint each month');
     console.log('Verified document ownership, expiry conflict and renewal, safe unlink, and idempotent audit actions.');
 
     const loggedOn = '2024-02-03';

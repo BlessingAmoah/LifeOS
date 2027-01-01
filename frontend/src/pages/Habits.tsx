@@ -27,7 +27,8 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
-import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitStreak, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
+import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitTarget, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
+import { habitDay, habitStreak } from '../utils/habitStats';
 import { isPlannerCalendarDate, plannerHabitHistoryLink } from '../utils/planner';
 import './Habits.css';
 import './DailyCheckIn.css';
@@ -103,7 +104,8 @@ export function PlannerHabits() {
     saveMutation.reset();
     setEditing(habit);
     reset({ name: habit.name, category: habit.category ?? '', frequency: habit.frequency ?? 'daily',
-      identity_link: habit.identity_link ?? '', recurring: habit.recurring !== false, scheduled_on: habit.scheduled_on ?? '' });
+      identity_link: habit.identity_link ?? '', recurring: habit.recurring !== false, scheduled_on: habit.scheduled_on ?? '',
+      weekly_target: habit.weekly_target ?? 1 });
     requestAnimationFrame(() => {
       habitForm.current?.scrollIntoView({ block: 'start' });
       habitForm.current?.querySelector<HTMLInputElement>(`input[name="${focusField}"]`)?.focus({ preventScroll: true });
@@ -129,10 +131,15 @@ export function PlannerHabits() {
     const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
     return state && { group: habitGroup(habit), ...state };
   };
-  const statusText = ({ group, dueOn, log, done, skipped }: NonNullable<ReturnType<typeof periodStatus>>) => {
+  const statusText = ({ group, dueOn, log, done, skipped, week }: NonNullable<ReturnType<typeof periodStatus>>) => {
+    const status = HABIT_STATUS_OPTIONS.find(option => option.value === log?.status)?.label;
+    if (week) {
+      const progress = `${week.done} of ${week.target} this week`;
+      const day = week.done >= week.target ? 'Target met' : done ? 'Done today' : skipped ? 'Skipped today' : status && `${status} today`;
+      return day ? `${progress} · ${day}` : progress;
+    }
     if (done && log) return group.period === 'today' ? 'Done today' : `Done ${group.period} · ${shortDate(log.date)}`;
     if (skipped) return `Skipped ${group.period}`;
-    const status = HABIT_STATUS_OPTIONS.find(option => option.value === log?.status)?.label;
     return dueOn < today ? `Overdue · ${shortDate(dueOn)}${status ? ` · ${status}` : ''}`
       : status ? `${status} today` : 'Not done today';
   };
@@ -404,7 +411,7 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
   };
   const scheduled = (habit: Habit, date: Date) => {
     const dateKey = format(date, 'yyyy-MM-dd');
-    const occurrence = habitOccurrence(habit, date);
+    const occurrence = habitDay(habit, date);
     if (occurrence?.dueOn !== dateKey) return null;
     const log = habitOccurrenceLog(habit.calendarDataWithStatus ?? [], occurrence);
     return { dateKey, log, status: log?.status ?? null };
@@ -416,7 +423,8 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
     const counts = { completed: 0, not_completed: 0, partial: 0, not_today: 0, open: 0, due: 0 };
     for (const date of monthDays) {
       const entry = scheduled(habit, date);
-      if (!entry || entry.dateKey > today) continue;
+      // Unlogged days of a times-per-week habit are optional, so only its check-ins count.
+      if (!entry || entry.dateKey > today || (!entry.status && habitTarget(habit) > 1)) continue;
       counts.due++;
       counts[entry.status ?? 'open']++;
     }
@@ -690,7 +698,7 @@ const HabitCard = ({
     {futureYear ? <p>No check-ins yet for {year}.</p> : <>
       <div className="habit-history-heading">
         <span>7 days through {shortDate(end)}</span>
-        {streak !== null && <strong>Streak: {streak} {streak === 1 ? 'check-in' : 'check-ins'}</strong>}
+        {streak !== null && <strong>Streak: {streak} {habitTarget(habit) > 1 ? 'met week' : 'check-in'}{streak === 1 ? '' : 's'}</strong>}
       </div>
       <ul className="habit-history-strip" role="list" aria-label={`Seven-day check-ins for ${habit.name}`}>
         {week.map(day => {
@@ -698,7 +706,7 @@ const HabitCard = ({
           const status = byDate.get(date) ?? null;
           const outside = yearStart !== null && date < yearStart;
           const { bg, color, code, meaning } = habitStatusDisplay(status);
-          const unscheduled = !status && habitOccurrence(habit, day)?.dueOn !== date;
+          const unscheduled = !status && habitDay(habit, day)?.dueOn !== date;
           const label = outside ? 'outside selected year' : unscheduled ? 'not scheduled' : meaning;
           return <li key={date} aria-label={`${format(day, 'MMMM d, yyyy')}: ${label}`}>
             <time dateTime={date} aria-hidden="true">{format(day, 'd')}</time>

@@ -1,5 +1,5 @@
 import { addDays, format, parseISO, startOfWeek } from 'date-fns';
-import { habitOccurrence, type HabitLog, type HabitSchedule } from './habitSchedule';
+import { habitOccurrence, habitTarget, type HabitLog, type HabitSchedule } from './habitSchedule';
 
 export type ConsistencyState = 'done' | 'partial' | 'missed' | 'skipped' | 'pending' | 'future' | 'off';
 export type ConsistencyTally = { score: number; eligible: number; rate: number | null };
@@ -43,6 +43,23 @@ function occurrenceState(habit: HabitSchedule, logs: HabitLog[], day: Date, star
   return 'pending';
 }
 
+// A times-per-week habit is met once enough days in the week are completed; partial days count half toward the score only.
+function targetWeek(habit: HabitSchedule, logs: HabitLog[], day: Date, start: string | null, through: string, target: number) {
+  const occurrence = habitOccurrence(habit, day);
+  if (!occurrence) return { state: 'off' as const, credit: 0 };
+  if (occurrence.from > through) return { state: 'future' as const, credit: 0 };
+  const window = logs.filter(log => log.date >= occurrence.from && log.date < occurrence.until && log.date <= through);
+  const count = (status: HabitLog['status']) => window.filter(log => log.status === status).length;
+  const done = count('completed');
+  const credit = done + count('partial') / 2;
+  const state: ConsistencyState = done >= target ? 'done'
+    : occurrence.until > through ? 'pending'
+      : credit ? 'partial'
+        : count('not_today') ? 'skipped'
+          : count('not_completed') || !start || occurrence.from >= start ? 'missed' : 'off';
+  return { state, credit: Math.min(credit, target) };
+}
+
 export function habitConsistency(habit: ConsistencyHabit, logs: HabitLog[] | undefined, through: string): HabitConsistency | null {
   if (habit.recurring === false) return null;
   const frequency = habit.frequency ?? 'daily';
@@ -59,6 +76,18 @@ export function habitConsistency(habit: ConsistencyHabit, logs: HabitLog[] | und
     });
     const lastFourWeeks = Array.from({ length: 28 }, (_, index) => stateOn(addDays(end, index - 27)));
     return { kind: 'daily', week, thisWeek: tally(week.map(day => day.state)), lastFourWeeks: tally(lastFourWeeks) };
+  }
+
+  const target = habitTarget(habit);
+  if (target > 1) {
+    const week = (weeksAgo: number) => targetWeek(habit, checkIns, addDays(monday, 6 - weeksAgo * 7), start, through, target);
+    const current = week(0);
+    return {
+      kind: 'weekly',
+      target,
+      thisWeek: { score: current.credit / target, state: current.state },
+      weeksMet: tally(Array.from({ length: 8 }, (_, weeksAgo) => week(weeksAgo).state)),
+    };
   }
 
   if (frequency === 'weekly') {

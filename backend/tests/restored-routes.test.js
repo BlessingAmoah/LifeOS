@@ -132,7 +132,7 @@ test('habit scheduling validates calendar dates and preserves the exact date of 
   assert.equal(calls.length, 0);
   const updated = await send(`/${habitId}`, 'PUT', { recurring: true, scheduled_on: null });
   assert.equal(updated.status, 200);
-  assert.deepEqual(calls.at(-1).params.slice(4), [true, true, null, habitId, userId]);
+  assert.deepEqual(calls.at(-1).params.slice(4), [true, true, null, habitId, userId, null]);
   assert.equal((await send(`/${habitId}/logs`, 'POST', { completed_on: '2027-01-02' })).status, 400);
   assert.ok(calls.every(call => !call.sql.includes('INSERT INTO habit_logs')));
   const logged = await send(`/${habitId}/logs`, 'POST', { completed_on: '2027-01-01' });
@@ -141,7 +141,20 @@ test('habit scheduling validates calendar dates and preserves the exact date of 
 
   const weekdays = { name: 'Weekday check-in', frequency: 'weekdays', recurring: true, scheduled_on: '2027-01-04' };
   assert.equal((await send('', 'POST', weekdays)).status, 201);
-  assert.deepEqual(calls.at(-1).params.slice(3), ['weekdays', undefined, true, '2027-01-04']);
+  assert.deepEqual(calls.at(-1).params.slice(3), ['weekdays', undefined, true, '2027-01-04', 1]);
+  const gym = { name: 'Gym', frequency: 'weekly', weekly_target: 3 };
+  assert.equal((await send('', 'POST', gym)).status, 201);
+  assert.equal(calls.at(-1).params[7], 3);
+  assert.equal((await send('', 'POST', { ...gym, frequency: 'daily' })).status, 201);
+  assert.equal(calls.at(-1).params[7], 1, 'only weekly habits keep a times-per-week target');
+  const queried = calls.length;
+  for (const weekly_target of [0, 8, 2.5, 'three']) {
+    assert.equal((await send('', 'POST', { ...gym, weekly_target })).status, 400);
+    assert.equal((await send(`/${habitId}`, 'PUT', { weekly_target })).status, 400);
+  }
+  assert.equal(calls.length, queried);
+  assert.equal((await send(`/${habitId}`, 'PUT', { weekly_target: '4' })).status, 200);
+  assert.equal(calls.at(-1).params[9], 4);
   assert.equal((await send(`/${habitId}`, 'PUT', weekdays)).status, 200);
   assert.equal(calls.at(-1).params[2], 'weekdays');
   Object.assign(schedule, weekdays);

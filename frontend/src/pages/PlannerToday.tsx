@@ -14,7 +14,7 @@ import { useDailyActivity } from '../hooks/useDailyActivity';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { taskRepeatRules } from '../hooks/usePlannerTasks';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
-import { habitStreak } from '../utils/habitSchedule';
+import { habitStreak } from '../utils/habitStats';
 import { isPlannerCalendarDate, plannerHabitHistoryLink, plannerPaths, plannerTaskLink } from '../utils/planner';
 
 const filters = [
@@ -205,7 +205,7 @@ export default function PlannerToday() {
 
   function renderHabits(rows: typeof checkIns) {
     return <ul className="planner-rows" role="list">
-        {rows.map(({ habit, dueOn, done, skipped, log }) => {
+        {rows.map(({ habit, dueOn, done, skipped, log, week }) => {
           const status = done ? 'Done' : skipped ? 'Skipped' : log?.status === 'partial' ? 'Partial' : '';
           const habitLink = { pathname: plannerPaths.habits, search: new URLSearchParams({ view: 'list', record: habit.id }).toString() };
           const trigger = `today-habit-${habit.id}`;
@@ -221,14 +221,15 @@ export default function PlannerToday() {
               <DetailPanel title={habit.name} trigger={habit.name} triggerId={trigger} triggerClassName="planner-detail">
                 {close => <>
                   <p>{habit.recurring === false ? 'One-time habit' : `${habit.frequency ?? 'daily'} habit`} · Due {format(parseISO(dueOn), 'MMM d, yyyy')}</p>
-                  {habit.recurring !== false && <p>{date === today ? 'Current streak' : 'Streak'}: {habitStreak(habit, habit.calendarDataWithStatus ?? [], date)}</p>}
+                  {habit.recurring !== false && <p>{date === today ? 'Current streak' : 'Streak'}: {habitStreak(habit, habit.calendarDataWithStatus ?? [], date)}{week && ' met weeks'}</p>}
                   {log ? <PlannerCheckInLink key={log.date} habitId={habit.id} day={log.date} />
                     : <p>Save a check-in before linking a record.</p>}
                   <Link className="btn-secondary" to={plannerHabitHistoryLink(habit.id, date)} onClick={close}>Open habit history</Link>
                   <Link className="btn-secondary" to={habitLink} onClick={event => openRecord(event, habitLink, trigger, close)}>Open in Habits</Link>
                 </>}
               </DetailPanel>
-              <small>{status || (dueOn === today ? 'Due today' : `Due ${format(parseISO(dueOn), 'MMM d')}`)}</small>
+              <small>{week && `${week.done} of ${week.target} this week${status || dueOn === today ? ' · ' : ''}`}
+                {status || (dueOn === today ? 'Due today' : week ? '' : `Due ${format(parseISO(dueOn), 'MMM d')}`)}</small>
             </div>
             <CardActions name={habit.name}>{close => <>
               <PlannerConversionButton kind="habit" id={habit.id} closeActions={close} />

@@ -1,16 +1,15 @@
-import { addDays, addMonths, format, getDaysInMonth, isWeekend, parseISO, setDate, startOfMonth, startOfQuarter, startOfWeek, startOfYear, subBusinessDays } from 'date-fns';
+import { addDays, addMonths, format, getDaysInMonth, isWeekend, parseISO, setDate, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
 
 export type HabitFrequency = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
-export type HabitSchedule = { frequency: HabitFrequency | null; recurring?: boolean; scheduled_on?: string | null };
+export type HabitSchedule = { frequency: HabitFrequency | null; recurring?: boolean; scheduled_on?: string | null; weekly_target?: number };
 export type HabitLog = { date: string; status: 'completed' | 'not_completed' | 'partial' | 'not_today'; version?: string };
 
-export function habitReviewVersion(habit: HabitSchedule & { review_version?: string; calendarDataWithStatus: HabitLog[] }, date: string) {
-  const occurrence = habitOccurrence(habit, parseISO(date));
-  if (!habit.review_version || !occurrence || occurrence.dueOn !== date) return;
-  const logs = habit.calendarDataWithStatus.filter(log => log.date >= date && log.date < occurrence.until);
-  if (logs.some(log => !log.version)) return;
-  return `${habit.review_version}|${logs.map(log => `${log.date}:${log.version}`).sort().join(',')}`;
-}
+// Check-ins per Monday-to-Sunday week; only recurring weekly habits can ask for more than one.
+export const habitTarget = (habit: HabitSchedule) =>
+  habit.recurring !== false && habit.frequency === 'weekly' ? habit.weekly_target ?? 1 : 1;
+
+export const habitWeekDone = (logs: HabitLog[], { from, until }: { from: string; until: string }, through: string) =>
+  logs.filter(log => log.status === 'completed' && log.date >= from && log.date < until && log.date <= through).length;
 
 export function habitOccurrence(habit: HabitSchedule, day: Date) {
   const date = format(day, 'yyyy-MM-dd');
@@ -60,54 +59,11 @@ export function habitOccurrenceLog(logs: HabitLog[], occurrence: NonNullable<Ret
 
 export function habitCheckIn(habit: HabitSchedule, logs: HabitLog[], today: string) {
   const occurrence = habitOccurrence(habit, parseISO(today));
-  if (!occurrence || occurrence.dueOn > today) return null;
-  const log = habitOccurrenceLog(logs, occurrence, today);
-  return { dueOn: occurrence.dueOn, log, done: log?.status === 'completed', skipped: log?.status === 'not_today' };
-}
-
-function completedHabitOccurrences(habit: HabitSchedule, logs: HabitLog[], through: string) {
-  return new Set(logs.flatMap(log => {
-    if (log.status !== 'completed' || log.date > through) return [];
-    const occurrence = habitOccurrence(habit, parseISO(log.date));
-    return occurrence && occurrence.dueOn <= log.date ? [occurrence.from] : [];
-  }));
-}
-
-export function habitExportStats(habit: HabitSchedule, logs: HabitLog[] | undefined, through: string) {
-  if (!Array.isArray(logs)) return { weeklySuccessRate: 'Unavailable', totalCompletions: 'Unavailable' };
-
-  const end = parseISO(through);
-  let eligible = 0;
-  let done = 0;
-  for (let day = startOfWeek(end, { weekStartsOn: 1 }); day <= end; day = addDays(day, 1)) {
-    const occurrence = habitOccurrence(habit, day);
-    if (!occurrence || occurrence.dueOn !== format(day, 'yyyy-MM-dd')) continue;
-    const status = habitOccurrenceLog(logs, occurrence, through)?.status;
-    if (status === 'not_today') continue;
-    eligible++;
-    if (status === 'completed') done++;
-  }
-  return {
-    weeklySuccessRate: eligible ? `${Math.round(done / eligible * 100)}%` : 'N/A',
-    totalCompletions: completedHabitOccurrences(habit, logs, through).size,
-  };
-}
-
-export function habitStreak(habit: HabitSchedule, logs: HabitLog[], through: string) {
-  const completed = completedHabitOccurrences(habit, logs, through);
-  const weekdaysOnly = habit.recurring !== false && habit.frequency === 'weekdays';
-  const previousDate = (day: Date) => weekdaysOnly ? subBusinessDays(day, 1) : addDays(day, -1);
-  const end = parseISO(through);
-  const weekend = weekdaysOnly && isWeekend(end);
-  let occurrence = habitOccurrence(habit, weekend ? previousDate(end) : end);
-  // An unfinished current period is still open for check-in.
-  if (!weekend && occurrence && !completed.has(occurrence.from)) {
-    occurrence = habitOccurrence(habit, previousDate(parseISO(occurrence.from)));
-  }
-  let streak = 0;
-  while (occurrence && completed.has(occurrence.from)) {
-    streak++;
-    occurrence = habitOccurrence(habit, previousDate(parseISO(occurrence.from)));
-  }
-  return streak;
+  const target = habitTarget(habit);
+  if (!occurrence || (target < 2 && occurrence.dueOn > today)) return null;
+  // Until the target is met, each day offers its own check-in; once met, the week's latest check-in stands for it.
+  const week = target > 1 ? { done: habitWeekDone(logs, occurrence, today), target } : undefined;
+  const log = habitOccurrenceLog(logs, week ? { ...occurrence, dueOn: week.done < target ? today : occurrence.from } : occurrence, today);
+  const done = log?.status === 'completed';
+  return { dueOn: week ? today : occurrence.dueOn, log, done, skipped: log?.status === 'not_today', week };
 }

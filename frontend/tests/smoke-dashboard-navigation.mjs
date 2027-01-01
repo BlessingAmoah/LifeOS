@@ -377,7 +377,8 @@ try {
         '/documents/folders': [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         [`/documents/folders/${folder}/path`]: [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: savedAmount, target_amount: '100', status: 'active' }],
-        '/career-goals': [{ id: 'renew', title: 'Renew certification', status: 'active', target_date: '2026-12-18' }],
+        '/career-goals': [{ id: 'renew', title: 'Renew certification', status: 'active', target_date: '2026-12-18' },
+          { id: 'portfolio', title: 'Publish portfolio', status: 'active', target_date: '2025-10-01' }],
         '/health-goals': [
           { id: 'strength', title: 'Strength sessions', status: 'active', period: 'weekly', current_value: '2', target_value: '3', unit: 'sessions' },
           { id: 'paused', title: 'Stretch break', status: 'paused', period: 'one_time', target_date: '2026-12-18' },
@@ -387,6 +388,8 @@ try {
           { id: savings, title: 'Emergency reserve', plan_type: 'debt_payoff', current_amount: '10', target_amount: '80', status: 'active' },
           { id: 'finished-plan', title: 'Completed plan', plan_type: 'purchase', current_amount: '100', target_amount: '100', status: 'completed' },
           { id: 'cancelled-plan', title: 'Cancelled plan', plan_type: 'purchase', current_amount: '5', target_amount: '100', status: 'cancelled' },
+          { id: 'car-plan', title: 'Paid off car', plan_type: 'debt_payoff', current_amount: '90', target_amount: '90', status: 'completed',
+            target_date: '2025-06-30' },
         ],
         '/stewardship/commitment-actions/Q4/2026': [
           { id: 'action1', destination: 'savings_goal', record_id: savings, title: 'Emergency reserve', progress: 'active',
@@ -560,7 +563,20 @@ try {
     const goalLayout = goals.getByRole('group', { name: 'Goal layout' });
     const goalStatus = goals.getByRole('group', { name: 'Goal status' });
     const goalSearch = goals.getByRole('searchbox', { name: 'Search goals' });
-    await goals.getByRole('region', { name: 'Needs attention (1)' }).getByRole('link', { name: 'Renew certification' }).waitFor();
+    const attention = goals.getByRole('region', { name: 'Needs attention (2)' });
+    await attention.getByRole('link', { name: 'Renew certification' }).waitFor();
+    await attention.getByRole('link', { name: 'Publish portfolio' }).waitFor();
+    assert.equal(await goals.locator('.planner-goal-card', { hasText: 'Paid off car' }).count(), 0, 'A goal completed in an earlier year stays in that year');
+    const goalYear = goals.getByRole('combobox', { name: 'Year', exact: true });
+    await goalYear.selectOption('2025');
+    await goals.locator('summary').filter({ hasText: /^Completed \(1\)$/ }).waitFor();
+    assert.equal(await goals.locator('.planner-goal-card', { hasText: 'Paid off car' }).count(), 1);
+    assert.equal(await goals.getByRole('link', { name: 'Publish portfolio' }).count(), 1);
+    assert.equal(await goals.getByText('Strength sessions').count(), 0, 'Undated goals appear only in the current year');
+    assert.equal(await goals.getByText('Renew certification').count(), 0);
+    await goalYear.selectOption('2027');
+    await goals.getByText('No goals match these filters.').waitFor();
+    await goalYear.selectOption('2026');
     await goalStatus.getByRole('button', { name: 'Paused (1)' }).click();
     await goals.getByRole('region', { name: 'Paused (1)' }).getByRole('link', { name: 'Stretch break' }).waitFor();
     await goals.getByRole('button', { name: 'Clear filters' }).click();
