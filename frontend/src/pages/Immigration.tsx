@@ -15,6 +15,7 @@ import ImmigrationAppointments from '../components/ImmigrationAppointments';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
+import ImmigrationCasePaths from '../components/ImmigrationCasePaths';
 import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
 import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } from '../components/ImmigrationStatusTimeline';
 import StoredDocumentPreview from '../components/StoredDocumentPreview';
@@ -699,6 +700,7 @@ const Immigration = () => {
           : next ? <p>Next {next.kind}: <Link to={next.to}>{next.title}</Link>
             {next.date && ` · ${calendarLabel(next.date)}`}{next.time && ` · ${next.time}`}</p>
             : <p>No open steps linked to this case.</p>}
+        <ImmigrationCasePaths caseId={status.id} caseType={status.case_type} today={today} />
         <div className="daily-actions">
         {!loading && !loadFailed && <DetailPanel title={`Steps for ${status.case_type}`} trigger="Manage steps"
           triggerLabel={`Manage steps: ${status.case_type}`}>{close => <div className="immigration-case-steps">

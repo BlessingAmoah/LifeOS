@@ -3,14 +3,20 @@ import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import { isPlannerCalendarDate } from '../utils/planner';
 import { useLocalCalendarDate } from './useLocalCalendarDate';
+import type { LifeArea } from '../utils/lifeAreas';
 
 export type TaskPeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'resolution' | 'todo';
 export const taskRepeatRules = { daily: 'Daily', weekdays: 'Weekdays (Mon–Fri)', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly' } as const;
 export type TaskRepeat = keyof typeof taskRepeatRules;
+export type { LifeArea };
+export type GoalOutcome = 'in_progress' | 'partial' | 'completed' | 'not_completed';
+export type GoalQuarter = 1 | 2 | 3 | 4;
+export type GoalMilestone = { quarter: GoalQuarter; title: string; status: GoalOutcome };
 export type Task = {
   id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;
   repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean; review_version?: string;
   goal_status?: 'partial' | 'not_completed' | null;
+  life_area?: LifeArea | null; goal_year?: number | null; annual_target?: string | null; milestones?: GoalMilestone[];
 };
 export type OverviewTask = Task & { period: TaskPeriod; starts_on: string | null };
 export const plannerTasksPath = '/planner-tasks';

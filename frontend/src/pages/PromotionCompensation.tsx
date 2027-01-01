@@ -6,6 +6,7 @@ import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import api from '../services/api';
 import { financeMoney } from '../utils/finance';
+import type { PromotionLayout } from './CareerPromotion';
 
 type Compensation = { id: string; cycle: string; effective_date: string; currency: string; level: string;
   base_salary: string | null; merit_increase_percent: string | null; cash_reward: string | null; stock_reward: string | null;
@@ -54,7 +55,7 @@ function CompensationForm({ row, today, level, onDone }: { row?: Compensation; t
   </form>;
 }
 
-export default function PromotionCompensation({ level }: { level: string }) {
+export default function PromotionCompensation({ level, layout = 'list' }: { level: string; layout?: PromotionLayout }) {
   const today = useLocalCalendarDate();
   const client = useQueryClient();
   const [editing, setEditing] = useState<string | 'new' | null>(null);
@@ -86,7 +87,7 @@ export default function PromotionCompensation({ level }: { level: string }) {
       <p className="promotion-muted">Effective {format(parseISO(current.effective_date), 'PP')}{current.level ? ` · Level ${current.level}` : ''}</p>
     </div>}
     {records.isSuccess && !records.data.length && editing !== 'new' && <p className="promotion-muted">No compensation recorded yet.</p>}
-    {!!records.data?.length && <div className="promotion-table-wrap"><table className="promotion-table">
+    {!!records.data?.length && layout === 'list' && <div className="promotion-table-wrap"><table className="promotion-table">
       <caption>Compensation history</caption>
       <thead><tr><th scope="col">Cycle</th><th scope="col">Effective</th><th scope="col">Level</th><th scope="col">Base salary</th>
         <th scope="col">Merit</th><th scope="col">Cash reward</th><th scope="col">Stock reward</th><th scope="col">Rating</th><th scope="col">Actions</th></tr></thead>
@@ -101,6 +102,25 @@ export default function PromotionCompensation({ level }: { level: string }) {
               consequence="This removes this compensation record." confirmLabel="Delete record" onConfirm={() => remove.mutate(row.id)}>Delete</ConfirmButton></td>
         </tr>)}</tbody>
     </table></div>}
+    {!!records.data?.length && layout === 'grid' && <section className="promotion-history" aria-labelledby="promotion-history">
+      <h3 id="promotion-history">Compensation history</h3>
+      <ul className="promotion-history-grid">{records.data.map(row => <li key={row.id} className="promotion-package">
+        {editing === row.id ? <CompensationForm row={row} today={today} level={level} onDone={() => setEditing(null)} /> : <>
+          <h4>{row.cycle}</h4>
+          <p className="promotion-muted">Effective {format(parseISO(row.effective_date), 'PP')}{row.level ? ` · Level ${row.level}` : ''}</p>
+          <dl>
+            <div><dt>Base salary</dt><dd>{money(row, row.base_salary)}</dd></div>
+            <div><dt>Merit</dt><dd>{percent(row.merit_increase_percent)}</dd></div>
+            <div><dt>Cash reward</dt><dd>{money(row, row.cash_reward)}</dd></div>
+            <div><dt>Stock reward</dt><dd>{money(row, row.stock_reward)}</dd></div>
+            <div><dt>Rating</dt><dd>{row.reward_rating || '—'}</dd></div>
+          </dl>
+          <div className="promotion-row-actions"><button type="button" className="btn-secondary" aria-label={`Edit ${row.cycle}`} onClick={() => setEditing(row.id)}>Edit</button>
+            <ConfirmButton className="btn-secondary" aria-label={`Delete ${row.cycle}`} confirmationTitle={`Delete ${row.cycle}?`}
+              consequence="This removes this compensation record." confirmLabel="Delete record" onConfirm={() => remove.mutate(row.id)}>Delete</ConfirmButton></div>
+        </>}
+      </li>)}</ul>
+    </section>}
     {remove.isError && <p role="alert">Could not delete this record.</p>}
   </section>;
 }

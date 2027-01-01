@@ -10,6 +10,12 @@ import { changeOccurrence, listRecurringTasks, recurrenceId, taskRepeatRules } f
 const router = express.Router();
 router.use(authenticate);
 const periods = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'resolution', 'todo'];
+export const lifeAreas = ['christian_life', 'career', 'finance', 'personal_development', 'immigration', 'health',
+  'identity', 'hobbies', 'relationships', 'service', 'life_systems'];
+const goalOutcomes = ['in_progress', 'partial', 'completed', 'not_completed'];
+const goalPlanKeys = ['life_area', 'goal_year', 'annual_target'] as const;
+const milestoneColumns = `COALESCE((SELECT json_agg(json_build_object('quarter', m.quarter, 'title', m.title, 'status', m.status)
+  ORDER BY m.quarter) FROM planner_goal_milestones m WHERE m.task_id = planner_tasks.id AND m.user_id = planner_tasks.user_id), '[]'::json)`;
 function periodStart(period: string, value: string) {
   if (period === 'resolution' || period === 'todo') return null;
   if (period === 'weekly') {
@@ -42,7 +48,8 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
   const { period, date } = req.query as { period: string; date: string };
   try {
     const reviewVersion = period === 'daily' || period === 'todo' ? ", 'r:' || xmin::text AS review_version" : '';
-    const extra = period === 'todo' ? ', due_on::text' : period === 'resolution' ? ', goal_status' : '';
+    const extra = period === 'todo' ? ', due_on::text'
+      : period === 'resolution' ? `, goal_status, life_area, goal_year, annual_target, ${milestoneColumns} AS milestones` : '';
     const regular = pool.query(`SELECT id, title, notes, completed_at${reviewVersion}${extra} FROM planner_tasks
       WHERE user_id = $1 AND converted_at IS NULL AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
       ORDER BY created_at, id`, [req.userId, period, periodStart(period, date)]);
@@ -101,6 +108,21 @@ const taskFields = [
   body('due_on').optional({ values: 'null' }).custom((value, { req }) =>
     req.body.period === 'todo' && isCalendarDate(value)),
 ];
+const goalPlanFields = (required = false) => {
+  const field = (name: string, valid: (value: unknown) => boolean) =>
+    (required ? body(name).exists() : body(name).optional({ values: 'null' }))
+      .custom((value, { req }) => value === null || ((required || req.body.period === 'resolution') && valid(value)));
+  return [
+    field('life_area', value => typeof value === 'string' && lifeAreas.includes(value)),
+    field('goal_year', value => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 9998),
+    field('annual_target', value => typeof value === 'string' && value.trim().length <= 200),
+  ];
+};
+const goalPlanError = (req: express.Request) => validationResult(req).array()
+  .some(error => error.type === 'field' && (goalPlanKeys as readonly string[]).includes(error.path));
+const goalPlanMessage = { error: 'Choose a valid life area, goal year, and annual target of up to 200 characters.' };
+const goalPlan = (source: Record<string, unknown>) => Object.fromEntries(goalPlanKeys.filter(key => key in source).map(key =>
+  [key, key === 'annual_target' ? (source[key] as string | null)?.trim() || null : source[key]]));
 const captureIdField = () => body('capture_id').optional().isUUID().toLowerCase();
 async function sameCapture(id: string | undefined, userId: string | undefined, recurring = false) {
   if (!id) return false;
@@ -124,16 +146,20 @@ router.post('/recurring', [
   } catch (error) { next(error); }
 });
 
-router.post('/', [...taskFields, captureIdField()], async (req: AuthRequest, res, next) => {
+router.post('/', [...taskFields, ...goalPlanFields(), captureIdField()], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
-    return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
+    return res.status(400).json(goalPlanError(req) ? goalPlanMessage
+      : { error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
   const { period, date, title, notes, due_on, repeat_rule, capture_id } = req.body;
   if (repeat_rule !== undefined) return res.status(400).json({ error: 'Use the recurring task endpoint to start a repeat schedule.' });
+  const plan = goalPlan(req.body);
   try {
-    const result = await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on, id)
-      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::uuid, gen_random_uuid())) ON CONFLICT (id) DO NOTHING`,
-    [req.userId, period, periodStart(period, date), title, notes, due_on ?? null, capture_id ?? null]);
+    const result = await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on, id,
+        life_area, goal_year, annual_target)
+      VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::uuid, gen_random_uuid()), $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
+    [req.userId, period, periodStart(period, date), title, notes, due_on ?? null, capture_id ?? null,
+      plan.life_area ?? null, plan.goal_year ?? null, plan.annual_target ?? null]);
     if (!result.rowCount && !await sameCapture(capture_id, req.userId)) return res.sendStatus(409);
     res.sendStatus(201);
   } catch (error) { next(error); }
@@ -168,9 +194,10 @@ router.patch('/:id/period-review', [
   } catch (error) { next(error); }
 });
 
-router.put('/:id', [validId(), ...taskFields, editScope], async (req: AuthRequest, res, next) => {
+router.put('/:id', [validId(), ...taskFields, ...goalPlanFields(), editScope], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
-    return res.status(400).json({ error: 'Enter a task name, valid period, and valid due date if provided.' });
+    return res.status(400).json(goalPlanError(req) ? goalPlanMessage
+      : { error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
   const { period, date, title, notes, due_on, scope } = req.body;
   const occurrence = recurrenceId(req.params.id);
@@ -180,10 +207,20 @@ router.put('/:id', [validId(), ...taskFields, editScope], async (req: AuthReques
   try {
     if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
       { kind: 'edit', scope, title, notes, dueOn: due_on }));
-    const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7,
-        goal_status = CASE WHEN $3::text = 'resolution' THEN goal_status END
-      WHERE user_id = $1 AND id = $2 AND converted_at IS NULL`, [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null]);
-    if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
+    const { rows: [{ updated }] } = await pool.query(`WITH updated AS (
+      UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7,
+        goal_status = CASE WHEN $3::text = 'resolution' THEN goal_status END,
+        life_area = CASE WHEN $3::text <> 'resolution' THEN NULL WHEN $8::jsonb ? 'life_area' THEN $8::jsonb->>'life_area' ELSE life_area END,
+        goal_year = CASE WHEN $3::text <> 'resolution' THEN NULL WHEN $8::jsonb ? 'goal_year' THEN ($8::jsonb->>'goal_year')::integer ELSE goal_year END,
+        annual_target = CASE WHEN $3::text <> 'resolution' THEN NULL
+          WHEN $8::jsonb ? 'annual_target' THEN $8::jsonb->>'annual_target' ELSE annual_target END
+      WHERE user_id = $1 AND id = $2 AND converted_at IS NULL RETURNING id, period
+    ), cleared AS (
+      DELETE FROM planner_goal_milestones m USING updated
+      WHERE m.task_id = updated.id AND m.user_id = $1 AND updated.period <> 'resolution'
+    ) SELECT count(*)::integer AS updated FROM updated`,
+    [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null, JSON.stringify(goalPlan(req.body))]);
+    if (!updated) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
 });
@@ -251,7 +288,7 @@ router.patch('/:id/completion', [
 });
 
 router.patch('/:id/goal-status', [
-  param('id').isUUID(), body('status').isString().bail().isIn(['in_progress', 'partial', 'completed', 'not_completed']),
+  param('id').isUUID(), body('status').isString().bail().isIn(goalOutcomes),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid goal and status.' });
   const { status } = req.body as { status: string };
@@ -261,6 +298,63 @@ router.patch('/:id/goal-status', [
         goal_status = CASE WHEN $3::text IN ('partial', 'not_completed') THEN $3::text END
       WHERE user_id = $1 AND id = $2 AND period = 'resolution' AND converted_at IS NULL`, [req.userId, req.params.id, status]);
     if (!rowCount) return res.status(404).json({ error: 'Goal not found.' });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
+router.patch('/:id/goal-plan', [param('id').isUUID(), ...goalPlanFields(true)], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json(goalPlanMessage);
+  const plan = goalPlan(req.body);
+  try {
+    const { rowCount } = await pool.query(`UPDATE planner_tasks SET life_area = $3, goal_year = $4, annual_target = $5
+      WHERE user_id = $1 AND id = $2 AND period = 'resolution' AND converted_at IS NULL`,
+    [req.userId, req.params.id, plan.life_area, plan.goal_year, plan.annual_target]);
+    if (!rowCount) return res.status(404).json({ error: 'Goal not found.' });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
+const milestoneTarget = [param('id').isUUID(), param('quarter').isInt({ min: 1, max: 4 }).bail().toInt()];
+const milestoneMessage = { error: 'Choose a goal, a quarter from 1 to 4, and a valid milestone.' };
+const ownedGoal = `SELECT 1 FROM planner_tasks t WHERE t.id = m.task_id AND t.user_id = $1
+  AND t.period = 'resolution' AND t.converted_at IS NULL`;
+
+router.put('/:id/milestones/:quarter', [
+  ...milestoneTarget, body('title').isString().bail().trim().isLength({ min: 1, max: 200 }),
+  body('status').optional().isString().bail().isIn(goalOutcomes),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json(milestoneMessage);
+  try {
+    const { rows: [milestone] } = await pool.query(`INSERT INTO planner_goal_milestones (user_id, task_id, quarter, title, status)
+      SELECT user_id, id, $3, $4, COALESCE($5::text, 'in_progress') FROM planner_tasks
+      WHERE user_id = $1 AND id = $2 AND period = 'resolution' AND converted_at IS NULL
+      ON CONFLICT (task_id, quarter) DO UPDATE SET title = EXCLUDED.title,
+        status = COALESCE($5::text, planner_goal_milestones.status), updated_at = CURRENT_TIMESTAMP
+      RETURNING quarter, title, status`, [req.userId, req.params.id, req.params.quarter, req.body.title, req.body.status ?? null]);
+    if (!milestone) return res.status(404).json({ error: 'Goal not found.' });
+    res.json(milestone);
+  } catch (error) { next(error); }
+});
+
+router.patch('/:id/milestones/:quarter/status', [...milestoneTarget, body('status').isString().bail().isIn(goalOutcomes)],
+  async (req: AuthRequest, res, next) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json(milestoneMessage);
+    try {
+      const { rowCount } = await pool.query(`UPDATE planner_goal_milestones m SET status = $4, updated_at = CURRENT_TIMESTAMP
+        WHERE m.user_id = $1 AND m.task_id = $2 AND m.quarter = $3 AND EXISTS (${ownedGoal})`,
+      [req.userId, req.params.id, req.params.quarter, req.body.status]);
+      if (!rowCount) return res.status(404).json({ error: 'Milestone not found.' });
+      res.sendStatus(204);
+    } catch (error) { next(error); }
+  });
+
+router.delete('/:id/milestones/:quarter', milestoneTarget, async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json(milestoneMessage);
+  try {
+    const { rowCount } = await pool.query(`DELETE FROM planner_goal_milestones m
+      WHERE m.user_id = $1 AND m.task_id = $2 AND m.quarter = $3 AND EXISTS (${ownedGoal})`,
+    [req.userId, req.params.id, req.params.quarter]);
+    if (!rowCount) return res.status(404).json({ error: 'Milestone not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
 });

@@ -9,6 +9,7 @@ import { useForm } from 'react-hook-form';
 import { addDays, format, parseISO } from 'date-fns';
 import api from '../services/api';
 import { HABIT_STATUS_OPTIONS } from '../data/predefinedHabits';
+import HabitConsistency from '../components/HabitConsistency';
 import HabitFormFields, { emptyHabit, frequencyGroups, type HabitForm } from '../components/HabitFormFields';
 import PlannerConversionButton from '../components/PlannerConversionButton';
 import PlannerLayoutOptions from '../components/PlannerLayoutOptions';
@@ -744,5 +745,6 @@ const HabitCard = ({
     {currentStatus && <p className="habit-current-status">{currentStatus}</p>}
     {checkIn && <HabitQuickCheckIn name={habit.name} date={checkIn.log?.date ?? today} status={checkIn.log?.status}
       disabled={isLogging} onSave={status => onLog(status, checkIn.log?.date ?? today, true)} />}
+    {!futureYear && <HabitConsistency habit={habit} through={end} today={today} />}
   </article>;
 };

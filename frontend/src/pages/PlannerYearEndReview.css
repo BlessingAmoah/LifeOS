@@ -1,0 +1,15 @@
+.planner-year-end { display: grid; gap: .8rem; min-width: 0; }
+.planner-year-end-section { display: grid; gap: .6rem; }
+.planner-year-end-section h4, .planner-year-end-source h5 { margin: 0; }
+.planner-year-end-source { display: grid; gap: .35rem; min-width: 0; }
+.planner-year-end-source + .planner-year-end-source { border-top: 1px solid var(--border-strong); padding-top: .6rem; }
+.planner-year-end-source p, .planner-year-end-goal p { margin: .15rem 0 0; }
+.planner-year-end-goal .planner-add-actions { margin-top: .35rem; }
+.planner-year-end-goal .planner-add-actions > * { min-height: 44px; }
+.planner-year-end-prep { display: grid; gap: .5rem; min-width: 0; }
+.planner-year-end-prep input { width: 100%; min-width: 0; box-sizing: border-box; }
+.planner-year-end-areas { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.planner-year-end-areas fieldset { display: grid; gap: .35rem; min-width: 0; margin: 0; padding: .5rem; border: 1px solid var(--border-strong); border-radius: .5rem; }
+.planner-year-end-areas legend { padding: 0 .25rem; font-weight: 600; overflow-wrap: anywhere; }
+.planner-year-end-create { display: grid; gap: .35rem; justify-items: start; }
+.planner-year-end-create button { min-height: 44px; }

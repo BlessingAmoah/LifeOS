@@ -33,6 +33,8 @@ const pillarOptions = pillars.map(({ value, label }) => <option key={value} valu
 const layouts = ['list', 'grid'] as const;
 const quarterOf = (entry: Entry) => `${entry.year} · ${entry.quarter}`;
 type Layout = typeof layouts[number];
+// Other pages can open a prefilled new entry with navigation state, e.g. an answered prayer shared as testimony.
+type NewEntryState = { graceDraft?: Partial<EntryDraft>; prayerRequestId?: string } | null;
 
 function EntryMetadata({ entry }: { entry: Entry }) {
   return <div className="grace-meta">
@@ -48,7 +50,7 @@ function EvidenceOfGrace() {
   const [layout, setLayout] = useState<Layout>(() => readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list');
   const year = useHistoryYear()?.year ?? null;
   const [params, setParams] = useSearchParams();
-  const { hash, pathname, search: locationSearch } = useLocation();
+  const { hash, pathname, search: locationSearch, state: locationState } = useLocation();
   const navigate = useNavigate();
   const selectedPillar = pillars.find(pillar => pillar.value === params.get('pillar'))?.value ?? '';
   const queryClient = useQueryClient();
@@ -56,6 +58,7 @@ function EvidenceOfGrace() {
   const searchField = useRef<HTMLInputElement>(null);
   const savedScope = useRef<Entry | null>(null);
   const readerReturn = useRef<Entry['id'] | null>(null);
+  const linkedPrayer = useRef<string | null>(null);
   const [draft, setDraft] = useState<EntryDraft | null>(null);
   const [reading, setReading] = useState<Entry | null>(null);
   const [search, setSearch] = useState('');
@@ -93,6 +96,13 @@ function EvidenceOfGrace() {
       readerReturn.current = saved.id;
       setDraft(null);
       setReading(saved);
+      const prayerId = linkedPrayer.current;
+      linkedPrayer.current = null;
+      if (prayerId) {
+        api.put(`/prayer-requests/${prayerId}/testimony`, { testimony_entry_id: saved.id })
+          .then(() => queryClient.invalidateQueries({ queryKey: ['prayer-requests'] }))
+          .catch(() => setNotice('Entry saved, but it could not be linked to your prayer request.'));
+      }
     },
   });
   const confirmDiscard = useConfirmDraftDiscard();
@@ -100,9 +110,12 @@ function EvidenceOfGrace() {
 
   useEffect(() => {
     if (hash !== '#new-entry') return;
+    const prefill = (locationState as NewEntryState)?.graceDraft;
+    const prayerId = (locationState as NewEntryState)?.prayerRequestId;
     navigate({ pathname, search: locationSearch }, { replace: true });
-    setDraft(current => current ?? emptyDraft(selectedPillar));
-  }, [hash, navigate, pathname, locationSearch, selectedPillar]);
+    if (prefill) linkedPrayer.current = typeof prayerId === 'string' ? prayerId : null;
+    setDraft(current => current ?? { ...emptyDraft(selectedPillar), ...prefill });
+  }, [hash, navigate, pathname, locationSearch, locationState, selectedPillar]);
 
   useEffect(() => {
     const saved = savedScope.current;
@@ -128,6 +141,7 @@ function EvidenceOfGrace() {
     if (create.isPending) return;
     confirmDiscard(warning, () => {
       setDraft(null);
+      linkedPrayer.current = null;
       requestAnimationFrame(() => newEntry.current?.focus());
     });
   }
@@ -135,6 +149,7 @@ function EvidenceOfGrace() {
     setNotice('');
     setValidation('');
     create.reset();
+    linkedPrayer.current = null;
     setDraft(emptyDraft(selectedPillar));
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {

@@ -47,9 +47,44 @@ try {
     let statusSaveAttempts = 0;
     const caseSteps = [];
     let createdCaseSteps = 0;
+    let pathSteps = [];
+    const pathRequests = [];
     await page.route('**/api/**', async route => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace(/^\/api/, '');
+      if (path.startsWith('/immigration-paths/') && request.method() !== 'GET') {
+        const body = request.method() === 'DELETE' ? undefined : request.postDataJSON();
+        pathRequests.push({ method: request.method(), path, body });
+        if (path === '/immigration-paths/cases/status' && request.method() === 'POST') {
+          const created = body.steps.map((step, position) => {
+            const deadline_id = step.due_date ? `path-deadline-${step.step_key}` : null;
+            if (deadline_id) deadlines.push({ id: deadline_id, title: step.title, deadline_type: body.label,
+              deadline_date: step.due_date, deadline_calendar_date: step.due_date, completed: false, is_critical: step.critical });
+            return { id: `path-${step.step_key}`, case_id: 'status', path_key: body.path, path_label: body.label,
+              step_key: step.step_key, position, title: step.title, documents_needed: step.documents_needed,
+              follow_up: step.follow_up, critical: step.critical, status: 'open', completed_date: null, deadline_id, due_date: step.due_date };
+          });
+          pathSteps.push(...created);
+          return route.fulfill({ status: 201, json: { steps: created } });
+        }
+        const step = pathSteps.find(item => `/immigration-paths/steps/${item.id}` === path);
+        if (!step) return route.fulfill({ status: 404, json: { error: 'Path step not found' } });
+        const dropDeadline = () => {
+          deadlines = deadlines.filter(deadline => deadline.id !== step.deadline_id);
+          Object.assign(step, { deadline_id: null, due_date: null });
+        };
+        if (request.method() === 'DELETE') {
+          dropDeadline();
+          pathSteps = pathSteps.filter(item => item !== step);
+          return route.fulfill({ status: 204 });
+        }
+        Object.assign(step, body, body.status && { completed_date: body.completed_date ?? null });
+        if (step.status === 'skipped' || body.due_date === null) dropDeadline();
+        const deadline = deadlines.find(item => item.id === step.deadline_id);
+        if (deadline) Object.assign(deadline, { title: step.title, deadline_date: step.due_date,
+          deadline_calendar_date: step.due_date, completed: step.status === 'completed' });
+        return route.fulfill({ json: step });
+      }
       if (path === '/visa-milestones' && request.method() === 'POST') {
         const data = request.postDataJSON();
         assert.equal(data.milestone_date, '2026-12-21');
@@ -221,6 +256,7 @@ try {
         '/uploaded-documents': uploadedDocuments,
         '/status-timeline': statuses,
         '/status-timeline/case-steps': caseSteps,
+        '/immigration-paths/steps': pathSteps,
         '/planner-tasks': [{ id: 'today-task', title: 'Today’s unique task', completed_at: null }],
         '/planner-tasks/calendar': [{ id: 'today-task', title: 'Today’s unique task', starts_on: '2026-12-21', period: 'daily' }],
       };
@@ -1191,7 +1227,112 @@ try {
     await deleteMilestone.getByRole('button', { name: 'Delete milestone' }).click();
     await tracker.getByText('2 of 2 history milestones').waitFor();
     assert.equal(milestoneDeletes, 1);
-    console.log('Immigration smoke passed: responsive documents, case notes and milestones, safe edits and deletes, case links, and reminder priority.');
+
+    statuses = [
+      { id: 'status', case_type: 'Example', current_status: 'Active', start_date: '2026-01-01', end_date: '2027-06-30' },
+      { id: 'pending', case_type: 'Example renewal', current_status: 'Pending', start_date: '2026-12-20', end_date: null },
+    ];
+    deadlines = [];
+    pathSteps = [];
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+    const exampleCase = summary.getByRole('article', { name: 'Example', exact: true });
+    await summary.getByRole('article', { name: 'Example renewal', exact: true })
+      .getByRole('button', { name: 'Start a path: Example renewal', exact: true }).waitFor();
+    await exampleCase.getByRole('button', { name: 'Start a path: Example', exact: true }).click();
+    const paths = page.getByRole('dialog', { name: 'Paths for Example', exact: true });
+    await paths.getByRole('note').getByText('Planning template, not legal advice — confirm with your DSO or attorney.', { exact: true }).waitFor();
+    const pathChoice = paths.getByLabel('Path', { exact: true });
+    await pathChoice.waitFor();
+    assert.deepEqual(await pathChoice.locator('option').allTextContents(), ['STEM OPT extension', 'H-1B', 'Green card']);
+    await pathChoice.selectOption('h1b');
+    await paths.getByRole('list', { name: 'H-1B steps to add' }).getByText('Employer submits H-1B cap registration', { exact: true }).waitFor();
+    await pathChoice.selectOption('stem_opt');
+    await paths.getByLabel('Current OPT end date (optional)', { exact: true }).fill('2027-03-31');
+    await paths.getByLabel('I-765 filing date (optional)', { exact: true }).fill('2027-01-15');
+    await paths.getByLabel('STEM OPT start date (optional)', { exact: true }).fill('2027-04-01');
+    const stemPreview = paths.getByRole('list', { name: 'STEM OPT extension steps to add' });
+    assert.equal(await stemPreview.getByRole('listitem').count(), 6);
+    assert.deepEqual(await stemPreview.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
+      ['2027-03-31', '2027-02-14', '2028-04-01', '2029-04-01']);
+    assert.ok(await paths.evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'Path panel overflows at 320px');
+    await paths.getByRole('button', { name: 'Start STEM OPT extension path', exact: true }).click();
+    await paths.getByRole('status').getByText('STEM OPT extension path added to Example. Dated steps are in the deadline queue.').waitFor();
+    assert.deepEqual(pathRequests, [{ method: 'POST', path: '/immigration-paths/cases/status', body: {
+      path: 'stem_opt', label: 'STEM OPT extension', steps: [
+        { step_key: 'dso_recommendation', title: 'Request DSO recommendation and new I-20 for STEM OPT', due_date: null,
+          documents_needed: 'Completed Form I-983; employer E-Verify information; copy of current EAD',
+          follow_up: 'Ask your DSO how soon after the SEVIS recommendation you need to file Form I-765.', critical: false },
+        { step_key: 'signed_i983', title: 'Complete and sign Form I-983 training plan with your employer', due_date: null,
+          documents_needed: 'Form I-983 signed by you and your employer',
+          follow_up: 'Keep a copy of the signed plan. Your DSO reviews it before recommending STEM OPT.', critical: false },
+        { step_key: 'file_i765', title: 'File Form I-765 for the STEM OPT extension', due_date: '2027-03-31',
+          documents_needed: 'STEM OPT I-20 with DSO recommendation; copy of current EAD; passport; I-94; copy of STEM degree; passport-style photos',
+          follow_up: 'You can file up to 90 days before your current OPT end date. USCIS should receive it before that date.', critical: true },
+        { step_key: 'receipt_notice', title: 'Save the I-797C receipt notice and check the 180-day automatic extension', due_date: '2027-02-14',
+          documents_needed: 'I-797C receipt notice; current or expired EAD',
+          follow_up: 'If filed on time, the receipt notice may extend work authorization up to 180 days while the application is pending. Confirm with your DSO.',
+          critical: false },
+        { step_key: 'evaluation_12_month', title: 'Submit 12-month I-983 self-evaluation to your DSO', due_date: '2028-04-01',
+          documents_needed: 'I-983 evaluation section signed by you and your employer',
+          follow_up: 'Confirm the exact due date and submission method with your DSO.', critical: false },
+        { step_key: 'evaluation_final', title: 'Submit final I-983 evaluation to your DSO', due_date: '2029-04-01',
+          documents_needed: 'Final I-983 evaluation signed by you and your employer',
+          follow_up: 'Also due if you leave the employer early. Confirm the exact date with your DSO.', critical: false },
+      ],
+    } }]);
+    const stemSteps = paths.getByRole('region', { name: 'STEM OPT extension steps', exact: true });
+    const i765 = stemSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
+    await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
+    await i765.getByText('Critical', { exact: false }).waitFor();
+    assert.equal(await stemSteps.getByRole('listitem').count(), 6);
+    assert.equal(await pathChoice.locator('option', { hasText: 'STEM OPT extension (already started)' }).count(), 1);
+    await paths.getByRole('button', { name: 'Start STEM OPT extension path', exact: true }).click();
+    await paths.getByText('This case already has the STEM OPT extension path. Edit its steps above instead of starting it again.').waitFor();
+    assert.equal(pathRequests.length, 1, 'Starting the same path twice must not send another request');
+    assert.equal(pathSteps.length, 6);
+    assert.equal(deadlines.length, 4);
+
+    pathRequests.length = 0;
+    await stemSteps.getByRole('button', { name: 'Mark complete: Request DSO recommendation and new I-20 for STEM OPT', exact: true }).click();
+    await paths.getByRole('status').getByText('Step completed.').waitFor();
+    await stemSteps.getByText(/Completed Dec 21, 2026/).waitFor();
+    await stemSteps.getByRole('button', { name: 'Edit Save the I-797C receipt notice and check the 180-day automatic extension', exact: true }).click();
+    const editStep = stemSteps.getByRole('form', { name: 'Edit step 4' });
+    await editStep.getByLabel('Step title', { exact: true }).fill('Save the I-797C receipt notice');
+    await editStep.getByLabel('Due date (optional)', { exact: true }).fill('2027-02-20');
+    await editStep.getByLabel('Follow-up note', { exact: true }).fill('Ask the DSO about the automatic extension.');
+    assert.ok(await paths.evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'Path step editor overflows at 320px');
+    await editStep.getByRole('button', { name: 'Save step', exact: true }).click();
+    await paths.getByRole('status').getByText('Step saved.').waitFor();
+    await stemSteps.getByRole('listitem').filter({ hasText: 'Save the I-797C receipt notice' }).getByText(/Due Feb 20, 2027/).waitFor();
+    await stemSteps.getByRole('button', { name: 'Skip Submit final I-983 evaluation to your DSO', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Skip step', exact: true }).click();
+    await paths.getByRole('status').getByText('Step skipped.').waitFor();
+    await stemSteps.getByRole('button', { name: 'Restore Submit final I-983 evaluation to your DSO', exact: true }).waitFor();
+    await stemSteps.getByRole('button', { name: 'Delete Submit 12-month I-983 self-evaluation to your DSO', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete step', exact: true }).click();
+    await paths.getByRole('status').getByText('Step deleted. Its reminder was removed from the deadline queue.').waitFor();
+    assert.equal(await stemSteps.getByRole('listitem').count(), 5);
+    assert.deepEqual(pathRequests, [
+      { method: 'PUT', path: '/immigration-paths/steps/path-dso_recommendation', body: { status: 'completed', completed_date: '2026-12-21' } },
+      { method: 'PUT', path: '/immigration-paths/steps/path-receipt_notice', body: {
+        title: 'Save the I-797C receipt notice', due_date: '2027-02-20',
+        documents_needed: 'I-797C receipt notice; current or expired EAD', follow_up: 'Ask the DSO about the automatic extension.' } },
+      { method: 'PUT', path: '/immigration-paths/steps/path-evaluation_final', body: { status: 'skipped' } },
+      { method: 'DELETE', path: '/immigration-paths/steps/path-evaluation_12_month', body: undefined },
+    ]);
+    assert.deepEqual(deadlines.map(deadline => [deadline.title, deadline.deadline_calendar_date]), [
+      ['File Form I-765 for the STEM OPT extension', '2027-03-31'], ['Save the I-797C receipt notice', '2027-02-20'],
+    ]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Path checklist overflows the page at 320px');
+    await page.keyboard.press('Escape');
+    await exampleCase.getByText('STEM OPT extension path: 1 of 5 steps done · 1 skipped', { exact: true }).waitFor();
+    await exampleCase.getByRole('button', { name: 'Path checklist: Example', exact: true }).waitFor();
+    await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
+    await page.getByRole('heading', { name: 'File Form I-765 for the STEM OPT extension', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Save the I-797C receipt notice', exact: true }).waitFor();
+    console.log('Immigration smoke passed: responsive documents, case notes and milestones, safe edits and deletes, case links, path checklists, and reminder priority.');
   } finally {
     await browser.close();
   }

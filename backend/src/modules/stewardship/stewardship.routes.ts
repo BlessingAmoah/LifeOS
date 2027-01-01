@@ -1,5 +1,5 @@
 import express from 'express';
-import { body, param } from 'express-validator';
+import { body, param, validationResult } from 'express-validator';
 import { StewardshipController } from './stewardship.controller';
 import { authenticate } from '../../middleware/auth.middleware';
 import { StewardshipService } from './stewardship.service';
@@ -34,11 +34,15 @@ router.get('/evidence-of-grace', (req, res) => stewardshipController.getEvidence
 router.post(
   '/evidence-of-grace',
   [
-    body('pillar').isIn(['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth']),
+    body('pillar').isIn(['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth',
+      'hobbies', 'relationships', 'service', 'life_systems']),
     body('title').notEmpty().trim(),
     body('description').notEmpty().trim(),
   ],
-  (req, res) => stewardshipController.createEvidenceOfGrace(req, res)
+  (req: express.Request, res: express.Response) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a Grace pillar and enter a title and reflection.' });
+    return stewardshipController.createEvidenceOfGrace(req, res);
+  }
 );
 
 // Identity Proofs

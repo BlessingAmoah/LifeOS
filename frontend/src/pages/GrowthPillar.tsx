@@ -13,6 +13,8 @@ import RecordDialog from '../components/RecordDialog';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import Identity from './Identity';
+import PrayerRequests from './PrayerRequests';
+import LearningLog from './LearningLog';
 import './GrowthPillar.css';
 
 type Pillar = 'christian_life' | 'personal_growth';
@@ -328,6 +330,8 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
         </div>
       </section>)}
     </section>}
+    {christian && (!section || section === 'notes') && <PrayerRequests />}
+    {!christian && (!section || section === 'learning' || section === 'books') && <LearningLog />}
     <nav className="growth-related reflection-panel" aria-labelledby="growth-related-title">
       <h2 id="growth-related-title">Keep reflecting</h2>
       <div>

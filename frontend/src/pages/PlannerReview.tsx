@@ -24,6 +24,7 @@ const displayDate = (date: string) => format(parseISO(date), 'MMM d, yyyy');
 const reviewReturns = new Map<string, { href: string; scroll: number; inActivity: boolean; month?: string }>();
 const activityTriggerId = 'planner-review-activity';
 const PlannerReviewWriteup = lazy(() => import('./PlannerReviewWriteup'));
+const PlannerYearEndReview = lazy(() => import('./PlannerYearEndReview'));
 
 export default function PlannerReview() {
   const userId = useAuthStore(auth => auth.user?.id);
@@ -113,6 +114,9 @@ export default function PlannerReview() {
     {period === 'daily' ? <DayReview date={start} today={today} />
       : <LongerReview key={`${period}:${start}`} period={period} start={start} end={end} today={today}
         returnMonth={isReturn && returnKey ? reviewReturns.get(returnKey)?.month : undefined} />}
+    {period === 'yearly' && <Suspense fallback={<p role="status">Loading year-end reflection…</p>}>
+      <PlannerYearEndReview key={`${userId}:${start}`} start={start} end={end} />
+    </Suspense>}
     <ReviewWriting key={`${userId}:${period}:${start}`} period={period} start={start} end={end}
       open={writeupOpen} onOpen={open => setParams(reviewLink(period, anchor, open).search, { preventScrollReset: true })} />
   </section>;

@@ -564,7 +564,7 @@ try {
     await goalStatus.getByRole('button', { name: 'Paused (1)' }).click();
     await goals.getByRole('region', { name: 'Paused (1)' }).getByRole('link', { name: 'Stretch break' }).waitFor();
     await goals.getByRole('button', { name: 'Clear filters' }).click();
-    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Health');
+    await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Health & Wellness' });
     await goals.getByRole('listitem').filter({ hasText: 'Monthly walks' }).getByText('No progress logged').waitFor();
     await goalSearch.fill('strength');
     assert.equal(await goals.getByRole('link').count(), 1);
@@ -579,7 +579,7 @@ try {
     await goalSearch.fill('no matching goal');
     await goals.getByText('No goals match these filters.').waitFor();
     await goals.getByRole('button', { name: 'Clear filters' }).click();
-    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
+    await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Finance & Wealth Building' });
     assert.equal(await goals.getByRole('link').count(), 2);
     assert.deepEqual(await goals.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
       `/dashboard/finance?view=goals&goal=${savings}&goalType=savings`, `/dashboard/finance?view=goals&goal=${savings}&goalType=plan`,
@@ -600,7 +600,7 @@ try {
     }
     await page.reload();
     await goalLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
-    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Finance');
+    await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Finance & Wealth Building' });
     await goals.getByRole('heading', { name: 'Active goals (2)', exact: true }).waitFor();
     assert.equal(await goals.getByText('Audit commitment: Set aside the first $25', { exact: true }).count(), 1);
     await activeFinance.getByRole('listitem').filter({ hasText: 'Paid down:' }).getByRole('button', { name: 'View Emergency reserve' }).click();

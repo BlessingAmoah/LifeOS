@@ -1,4 +1,5 @@
 .promotion-tracker { display: grid; gap: 1rem; }
+.promotion-tracker > *, .promotion-evidence-grid > * { min-width: 0; }
 .promotion-muted { color: var(--text-secondary, #5f6b7a); margin: 0; font-size: .9rem; }
 .promotion-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; }
 .promotion-stat { margin: .2rem 0 .4rem; font-size: 1.15rem; font-weight: 600; }
@@ -34,3 +35,15 @@
 .promotion-table caption { text-align: left; font-weight: 600; margin-bottom: .4rem; }
 .promotion-table th, .promotion-table td { padding: .45rem .5rem; border-bottom: 1px solid var(--border-color, #d9dee5); text-align: left; white-space: nowrap; }
 .promotion-row-actions { display: flex; gap: .4rem; }
+.promotion-layout { display: flex; flex-wrap: wrap; gap: .4rem; justify-self: end; }
+.promotion-layout button[aria-pressed="true"] { background: var(--info-bg); border-color: var(--link); color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.promotion-tracker[data-layout="list"] .promotion-evidence-grid { grid-template-columns: minmax(0, 1fr); }
+.promotion-tracker[data-layout="grid"] .promotion-competency-list { margin-top: .75rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: .75rem; }
+.promotion-tracker[data-layout="grid"] .promotion-competency-list .promotion-competency { margin-top: 0; display: flex; flex-direction: column; }
+.promotion-tracker[data-layout="grid"] .promotion-competency-list .promotion-competency-head { grid-template-columns: 1fr; }
+.promotion-tracker[data-layout="grid"] .promotion-competency-list .promotion-actions { margin-top: auto; padding-top: .75rem; }
+.promotion-history h3 { margin: .75rem 0 0; font-size: 1rem; }
+.promotion-history-grid { list-style: none; padding: 0; margin: .6rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; }
+.promotion-history-grid h4 { margin: 0; font-size: 1rem; }
+.promotion-history-grid dl { margin-top: .6rem; }
+.promotion-history-grid .promotion-package { margin-top: 0; }

@@ -2638,6 +2638,36 @@ try {
     }
     await open('employment?view=goals');
     await layouts.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
+
+    employmentRecords = {
+      '/promotion': { plan: { current_level: '59', target_level: '60', target_date: null, evidence_since: null, notes: '' },
+        competencies: ['Technical skills', 'Scope and impact', 'Collaboration'].map((name, index) =>
+          ({ id: `competency-${index}`, name, rating: 'developing', evidence: '', next_step: '' })) },
+      '/promotion/compensation': ['2026 annual', '2025 annual'].map((cycle, index) => ({ id: `cycle-${index}`, cycle,
+        effective_date: `${2026 - index}-04-01`, currency: 'USD', level: '59', base_salary: '150000.00', merit_increase_percent: '4.00',
+        cash_reward: '10000.00', stock_reward: '20000.00', reward_rating: 'Exceeds', notes: '' })),
+    };
+    await open('employment?view=promotion');
+    const promotionLayouts = page.getByRole('group', { name: 'Promotion layout' });
+    const competencyTops = () => page.locator('.promotion-competency-list > form').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+    await promotionLayouts.getByRole('button', { name: 'List', pressed: true }).waitFor();
+    await page.getByRole('table').getByRole('rowheader', { name: '2025 annual' }).waitFor();
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const mode of ['List', 'Grid']) {
+        await promotionLayouts.getByRole('button', { name: mode, exact: true }).click();
+        await promotionLayouts.getByRole('button', { name: mode, pressed: true }).waitFor();
+        const [first, second] = await competencyTops();
+        assert.equal(first === second, mode === 'Grid' && width === 1280, `${mode} competencies at ${width}px`);
+        assert.equal(await page.getByRole('table').count(), mode === 'List' ? 1 : 0, `${mode} compensation history at ${width}px`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${mode} promotion fits ${width}px`);
+      }
+    }
+    const history = page.getByRole('region', { name: 'Compensation history' });
+    await history.getByRole('heading', { name: '2025 annual' }).waitFor();
+    await history.getByRole('button', { name: 'Edit 2025 annual' }).waitFor();
+    await open('employment?view=promotion');
+    await promotionLayouts.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     employmentRecords = {};
 
     await page.setViewportSize({ width: 320, height: 844 });

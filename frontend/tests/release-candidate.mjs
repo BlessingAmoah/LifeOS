@@ -11,6 +11,8 @@ import { preview } from 'vite';
 import { verifyJournalCandidate } from './journal-candidate.mjs';
 import { verifyPlannerShopping } from './planner-shopping-candidate.mjs';
 import { verifyBudgetWorkspace } from './budget-workspace-candidate.mjs';
+import { verifyImmigrationPaths } from './immigration-paths-candidate.mjs';
+import { verifyGrowthLogs } from './growth-logs-candidate.mjs';
 
 const [socket, pgbin] = process.argv.slice(2);
 assert.ok(socket && resolve(socket) === socket && /\/lifeos-pg\.[a-zA-Z0-9]+$/.test(socket),
@@ -631,6 +633,83 @@ try {
   'Moving a goal out of My goals clears its status');
   assert.ok(!(await goals()).data.some(task => task.id === goal.id));
   for (const id of [goal.id, yearly.id]) assert.equal((await request(`/planner-tasks/${id}`, 'DELETE')).status, 204);
+  releaseStep = 'Planner life-area goals and quarterly milestones';
+  const goalYear = Number(goalDate.slice(0, 4));
+  const areaGoalInput = { period: 'resolution', date: goalDate, title: 'Release life area goal', notes: '',
+    life_area: 'relationships', goal_year: goalYear, annual_target: '  Host four family gatherings  ' };
+  const createGoal = body => request('/planner-tasks', 'POST', body);
+  assert.equal((await createGoal({ ...areaGoalInput, life_area: 'family' })).status, 400, 'Unknown life areas are rejected');
+  assert.equal((await createGoal({ ...areaGoalInput, goal_year: 1899 })).status, 400);
+  assert.equal((await createGoal({ ...areaGoalInput, annual_target: 'x'.repeat(201) })).status, 400);
+  assert.equal((await createGoal({ ...areaGoalInput, period: 'yearly' })).status, 400, 'Only My goals entries take a life area');
+  assert.ok(!(await goals()).data.some(task => task.title === areaGoalInput.title), 'Rejected goals are not saved');
+  assert.equal((await createGoal(areaGoalInput)).status, 201);
+  assert.equal((await createGoal({ ...areaGoalInput, title: 'Release moved life area goal', life_area: 'service' })).status, 201);
+  const findGoal = async title => (await goals()).data.find(task => task.title === title);
+  const goalPlanOf = ({ life_area, goal_year, annual_target, milestones }) => ({ life_area, goal_year, annual_target, milestones });
+  const areaGoal = await findGoal(areaGoalInput.title);
+  const movedGoal = await findGoal('Release moved life area goal');
+  assert.deepEqual(goalPlanOf(areaGoal),
+    { life_area: 'relationships', goal_year: goalYear, annual_target: 'Host four family gatherings', milestones: [] });
+  const milestone = (quarter, method = 'PUT', body, as = request, id = areaGoal.id) =>
+    as(`/planner-tasks/${id}/milestones/${quarter}`, method, body);
+  const milestoneStatus = (quarter, status, as = request, id = areaGoal.id) =>
+    as(`/planner-tasks/${id}/milestones/${quarter}/status`, 'PATCH', { status });
+  for (const quarter of [0, 5, 'Q1']) assert.equal((await milestone(quarter, 'PUT', { title: 'Bad quarter' })).status, 400);
+  assert.equal((await milestone(2, 'PUT', { title: '   ' })).status, 400);
+  assert.equal((await milestone(2, 'PUT', { title: 'x'.repeat(201) })).status, 400);
+  assert.equal((await milestone(2, 'PUT', { title: 'Peer milestone' }, peer)).status, 404, 'Another user cannot add a milestone');
+  const savedMilestone = await milestone(2, 'PUT', { title: '  Book the hall  ' });
+  assert.equal(savedMilestone.status, 200);
+  assert.deepEqual(savedMilestone.data, { quarter: 2, title: 'Book the hall', status: 'in_progress' });
+  assert.equal((await milestoneStatus(2, 'abandoned')).status, 400);
+  assert.equal((await milestoneStatus(2, 'completed', peer)).status, 404, 'Another user cannot change a milestone status');
+  assert.equal((await milestoneStatus(3, 'completed')).status, 404, 'An empty quarter has no status');
+  assert.equal((await milestoneStatus(2, 'completed')).status, 204);
+  assert.deepEqual((await milestone(2, 'PUT', { title: 'Book the hall early' })).data,
+    { quarter: 2, title: 'Book the hall early', status: 'completed' }, 'Renaming a milestone keeps its status');
+  assert.equal((await milestone(3, 'PUT', { title: 'Send invitations', status: 'partial' })).status, 200);
+  assert.equal((await milestone(3, 'DELETE', undefined, peer)).status, 404, 'Another user cannot clear a milestone');
+  assert.equal((await milestone(3, 'DELETE')).status, 204);
+  assert.equal((await milestone(3, 'DELETE')).status, 404);
+  assert.deepEqual((await findGoal(areaGoalInput.title)).milestones, [{ quarter: 2, title: 'Book the hall early', status: 'completed' }]);
+  assert.ok(!(await peer(`/planner-tasks?period=resolution&date=${goalDate}`)).data.some(task => task.id === areaGoal.id),
+    'Peers never see goals or milestones');
+  const setPlan = (body, as = request, id = areaGoal.id) => as(`/planner-tasks/${id}/goal-plan`, 'PATCH', body);
+  const nextPlan = { life_area: 'life_systems', goal_year: goalYear + 1, annual_target: null };
+  assert.equal((await setPlan({ ...nextPlan, life_area: 'family' })).status, 400);
+  assert.equal((await setPlan({ life_area: 'life_systems' })).status, 400, 'A plan update names every field');
+  assert.equal((await setPlan(nextPlan, peer)).status, 404, 'Another user cannot change a goal plan');
+  assert.equal((await setPlan(nextPlan)).status, 204);
+  assert.deepEqual(goalPlanOf(await findGoal(areaGoalInput.title)),
+    { ...nextPlan, milestones: [{ quarter: 2, title: 'Book the hall early', status: 'completed' }] });
+  assert.equal((await request(`/planner-tasks/${areaGoal.id}`, 'PUT',
+    { period: 'resolution', date: goalDate, title: areaGoalInput.title, notes: 'Edited elsewhere' })).status, 204);
+  assert.equal((await findGoal(areaGoalInput.title)).life_area, 'life_systems', 'Editing without plan fields keeps the plan');
+  assert.equal((await milestone(1, 'PUT', { title: 'Move out soon' }, request, movedGoal.id)).status, 200);
+  assert.equal((await request(`/planner-tasks/${movedGoal.id}`, 'PUT',
+    { period: 'yearly', date: goalDate, title: 'Release moved life area goal', notes: '' })).status, 204);
+  assert.equal((await milestone(1, 'PUT', { title: 'Not a goal' }, request, movedGoal.id)).status, 404, 'Only goals take milestones');
+  const lifeAreaDb = new Client({ connectionString: env.DATABASE_URL });
+  await lifeAreaDb.connect();
+  try {
+    const milestoneCount = async id => Number((await lifeAreaDb.query(
+      'SELECT count(*) FROM planner_goal_milestones WHERE task_id = $1', [id])).rows[0].count);
+    assert.deepEqual((await lifeAreaDb.query('SELECT life_area, goal_year, annual_target FROM planner_tasks WHERE id = $1',
+      [movedGoal.id])).rows, [{ life_area: null, goal_year: null, annual_target: null }], 'Moving a goal out clears its plan');
+    assert.equal(await milestoneCount(movedGoal.id), 0, 'Moving a goal out clears its milestones');
+    assert.equal(await milestoneCount(areaGoal.id), 1);
+    for (const id of [areaGoal.id, movedGoal.id]) assert.equal((await request(`/planner-tasks/${id}`, 'DELETE')).status, 204);
+    assert.equal(await milestoneCount(areaGoal.id), 0, 'Deleting a goal deletes its milestones');
+    const grace = await request('/stewardship/evidence-of-grace', 'POST',
+      { pillar: 'life_systems', title: 'Release grace pillar', description: 'New Evidence of Grace pillar' });
+    assert.equal(grace.status, 201);
+    assert.equal(grace.data.pillar, 'life_systems');
+    assert.equal((await request('/stewardship/evidence-of-grace', 'POST',
+      { pillar: 'career', title: 'Release grace pillar', description: 'Not a Grace pillar' })).status, 400);
+    await lifeAreaDb.query('DELETE FROM evidence_of_grace WHERE id = $1', [grace.data.id]);
+  } finally { await lifeAreaDb.end(); }
+  console.log('Verified owner-scoped life-area goals, quarterly milestones, cascades, and new Evidence of Grace pillars.');
   releaseStep = 'Employment promotion tracker';
   const promotion = await request('/promotion');
   assert.equal(promotion.status, 200);
@@ -674,6 +753,10 @@ try {
   assert.equal((await request(`/promotion/compensation/${record.data.id}`, 'DELETE')).status, 204);
   assert.deepEqual((await request('/promotion/compensation')).data, []);
   console.log('Verified Planner goal statuses and owner-scoped promotion plans, competencies, and compensation.');
+  releaseStep = 'Prayer requests and learning log';
+  await verifyGrowthLogs(request, peer);
+  releaseStep = 'Immigration paths';
+  await verifyImmigrationPaths(request, peer);
   releaseStep = 'Journal and Planner write-ups';
   await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
   releaseStep = 'account export and deletion';

@@ -11,6 +11,7 @@ import { PLANNER_REPEAT_PRESETS, PLANNER_TASK_PRESETS } from '../data/predefined
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { plannerTasksPath, taskRepeatRules, type TaskPeriod, type TaskRepeat } from '../hooks/usePlannerTasks';
+import { isLifeArea, lifeAreas, type LifeArea } from '../utils/lifeAreas';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import { isPlannerCalendarDate, plannerPaths } from '../utils/planner';
@@ -19,7 +20,8 @@ import '../components/DetailPanel.css';
 type Activity = 'task' | 'repeat' | 'habit' | 'goal';
 type Plan = Exclude<TaskPeriod, 'todo' | 'resolution'>;
 type Defaults = { type: Activity; date: string; plan?: Plan; frequency: HabitForm['frequency'] };
-type NewTask = { period: TaskPeriod; date: string; title: string; notes: string; due_on?: string | null };
+type NewTask = { period: TaskPeriod; date: string; title: string; notes: string; due_on?: string | null;
+  life_area?: LifeArea | null; goal_year?: number | null; annual_target?: string | null };
 type Submission = { type: 'task' | 'goal'; data: NewTask } | { type: 'habit'; data: HabitForm }
   | { type: 'repeat'; data: Pick<NewTask, 'date' | 'title' | 'notes'> & { repeat_rule: TaskRepeat } };
 const plans = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] as const;
@@ -99,6 +101,10 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick, goalOnly }: {
   const [date, setDate] = useState(defaults.date);
   const [notes, setNotes] = useState('');
   const [repeat, setRepeat] = useState<TaskRepeat>('weekly');
+  const currentYear = today.slice(0, 4);
+  const [lifeArea, setLifeArea] = useState<LifeArea | ''>('');
+  const [goalYear, setGoalYear] = useState(currentYear);
+  const [annualTarget, setAnnualTarget] = useState('');
   const [captureId] = useState(() => quick ? crypto.randomUUID() : undefined);
   const form = useForm<HabitForm>({
     defaultValues: { ...emptyHabit, frequency: defaults.frequency, scheduled_on: defaults.date },
@@ -122,7 +128,9 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick, goalOnly }: {
   const match = usePlannerActivityMatches<Submission>(submission => save.mutate(submission));
   const checkMatches = (submission: Submission) =>
     match.check({ submission, title: submission.type === 'habit' ? submission.data.name : submission.data.title, exclude: captureId });
-  useDraftNavigationWarning(!save.isPending && (title.trim() || notes.trim() || date !== defaults.date || repeat !== 'weekly' || habitDirty)
+  const goalPlanDirty = type === 'goal' && (lifeArea || goalYear !== currentYear || annualTarget.trim());
+  useDraftNavigationWarning(!save.isPending && (title.trim() || notes.trim() || date !== defaults.date || repeat !== 'weekly' || habitDirty
+    || goalPlanDirty)
     ? 'Discard unsaved activity changes?' : null, () => {
     dialog.current?.close();
     onDiscard();
@@ -153,7 +161,10 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick, goalOnly }: {
     } else if (type === 'repeat' && title.trim() && isPlannerCalendarDate(date)) {
       checkMatches({ type, data: { date, title: title.trim(), notes: notes.trim(), repeat_rule: repeat } });
     } else if (type === 'goal' && title.trim()) {
-      checkMatches({ type, data: { title: title.trim(), notes: notes.trim(), period: 'resolution', date: today } });
+      checkMatches({ type, data: {
+        title: title.trim(), notes: notes.trim(), period: 'resolution', date: today,
+        life_area: lifeArea || null, goal_year: goalYear ? Number(goalYear) : null, annual_target: annualTarget.trim() || null,
+      } });
     } else if (type === 'task' && title.trim() && (!date || isPlannerCalendarDate(date))) {
       const period = (date && defaults.plan) || 'todo';
       checkMatches({ type, data: {
@@ -207,7 +218,29 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick, goalOnly }: {
               <input id={`${id}-task`} name="title" value={title} onChange={event => setTitle(event.currentTarget.value)}
                 required maxLength={160} />
             </div>
-            {type === 'goal' ? <p>This goal will appear in My goals without being added to your daily schedule.</p> : <div className="form-group">
+            {type === 'goal' ? <>
+              <p>This goal will appear in My goals without being added to your daily schedule.</p>
+              <div className="planner-add-goal-plan">
+                <div className="form-group">
+                  <label htmlFor={`${id}-area`}>Life area</label>
+                  <select id={`${id}-area`} value={lifeArea}
+                    onChange={event => setLifeArea(isLifeArea(event.currentTarget.value) ? event.currentTarget.value : '')}>
+                    <option value="">No life area</option>
+                    {Object.entries(lifeAreas).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor={`${id}-year`}>Year</label>
+                  <input id={`${id}-year`} type="number" inputMode="numeric" min={1900} max={9998} step={1} value={goalYear}
+                    onChange={event => setGoalYear(event.currentTarget.value)} />
+                </div>
+              </div>
+              <div className="form-group">
+                <label htmlFor={`${id}-target`}>Annual target (optional)</label>
+                <input id={`${id}-target`} value={annualTarget} maxLength={200}
+                  onChange={event => setAnnualTarget(event.currentTarget.value)} />
+              </div>
+            </> : <div className="form-group">
               <label htmlFor={`${id}-date`}>{type === 'repeat' ? repeat === 'weekdays' ? 'Start date' : 'First due date' : 'Date (optional)'}</label>
               <input id={`${id}-date`} type="date" min="1900-01-01" max="9998-12-31" aria-describedby={`${id}-help`}
                 required={type === 'repeat'} value={date} onChange={event => setDate(event.currentTarget.value)} />

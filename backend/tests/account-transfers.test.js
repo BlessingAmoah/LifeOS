@@ -190,6 +190,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('089_add_planner_overlap_decisions.sql');
   await migrate('095_track_automatic_planner_overlaps.sql');
   await migrate('119_add_goal_status_and_promotion_tracker.sql');
+  await migrate('122_add_life_area_goal_milestones.sql');
   await migrate('081_add_journal.sql');
   await migrate('084_add_habit_check_in_links.sql');
   await migrate('086_add_quarterly_commitment_actions.sql');

@@ -4,6 +4,8 @@ import { format, parseISO } from 'date-fns';
 import { Link } from 'react-router-dom';
 import ConfirmButton from '../components/ConfirmButton';
 import ErrorMessage from '../components/ErrorMessage';
+import { useAuthStore } from '../context/AuthContext';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import api from '../services/api';
 import { useCareerFeedback } from './CareerFeedback';
 import { useCareerImpact } from './CareerImpact';
@@ -16,6 +18,7 @@ type Rating = keyof typeof ratings;
 type Plan = { current_level: string; target_level: string; target_date: string | null; evidence_since: string | null; notes: string };
 type Competency = { id: string; name: string; rating: Rating; evidence: string; next_step: string };
 type CompetencyDraft = Omit<Competency, 'id'>;
+export type PromotionLayout = 'list' | 'grid';
 type Evidence = { id: string; title: string; date: string; detail?: string | null; view: 'impact' | 'feedback' | 'milestones' };
 const promotionKey = ['promotion'] as const;
 const accomplishmentTypes = new Set(['achievement', 'recognition']);
@@ -117,6 +120,11 @@ function EvidenceList({ title, rows, empty, view, addLabel }: {
 
 export default function CareerPromotion() {
   const [adding, setAdding] = useState(false);
+  const userId = useAuthStore(state => state.user?.id);
+  const layoutKey = userId ? `lifeos-promotion-layout:${userId}` : null;
+  const [savedLayout, setSavedLayout] = useState<{ key: string | null; layout: PromotionLayout } | null>(null);
+  const layout: PromotionLayout = savedLayout?.key === layoutKey ? savedLayout.layout
+    : readLocalWorkspace<string>(layoutKey, 'list') === 'grid' ? 'grid' : 'list';
   const promotion = useQuery({ queryKey: promotionKey,
     queryFn: ({ signal }) => api.get<{ plan: Plan; competencies: Competency[] }>('/promotion', { signal }).then(response => response.data) });
   const impact = useCareerImpact(null, true);
@@ -143,7 +151,13 @@ export default function CareerPromotion() {
   const ready = competencies.filter(item => item.rating === 'meeting' || item.rating === 'exceeding').length;
   const levels = plan.current_level || plan.target_level
     ? `${plan.current_level || 'Current level not set'} → ${plan.target_level || 'Expected level not set'}` : 'Set your current and expected level';
-  return <div className="promotion-tracker">
+  return <div className="promotion-tracker" data-layout={layout}>
+    <div className="promotion-layout" role="group" aria-label="Promotion layout">
+      {(['list', 'grid'] as const).map(mode => <button key={mode} type="button" className="btn-secondary" aria-pressed={mode === layout}
+        onClick={() => { setSavedLayout({ key: layoutKey, layout: mode }); writeLocalWorkspace(layoutKey, mode); }}>
+        {mode === 'list' ? 'List' : 'Grid'}
+      </button>)}
+    </div>
     <section className="dashboard-section promotion-summary" aria-label="Promotion readiness">
       <div><p className="promotion-muted">Level</p><p className="promotion-stat">{levels}</p></div>
       <div><p className="promotion-muted">Competencies at the expected level</p>
@@ -159,10 +173,11 @@ export default function CareerPromotion() {
         {!adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add competency</button>}</header>
       <p className="promotion-muted">Rate yourself against the expected level and keep the evidence that supports it.</p>
       {adding && <CompetencyEditor onDone={() => setAdding(false)} />}
-      {competencies.length ? competencies.map(item => <CompetencyEditor key={`${item.id}:${item.name}:${item.rating}:${item.evidence}:${item.next_step}`} competency={item} />)
-        : !adding && <p className="promotion-muted">No competencies yet. Add the ones your next level expects.</p>}
+      {competencies.length ? <div className="promotion-competency-list">
+        {competencies.map(item => <CompetencyEditor key={`${item.id}:${item.name}:${item.rating}:${item.evidence}:${item.next_step}`} competency={item} />)}
+      </div> : !adding && <p className="promotion-muted">No competencies yet. Add the ones your next level expects.</p>}
     </section>
-    <PromotionCompensation level={plan.current_level} />
+    <PromotionCompensation level={plan.current_level} layout={layout} />
     <div className="promotion-evidence-grid">
       <EvidenceList title="Engineering impact" rows={engineering} view="impact" addLabel="Open impact notes"
         empty="No impact notes in this window yet." />
