@@ -883,6 +883,19 @@ cd frontend
 node --test tests/*.test.mjs
 ```
 
+### Planner goal status and Promotion tracker
+
+Add goals from **Planner → My goals** or from the Planner Add menu. Each goal can
+be marked In progress, Partial, Completed, or Not completed; Not completed goals
+appear under Needs attention. **Employment → More → Promotion** tracks current
+and expected level, competencies, engineering impact, feedback, accomplishments,
+and compensation by review cycle.
+
+Apply migration `119_add_goal_status_and_promotion_tracker.sql` before deploying
+the backend. The migration only adds a column and new tables, so the current
+backend keeps working after it runs. The backend deployment workflow does not
+run migrations.
+
 ### Core Modules
 
 1. **Authentication** ✅

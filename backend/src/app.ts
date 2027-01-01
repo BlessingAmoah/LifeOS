@@ -58,6 +58,7 @@ import interviewPrepRoutes from './routes/interview-prep';
 import careerMilestonesRoutes from './routes/career-milestones';
 import careerProfileRoutes from './routes/career-profile';
 import impactNotesRoutes from './routes/impact-notes';
+import promotionRoutes from './routes/promotion';
 import applicationsRoutes from './routes/applications';
 
 const app = express();
@@ -217,6 +218,7 @@ app.use('/api/health', healthRoutes);
     app.use('/api/career-milestones', careerMilestonesRoutes);
     app.use('/api/career-profile', careerProfileRoutes);
     app.use('/api/impact-notes', impactNotesRoutes);
+    app.use('/api/promotion', promotionRoutes);
     app.use('/api/applications', applicationsRoutes);
 
 // Error handling

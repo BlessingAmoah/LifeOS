@@ -20,6 +20,7 @@ import CareerInterviews from './CareerInterviews';
 import CareerRoles, { careerRolesQuery, CurrentRoleStatusOptions, isActiveCurrentRole, roleStatusLabel, type RoleDraft } from './CareerRoles';
 import CareerFeedback, { useCareerFeedback } from './CareerFeedback';
 import CareerImpact, { useCareerImpact } from './CareerImpact';
+import CareerPromotion from './CareerPromotion';
 import { CareerScheduleTime, changeInterviewFollowUp, scheduleInput, type InterviewPrep } from './careerInterviewSchedule';
 import './Career.css';
 
@@ -29,6 +30,7 @@ const employmentGroups = [
     { id: 'goals', label: 'Goals' },
     { id: 'skills', label: 'Skills roadmap' },
     { id: 'milestones', label: 'Milestones' },
+    { id: 'promotion', label: 'Promotion' },
   ] },
   { label: 'Job search', items: [
     { id: 'applications', label: 'Applications' },
@@ -53,6 +55,7 @@ const redesignedPages: Partial<Record<EmploymentView, { title: string; className
   interviews: { title: 'Interview prep', className: 'career-interviews-page', description: 'Know what’s next, practice for each round, and follow up on time.' },
   roles: { title: 'Role tracking', className: 'career-role-page', description: 'Keep track of where you work now, what you’re targeting next, and where you want to go.' },
   feedback: { title: 'Feedback', className: 'career-feedback-page', description: 'Keep what people said and what you want to do with it in one place.' },
+  promotion: { title: 'Promotion tracker', className: 'career-promotion-page', description: 'Track your current and expected level, competencies, engineering impact, feedback, and accomplishments.' },
   impact: { title: 'Impact notes', className: 'career-impact-page', description: 'Remember what you did, what changed, and how you can show it.' },
 };
 
@@ -557,6 +560,8 @@ const Career = () => {
       {viewMode === 'goals' && <CareerGoals linkedId={resultId} />}
 
       {viewMode === 'skills' && <CareerSkills linkedId={resultId} />}
+
+      {viewMode === 'promotion' && <CareerPromotion />}
 
       {viewMode === 'roles' && <CareerRoles linkedId={resultId} adding={showRoleForm} addButton={addRoleButton}
         onCloseAdd={() => setShowRoleForm(false)} draft={overviewRoleDraft} onCloseDraft={() => setOverviewRoleDraft(null)} />}

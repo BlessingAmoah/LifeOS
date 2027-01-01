@@ -33,7 +33,7 @@ test('day review guards each occurrence against concurrent changes', { skip: !so
   `);
   for (const migration of ['010_add_habit_status.sql', '070_add_planner_tasks.sql', '075_add_planner_todos.sql',
     '076_add_habit_schedule.sql', '082_add_recurring_planner_tasks.sql', '083_archive_converted_planner_activities.sql',
-    '087_review_planner_overlaps.sql', '088_add_quarterly_planner_repeats.sql']) {
+    '087_review_planner_overlaps.sql', '088_add_quarterly_planner_repeats.sql', '119_add_goal_status_and_promotion_tracker.sql']) {
     await pg.query(await readFile(join(__dirname, '../../database/migrations', migration), 'utf8'));
   }
   const app = express();

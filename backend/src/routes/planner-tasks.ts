@@ -42,7 +42,8 @@ router.get('/', [query('period').isIn(periods), query('date').custom(isCalendarD
   const { period, date } = req.query as { period: string; date: string };
   try {
     const reviewVersion = period === 'daily' || period === 'todo' ? ", 'r:' || xmin::text AS review_version" : '';
-    const regular = pool.query(`SELECT id, title, notes, completed_at${reviewVersion}${period === 'todo' ? ', due_on::text' : ''} FROM planner_tasks
+    const extra = period === 'todo' ? ', due_on::text' : period === 'resolution' ? ', goal_status' : '';
+    const regular = pool.query(`SELECT id, title, notes, completed_at${reviewVersion}${extra} FROM planner_tasks
       WHERE user_id = $1 AND converted_at IS NULL AND period = $2 AND starts_on IS NOT DISTINCT FROM $3::date
       ORDER BY created_at, id`, [req.userId, period, periodStart(period, date)]);
     const [{ rows }, repeating] = await Promise.all([regular, period === 'todo'
@@ -179,7 +180,8 @@ router.put('/:id', [validId(), ...taskFields, editScope], async (req: AuthReques
   try {
     if (occurrence) return sendOccurrenceResult(res, await changeOccurrence(req.userId, occurrence,
       { kind: 'edit', scope, title, notes, dueOn: due_on }));
-    const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7
+    const { rowCount } = await pool.query(`UPDATE planner_tasks SET period = $3, starts_on = $4, title = $5, notes = $6, due_on = $7,
+        goal_status = CASE WHEN $3::text = 'resolution' THEN goal_status END
       WHERE user_id = $1 AND id = $2 AND converted_at IS NULL`, [req.userId, req.params.id, period, periodStart(period, date), title, notes, due_on ?? null]);
     if (!rowCount) return res.status(404).json({ error: 'Task not found.' });
     res.sendStatus(204);
@@ -237,12 +239,28 @@ router.patch('/:id/completion', [
       return review && status === 409 ? res.status(409).json(staleReview) : sendOccurrenceResult(res, status);
     }
     const { rowCount } = await pool.query(`UPDATE planner_tasks
-      SET completed_at = CASE WHEN $3::boolean THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END
+      SET completed_at = CASE WHEN $3::boolean THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END,
+        goal_status = CASE WHEN $3::boolean THEN NULL ELSE goal_status END
       WHERE user_id = $1 AND id = $2 AND converted_at IS NULL AND ($4::text IS NULL OR (
         'r:' || xmin::text = $4 AND completed_at IS NULL
         AND CASE WHEN period = 'daily' THEN starts_on WHEN period = 'todo' THEN due_on END = $5::date
       ))`, [req.userId, req.params.id, completed, expected_review ?? null, review_on ?? null]);
     if (!rowCount) return review ? res.status(409).json(staleReview) : res.status(404).json({ error: 'Task not found.' });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
+router.patch('/:id/goal-status', [
+  param('id').isUUID(), body('status').isString().bail().isIn(['in_progress', 'partial', 'completed', 'not_completed']),
+], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid goal and status.' });
+  const { status } = req.body as { status: string };
+  try {
+    const { rowCount } = await pool.query(`UPDATE planner_tasks
+      SET completed_at = CASE WHEN $3::text = 'completed' THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END,
+        goal_status = CASE WHEN $3::text IN ('partial', 'not_completed') THEN $3::text END
+      WHERE user_id = $1 AND id = $2 AND period = 'resolution' AND converted_at IS NULL`, [req.userId, req.params.id, status]);
+    if (!rowCount) return res.status(404).json({ error: 'Goal not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
 });

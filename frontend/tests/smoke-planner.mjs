@@ -38,6 +38,8 @@ try {
     const todos = [task('renew', 'Renew membership', today), task('late', 'File overdue forms', '2026-12-22'),
       task('later', 'Call tomorrow', tomorrow), task('early', 'Finished early', today, '2026-12-22T18:00:00Z'),
       task('undated', 'Sort receipts', null)];
+    const resolutions = [];
+    const goalStatusChanges = [];
     const weekly = task('legacy', 'Saved weekly task');
     const habit = (id, name, frequency, scheduledOn = null, status) => ({
       id, name, frequency, scheduled_on: scheduledOn, recurring: true, category: '',
@@ -146,12 +148,23 @@ try {
         created.push(body);
         if (pathname.endsWith('/habits')) habits.push({ id: `created-${created.length}`, ...body, calendarDataWithStatus: [] });
         else if (body.period === 'todo') todos.push(task(`created-${created.length}`, body.title, body.due_on));
+        else if (body.period === 'resolution') resolutions.push({ ...task(`created-${created.length}`, body.title), notes: body.notes });
         return route.fulfill({ status: 201, json: body });
       }
       const completion = pathname.match(/\/planner-tasks\/([^/]+)\/completion$/);
       if (completion) {
         [...daily, ...todos].find(item => item.id === completion[1]).completed_at = request.postDataJSON().completed ? `${today}T20:00:00Z` : null;
         return route.fulfill({ json: {} });
+      }
+      const goalStatus = pathname.match(/\/planner-tasks\/([^/]+)\/goal-status$/);
+      if (goalStatus) {
+        assert.equal(request.method(), 'PATCH');
+        const { status } = request.postDataJSON();
+        goalStatusChanges.push([goalStatus[1], status]);
+        const goal = resolutions.find(item => item.id === goalStatus[1]);
+        goal.completed_at = status === 'completed' ? '2026-12-28T20:00:00Z' : null;
+        goal.goal_status = status === 'partial' || status === 'not_completed' ? status : null;
+        return route.fulfill({ status: 204 });
       }
       const reschedule = pathname.match(/\/planner-tasks\/([^/]+)\/reschedule$/);
       if (reschedule) {
@@ -197,7 +210,7 @@ try {
       if (pathname.endsWith('/planner-tasks')) {
         const period = searchParams.get('period');
         return route.fulfill({ json: !dataAvailable ? [] : period === 'todo' ? todos : period === 'weekly'
-          ? [weekly] : searchParams.get('date') === today ? daily : [] });
+          ? [weekly] : period === 'resolution' ? resolutions : searchParams.get('date') === today ? daily : [] });
       }
       if (pathname.endsWith('/habits')) return route.fulfill({ json: dataAvailable ? habits : [] });
       if (pathname.endsWith('/financial-accounts/payment-reminders')) return paymentsAvailable
@@ -962,6 +975,66 @@ try {
     await potentialMatch.getByRole('button', { name: 'Save separately' }).click();
     await page.getByText('Task added.', { exact: true }).waitFor();
     assert.equal(created.length, 5);
+
+    const goalCreationTime = Date.parse('2026-12-28T20:00:00Z');
+    await page.evaluate(time => sessionStorage.setItem('fixture-activity', String(time)), goalCreationTime);
+    await page.clock.setSystemTime(goalCreationTime);
+    await page.goto(`${origin}/dashboard/planner?view=goals`);
+    const goals = page.getByRole('region', { name: 'My goals', exact: true });
+    const addGoal = goals.getByRole('button', { name: 'Add goal', exact: true });
+    const goalForm = page.getByRole('dialog', { name: 'Add a goal', exact: true });
+    const goalName = goalForm.getByRole('textbox', { name: 'Goal name' });
+    await goals.getByRole('combobox', { name: 'Area' }).selectOption('Health');
+    await addGoal.click();
+    await goalName.and(page.locator(':focus')).waitFor();
+    assert.equal(await goalForm.locator('select, input[type=date]').count(), 0, 'A dedicated goal has no task type or date field');
+    await goalName.fill('Finish the photo album');
+    await goalForm.getByLabel('Notes (optional)').fill('Select the best photos from each trip');
+    await goalForm.getByRole('button', { name: 'Save goal', exact: true }).click();
+    const savedGoal = goals.getByRole('link', { name: 'Finish the photo album', exact: true });
+    await savedGoal.waitFor();
+    await addGoal.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(created[5], {
+      title: 'Finish the photo album', notes: 'Select the best photos from each trip', period: 'resolution', date: '2026-12-28',
+    });
+    await page.reload();
+    await savedGoal.waitFor();
+    await savedGoal.click();
+    await page.getByText('Select the best photos from each trip', { exact: true }).waitFor();
+    await addButton.click();
+    assert.equal(await activity.inputValue(), 'goal', 'Add starts with a goal in Resolutions');
+    await add.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    await page.goto(`${origin}/dashboard/planner/calendar?date=2026-12-29`);
+    await addButton.click();
+    await activity.selectOption({ label: 'Goal' });
+    assert.equal(await add.locator('input[type=date]').count(), 0);
+    await add.getByRole('textbox', { name: 'Goal name' }).fill('Organize a family reunion');
+    await add.getByRole('button', { name: 'Save goal', exact: true }).click();
+    await page.getByRole('link', { name: 'View My goals' }).click();
+    await goals.getByRole('link', { name: 'Organize a family reunion', exact: true }).waitFor();
+    assert.deepEqual(created[6], { title: 'Organize a family reunion', notes: '', period: 'resolution', date: '2026-12-28' });
+
+    const reunion = resolutions.find(item => item.title === 'Organize a family reunion');
+    const reunionCard = goals.locator('.planner-goal-card').filter({ hasText: 'Organize a family reunion' });
+    const reunionStatus = reunionCard.getByRole('combobox', { name: 'Status for Organize a family reunion', exact: true });
+    const reunionGroup = () => reunionCard.evaluate(card => card.closest('section, details').querySelector('h3, summary').textContent);
+    const setReunion = async (label, outcome, group) => {
+      await reunionStatus.selectOption({ label });
+      await reunionCard.and(goals.locator(`[data-outcome="${outcome}"]`)).waitFor({ state: 'attached' });
+      assert.deepEqual(goalStatusChanges.at(-1), [reunion.id, outcome]);
+      assert.match(await reunionGroup(), group);
+    };
+    assert.equal(await reunionStatus.inputValue(), 'in_progress');
+    await setReunion('Partial', 'partial', /^Active goals \(/);
+    assert.equal(await reunionCard.locator('.planner-goal-badge').textContent(), 'Partial');
+    await setReunion('Not completed', 'not_completed', /^Needs attention \(/);
+    await page.reload();
+    await reunionStatus.waitFor();
+    assert.equal(await reunionStatus.inputValue(), 'not_completed', 'A saved goal status survives reload');
+    assert.match(await reunionGroup(), /^Needs attention \(/);
+    await setReunion('Completed', 'completed', /^Completed \(/);
+    assert.deepEqual(goalStatusChanges.map(([, status]) => status), ['partial', 'not_completed', 'completed']);
 
     const acceptanceDay = '2026-12-30';
     const acceptanceTime = Date.parse(`${acceptanceDay}T18:00:00Z`);

@@ -67,7 +67,8 @@
 .planner-goal-fields > div { display: grid; gap: .2rem; min-width: 0; }
 .planner-goal-fields :is(input, select) { width: 100%; min-width: 0; }
 .planner-goals :is(h3, h4, p) { margin: 0; }
-.planner-goals .planner-panel > h2 { margin-block-end: .3rem; }
+.planner-goal-heading > div:first-child { flex: 1 1 20rem; }
+.planner-goal-heading h2 { margin: 0 0 .3rem; }
 .planner-goal-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
 .planner-goal-results[data-layout="grid"] .planner-goal-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 .planner-goal-card {
@@ -644,3 +645,16 @@
 @container (min-width: 49rem) {
   .planner-history-days[data-grid] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.planner-goal-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .6rem;
+  margin-top: .5rem;
+}
+
+.planner-goal-outcome label { font-size: .85rem; }
+.planner-goal-outcome select { width: auto; min-width: 10rem; }
+.planner-goal-card[data-outcome="partial"] .planner-goal-badge { background: #fff4d6; color: #6b4a00; }
+.planner-goal-card[data-outcome="not_completed"] .planner-goal-badge { background: #fde8e8; color: #8a1c1c; }

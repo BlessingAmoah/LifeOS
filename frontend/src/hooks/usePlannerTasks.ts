@@ -10,6 +10,7 @@ export type TaskRepeat = keyof typeof taskRepeatRules;
 export type Task = {
   id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;
   repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean; review_version?: string;
+  goal_status?: 'partial' | 'not_completed' | null;
 };
 export type OverviewTask = Task & { period: TaskPeriod; starts_on: string | null };
 export const plannerTasksPath = '/planner-tasks';

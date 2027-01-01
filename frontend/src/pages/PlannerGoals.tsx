@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { useQuery, useQueries } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, parseISO, startOfWeek } from 'date-fns';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
@@ -8,11 +8,12 @@ import ErrorMessage from '../components/ErrorMessage';
 import { commitmentPath, commitmentRecordPath, type CommitmentAction } from '../components/QuarterlyCommitmentAction';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
-import { usePlannerTasks } from '../hooks/usePlannerTasks';
+import { plannerTasksPath, usePlannerTasks } from '../hooks/usePlannerTasks';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { financeMoney } from '../utils/finance';
 import { healthGoalPeriods, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
 import { plannerPaths } from '../utils/planner';
+import PlannerAdd from './PlannerAdd';
 
 type SourceGoal = { id: string; title: string; status: string; target_date?: string | null;
   unit?: string };
@@ -23,11 +24,13 @@ type HealthGoal = SourceGoal & { current_value?: string | number | null; target_
 type Area = 'Finance' | 'Employment' | 'Health' | 'Planner';
 type GoalStatus = 'attention' | 'active' | 'paused' | 'completed';
 type GoalLayout = 'list' | 'grid';
+type Outcome = 'in_progress' | 'partial' | 'completed' | 'not_completed';
 type Goal = { path: string; title: string; area: Area; detail: string; status: GoalStatus;
-  date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string };
+  taskId?: string; outcome?: Outcome; date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string };
 const areas = ['Finance', 'Employment', 'Health', 'Planner'] as const;
 const statuses = ['attention', 'active', 'paused', 'completed'] as const;
 const statusNames = { all: 'All', attention: 'Needs attention', active: 'Active', paused: 'Paused', completed: 'Completed' };
+const outcomeNames: Record<Outcome, string> = { in_progress: 'In progress', partial: 'Partial', completed: 'Completed', not_completed: 'Not completed' };
 const groupNames = { ...statusNames, active: 'Active goals' };
 const dateKey = (date?: string | null) => date?.slice(0, 10) || undefined;
 const goalStatus = (status: string, today: string, date?: string): GoalStatus =>
@@ -74,23 +77,42 @@ function GoalProgress({ goal }: { goal: Goal }) {
   </div>;
 }
 
+function GoalOutcome({ goal }: { goal: Goal & { taskId: string; outcome: Outcome } }) {
+  const client = useQueryClient();
+  const change = useMutation({
+    mutationFn: (status: Outcome) => api.patch(`${plannerTasksPath}/${goal.taskId}/goal-status`, { status }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['planner-tasks'] }),
+  });
+  const id = useId();
+  return <div className="planner-goal-outcome">
+    <label htmlFor={id}>Goal status</label>
+    <select id={id} value={change.isPending ? change.variables : goal.outcome} disabled={change.isPending}
+      aria-label={`Status for ${goal.title}`} onChange={event => change.mutate(event.target.value as Outcome)}>
+      {Object.entries(outcomeNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </select>
+    {change.isError && <p role="alert" className="planner-goal-meta">Could not update this goal. Try again.</p>}
+  </div>;
+}
+
 function GoalCard({ goal }: { goal: Goal }) {
   const dateLabel = goal.status === 'attention' ? 'Past target' : 'Target';
-  return <li className="planner-goal-card" data-status={goal.status}>
+  return <li className="planner-goal-card" data-status={goal.status} data-outcome={goal.outcome}>
     <div className="planner-goal-main">
       <div className="planner-goal-card-meta">
         <span className="planner-goal-meta">{goal.area}</span>
-        <span className="planner-count planner-goal-badge">{goal.status === 'attention' ? 'Past target'
+        <span className="planner-count planner-goal-badge">{goal.outcome && goal.outcome !== 'in_progress' ? outcomeNames[goal.outcome]
+          : goal.status === 'attention' ? 'Past target'
           : goal.status === 'active' && goal.cadence ? goal.cadence : statusNames[goal.status]}</span>
       </div>
       <h4><Link to={goal.path}>{goal.title}</Link></h4>
       <GoalProgress goal={goal} />
       {goal.date && <p className="planner-goal-meta">{dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></p>}
       {goal.commitment && <p className="planner-goal-meta">Audit commitment: {goal.commitment}</p>}
+      {goal.taskId && goal.outcome && <GoalOutcome goal={{ ...goal, taskId: goal.taskId, outcome: goal.outcome }} />}
     </div>
     <DetailPanel title={goal.title} trigger="View goal" triggerLabel={`View ${goal.title}`} centered>
       {close => <>
-        <p>{goal.area} · {statusNames[goal.status]}{goal.cadence ? ` · ${goal.cadence}` : ''}</p>
+        <p>{goal.area} · {goal.outcome ? outcomeNames[goal.outcome] : statusNames[goal.status]}{goal.cadence ? ` · ${goal.cadence}` : ''}</p>
         <GoalProgress goal={goal} />
         {goal.date && <p>{dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></p>}
         {goal.commitment && <p>Audit commitment: {goal.commitment}</p>}
@@ -167,10 +189,14 @@ export default function PlannerGoals() {
       periodLabel: period && labelPeriod(period, today), progress: progress(goal.current_value, goal.target_value),
     });
   }
-  for (const task of resolutions.data ?? []) goals.set(`task:${task.id}`, {
-    path: `${plannerPaths.tasks}?view=resolution&task=${encodeURIComponent(task.id)}`, title: task.title, area: 'Planner',
-    detail: 'Resolution', date: dateKey(task.due_on), status: goalStatus(task.completed_at ? 'completed' : 'active', today, dateKey(task.due_on)),
-  });
+  for (const task of resolutions.data ?? []) {
+    const outcome: Outcome = task.completed_at ? 'completed' : task.goal_status ?? 'in_progress';
+    goals.set(`task:${task.id}`, {
+      path: `${plannerPaths.tasks}?view=resolution&task=${encodeURIComponent(task.id)}`, title: task.title, area: 'Planner',
+      detail: task.notes || 'Planner goal', date: dateKey(task.due_on), taskId: task.id, outcome,
+      status: outcome === 'not_completed' ? 'attention' : goalStatus(outcome === 'completed' ? 'completed' : 'active', today, dateKey(task.due_on)),
+    });
+  }
   for (const query of commitments) for (const action of query.data ?? []) {
     const key = `${action.destination}:${action.record_id}`;
     const goal = goals.get(key);
@@ -196,10 +222,14 @@ export default function PlannerGoals() {
   const groups = statuses.map(status => ({ status, rows: matching.filter(([, goal]) => status === goal.status) }));
   const count = filter === 'all' ? matching.length : groups.find(group => group.status === filter)?.rows.length ?? 0;
   const ready = sources.every(query => query.isSuccess);
+  const clearFilters = () => { setSearch(''); setArea(''); setFilter('all'); };
   return <section className="planner-goals planner-view-stack" aria-labelledby="planner-goals-title">
-    <header className="planner-panel">
-      <h2 id="planner-goals-title">My goals</h2>
-      <p>Review goals across your workspaces. Open the original record when you’re ready to make a change.</p>
+    <header className="planner-panel planner-panel-heading planner-goal-heading">
+      <div>
+        <h2 id="planner-goals-title">My goals</h2>
+        <p>Add a Planner goal here, or review goals from Finance, Employment, and Health.</p>
+      </div>
+      <div className="planner-add-actions"><PlannerAdd goalOnly onGoalAdded={clearFilters} /></div>
     </header>
     <div className="planner-goal-controls">
       <div className="planner-goal-options" role="group" aria-label="Goal status">
@@ -216,7 +246,7 @@ export default function PlannerGoals() {
           <select id={`${controlsId}-area`} value={area} onChange={event => setArea(event.target.value as Area | '')}>
             <option value="">All areas</option>{areas.map(item => <option key={item}>{item}</option>)}
           </select></div>
-        <button type="button" className="btn-secondary" onClick={() => { setSearch(''); setArea(''); setFilter('all'); }}>
+        <button type="button" className="btn-secondary" onClick={clearFilters}>
           Clear filters
         </button>
       </div>

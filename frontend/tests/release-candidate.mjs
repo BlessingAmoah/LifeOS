@@ -597,6 +597,83 @@ try {
   assert.equal(originalStatus, 200);
   assert.equal(originalFile.immigration_checklist_id, null);
   assert.equal(originalFile.immigration_expiry, null);
+  releaseStep = 'Planner goal status';
+  const goalDate = new Date().toISOString().slice(0, 10);
+  const goals = () => request(`/planner-tasks?period=resolution&date=${goalDate}`);
+  assert.equal((await request('/planner-tasks', 'POST',
+    { period: 'resolution', date: goalDate, title: 'Release goal status', notes: '' })).status, 201);
+  const goal = (await goals()).data.find(task => task.title === 'Release goal status');
+  assert.equal(goal.goal_status, null);
+  const setGoal = (status, as = request, id = goal.id) => as(`/planner-tasks/${id}/goal-status`, 'PATCH', { status });
+  const goalState = async () => {
+    const saved = (await goals()).data.find(task => task.id === goal.id);
+    return { status: saved.goal_status, completed: Boolean(saved.completed_at) };
+  };
+  assert.equal((await setGoal('partial')).status, 204);
+  assert.deepEqual(await goalState(), { status: 'partial', completed: false });
+  assert.equal((await setGoal('not_completed', peer)).status, 404, 'Another user cannot change a goal status');
+  assert.deepEqual(await goalState(), { status: 'partial', completed: false });
+  assert.equal((await setGoal('completed')).status, 204);
+  assert.deepEqual(await goalState(), { status: null, completed: true });
+  assert.equal((await setGoal('not_completed')).status, 204);
+  assert.deepEqual(await goalState(), { status: 'not_completed', completed: false });
+  assert.equal((await setGoal('in_progress')).status, 204);
+  assert.deepEqual(await goalState(), { status: null, completed: false });
+  assert.equal((await setGoal('abandoned')).status, 400);
+  assert.equal((await request('/planner-tasks', 'POST',
+    { period: 'yearly', date: goalDate, title: 'Release yearly task', notes: '' })).status, 201);
+  const { data: yearlyTasks } = await request(`/planner-tasks?period=yearly&date=${goalDate}`);
+  const yearly = yearlyTasks.find(task => task.title === 'Release yearly task');
+  assert.equal((await setGoal('partial', request, yearly.id)).status, 404, 'Only My goals entries accept a goal status');
+  assert.equal((await setGoal('partial')).status, 204);
+  assert.equal((await request(`/planner-tasks/${goal.id}`, 'PUT',
+    { period: 'yearly', date: goalDate, title: 'Release goal status', notes: '' })).status, 204,
+  'Moving a goal out of My goals clears its status');
+  assert.ok(!(await goals()).data.some(task => task.id === goal.id));
+  for (const id of [goal.id, yearly.id]) assert.equal((await request(`/planner-tasks/${id}`, 'DELETE')).status, 204);
+  releaseStep = 'Employment promotion tracker';
+  const promotion = await request('/promotion');
+  assert.equal(promotion.status, 200);
+  assert.deepEqual(promotion.data.competencies.map(item => [item.name, item.rating]),
+    ['Technical skills', 'Scope and impact', 'Collaboration', 'Leadership'].map(name => [name, 'not_started']));
+  assert.equal((await request('/promotion')).data.competencies.length, 4, 'Starter competencies are seeded once');
+  const plan = { current_level: 'Level 59', target_level: 'Level 60', target_date: '2027-06-30',
+    evidence_since: '2026-01-01', notes: 'Release promotion plan' };
+  assert.equal((await request('/promotion/plan', 'PUT', plan)).status, 200);
+  assert.deepEqual((({ current_level, target_level, target_date, evidence_since, notes }) =>
+    ({ current_level, target_level, target_date, evidence_since, notes }))((await request('/promotion')).data.plan), plan);
+  assert.equal((await request('/promotion/plan', 'PUT', { ...plan, target_date: '2027-02-30' })).status, 400);
+  const competency = { name: 'Release architecture', rating: 'developing', evidence: 'Design review', next_step: 'Lead a design' };
+  const created = await request('/promotion/competencies', 'POST', competency);
+  assert.equal(created.status, 201);
+  assert.equal((await request('/promotion/competencies', 'POST', { ...competency, name: 'release ARCHITECTURE' })).status, 409);
+  assert.equal((await request(`/promotion/competencies/${created.data.id}`, 'PUT', { ...competency, rating: 'meeting' })).data.rating, 'meeting');
+  const peerPromotion = await peer('/promotion');
+  assert.equal(peerPromotion.status, 200);
+  assert.ok(!peerPromotion.data.competencies.some(item => item.id === created.data.id));
+  assert.notEqual(peerPromotion.data.plan.notes, plan.notes);
+  assert.equal((await peer(`/promotion/competencies/${created.data.id}`, 'PUT', competency)).status, 404);
+  assert.equal((await peer(`/promotion/competencies/${created.data.id}`, 'DELETE')).status, 404);
+  assert.equal((await request(`/promotion/competencies/${created.data.id}`, 'DELETE')).status, 204);
+  assert.ok(!(await request('/promotion')).data.competencies.some(item => item.id === created.data.id));
+  const review = { cycle: '2026 annual', effective_date: '2026-04-01', currency: 'usd', level: 'Level 59',
+    base_salary: '150000.00', merit_increase_percent: '4.50', cash_reward: '12000', stock_reward: 40000,
+    reward_rating: 'Exceeds', notes: '' };
+  const record = await request('/promotion/compensation', 'POST', review);
+  assert.equal(record.status, 201);
+  assert.deepEqual([record.data.currency, record.data.base_salary, record.data.stock_reward, record.data.merit_increase_percent],
+    ['USD', '150000.00', '40000.00', '4.50']);
+  assert.equal((await request('/promotion/compensation', 'POST', { ...review, base_salary: '-1' })).status, 400);
+  assert.equal((await request('/promotion/compensation', 'POST', { ...review, merit_increase_percent: '1000.01' })).status, 400);
+  const updated = await request(`/promotion/compensation/${record.data.id}`, 'PUT', { ...review, cash_reward: null, reward_rating: 'Meets' });
+  assert.equal(updated.status, 200);
+  assert.deepEqual([updated.data.cash_reward, updated.data.reward_rating], [null, 'Meets']);
+  assert.deepEqual((await peer('/promotion/compensation')).data, []);
+  assert.equal((await peer(`/promotion/compensation/${record.data.id}`, 'PUT', review)).status, 404);
+  assert.equal((await peer(`/promotion/compensation/${record.data.id}`, 'DELETE')).status, 404);
+  assert.equal((await request(`/promotion/compensation/${record.data.id}`, 'DELETE')).status, 204);
+  assert.deepEqual((await request('/promotion/compensation')).data, []);
+  console.log('Verified Planner goal statuses and owner-scoped promotion plans, competencies, and compensation.');
   releaseStep = 'Journal and Planner write-ups';
   await verifyJournalCandidate(frontend, origin, fixture, journalPeer);
   releaseStep = 'account export and deletion';
