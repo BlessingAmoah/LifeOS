@@ -13,7 +13,8 @@ export type GoalOutcome = 'in_progress' | 'partial' | 'completed' | 'not_complet
 // Only a goal, not a quarterly milestone, can be released.
 export type GoalResult = GoalOutcome | 'released';
 export type GoalQuarter = 1 | 2 | 3 | 4;
-export type GoalMilestone = { quarter: GoalQuarter; title: string; status: GoalOutcome };
+// Finance, Employment, and Health milestones may hold only a quarter target or a manual status override.
+export type GoalMilestone = { quarter: GoalQuarter; title: string | null; status: GoalOutcome; target?: number | null; status_manual?: boolean };
 export type Task = {
   id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;
   repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean; review_version?: string;

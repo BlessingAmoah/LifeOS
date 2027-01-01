@@ -12,6 +12,7 @@ import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { CareerGoalChip, CareerGoalSelect } from '../components/CareerGoalLink';
 import api from '../services/api';
 import { fetchHistory, isInHistoryYear } from '../utils/history';
 import './CareerFeedback.css';
@@ -19,9 +20,11 @@ import './CareerFeedback.css';
 const types = { general: 'General', performance: 'Performance review', strength: 'Strength', improvement: 'Improvement', career: 'Career' } as const;
 type FeedbackType = keyof typeof types;
 type FeedbackNote = { id: string; source: string; feedback_type: FeedbackType | null; content: string; received_date: string;
-  action_items: string[] | null; tags: string[] | null; created_at: string };
-type FeedbackForm = { source: string; feedback_type: FeedbackType; content: string; received_date: string; action_items: string; tags: string };
-type FeedbackPatch = Partial<Omit<FeedbackForm, 'action_items' | 'tags'> & { action_items: string[]; tags: string[] }>;
+  action_items: string[] | null; tags: string[] | null; career_goal_id?: string | null; created_at: string };
+type FeedbackForm = { source: string; feedback_type: FeedbackType; content: string; received_date: string; action_items: string; tags: string;
+  career_goal_id: string };
+type FeedbackPatch = Partial<Omit<FeedbackForm, 'action_items' | 'tags' | 'career_goal_id'>
+  & { action_items: string[]; tags: string[]; career_goal_id: string | null }>;
 type QuickFilter = '' | 'actions' | 'strength';
 const queryKey = (year: number | null) => ['feedback-notes', year] as const;
 const headingId = (id: string) => `feedback-title-${id}`;
@@ -45,7 +48,7 @@ function FeedbackEditor({ row, today, busy, error, onSave, onClose }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const initial: FeedbackForm = { source: row?.source ?? '', feedback_type: row?.feedback_type ?? 'general',
     content: row?.content ?? '', received_date: row ? dateOnly(row.received_date) : today,
-    action_items: row?.action_items?.join('\n') ?? '', tags: row?.tags?.join(', ') ?? '' };
+    action_items: row?.action_items?.join('\n') ?? '', tags: row?.tags?.join(', ') ?? '', career_goal_id: row?.career_goal_id ?? '' };
   const { register, handleSubmit, setFocus, formState: { errors } } = useForm<FeedbackForm>({ defaultValues: initial });
   useEffect(() => {
     const element = dialog.current;
@@ -60,7 +63,7 @@ function FeedbackEditor({ row, today, busy, error, onSave, onClose }: {
       <form className="career-feedback-stack" onSubmit={handleSubmit(data => {
         const parts = (value: string, separator: string | RegExp) => value.split(separator).map(entry => entry.trim()).filter(Boolean);
         const patch: FeedbackPatch = { ...data, source: data.source.trim(), content: data.content.trim(),
-          action_items: parts(data.action_items, /\r?\n/), tags: [...new Set(parts(data.tags, ','))] };
+          action_items: parts(data.action_items, /\r?\n/), tags: [...new Set(parts(data.tags, ','))], career_goal_id: data.career_goal_id || null };
         onSave(row ? Object.fromEntries((Object.keys(data) as (keyof FeedbackForm)[])
           .filter(key => data[key] !== initial[key]).map(key => [key, patch[key]])) : patch);
       })}>
@@ -81,6 +84,7 @@ function FeedbackEditor({ row, today, busy, error, onSave, onClose }: {
           </label>
           <label>Action items, one per line<textarea rows={3} {...register('action_items')} /></label>
           <label>Tags, comma-separated<input placeholder="e.g., communication, leadership" {...register('tags')} /></label>
+          <CareerGoalSelect current={row?.career_goal_id} {...register('career_goal_id')} />
         </fieldset>
         {error && <ErrorMessage message="Could not save your feedback. Your changes are still here." />}
         <div className="career-feedback-options">
@@ -239,6 +243,7 @@ export default function CareerFeedback({ library, year, linkedId, adding, addBut
               <span className="career-feedback-badge">{types[row.feedback_type ?? 'general'] ?? row.feedback_type}</span>
               <time dateTime={dateOnly(row.received_date)}>{format(parseISO(dateOnly(row.received_date)), 'PP')}</time>
               {!!row.action_items?.length && <span>{row.action_items.length} {row.action_items.length === 1 ? 'action item' : 'action items'}</span>}
+              <CareerGoalChip id={row.career_goal_id} />
             </div>
             {!!row.tags?.length && <div className="career-feedback-options">
               {[...new Set(row.tags)].map(value => <button key={value} type="button" className="btn-secondary"

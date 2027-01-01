@@ -214,6 +214,8 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     VALUES ($1, 'Food', 100, 'monthly', '2020-01-01')`, [user]);
   await migrate('034_link_transactions_to_accounts.sql');
   await migrate('035_add_savings_goal_allocations.sql');
+  for (const name of ['005_add_health_goals', '107_add_health_goal_periods', '025_add_financial_planning', '121_add_learning_log',
+    '129_add_goal_milestones', '132_add_automatic_goal_progress']) await migrate(`${name}.sql`);
   await migrate('043_add_statement_import_batches.sql');
   await migrate('044_add_statement_import_undo.sql');
   await migrate('045_add_statement_csv_templates.sql');

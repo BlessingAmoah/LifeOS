@@ -2,10 +2,11 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { careerGoalLink } from '../utils/careerGoalLink';
 
 const router = express.Router();
 const milestoneColumns = `id, user_id, title, milestone_type, achieved_date::text AS achieved_date,
-  description, impact, skills_gained, recognition, created_at, updated_at`;
+  description, impact, skills_gained, recognition, career_goal_id, created_at, updated_at`;
 const achievedDate = () => body('achieved_date').isString().bail()
   .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
   .customSanitizer((value: string) => value.slice(0, 10));
@@ -89,6 +90,7 @@ router.post(
     body('impact').optional().isString(),
     body('skills_gained').optional().isArray(),
     body('recognition').optional().isString(),
+    careerGoalLink(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -100,8 +102,9 @@ router.post(
       const { title, milestone_type, achieved_date, description, impact, skills_gained, recognition } = req.body;
 
       const result = await pool.query(
-        `INSERT INTO career_milestones (user_id, title, milestone_type, achieved_date, description, impact, skills_gained, recognition)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO career_milestones (user_id, title, milestone_type, achieved_date, description, impact, skills_gained, recognition,
+           career_goal_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING ${milestoneColumns}`,
         [
           req.userId,
@@ -112,6 +115,7 @@ router.post(
           impact || null,
           skills_gained || [],
           recognition || null,
+          req.body.career_goal_id ?? null,
         ]
       );
 
@@ -135,6 +139,7 @@ router.put(
     body('impact').optional().isString(),
     body('skills_gained').optional().isArray(),
     body('recognition').optional().isString(),
+    careerGoalLink(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -187,6 +192,10 @@ router.put(
       if (recognition !== undefined) {
         updates.push(`recognition = $${paramIndex++}`);
         values.push(recognition);
+      }
+      if (req.body.career_goal_id !== undefined) {
+        updates.push(`career_goal_id = $${paramIndex++}`);
+        values.push(req.body.career_goal_id);
       }
 
       if (updates.length === 0) {

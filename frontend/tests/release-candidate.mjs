@@ -729,13 +729,13 @@ try {
   assert.equal((await sourceMilestone(1, 'PUT', { title: 'Peer milestone' }, peer)).status, 404, 'Another user cannot add a milestone to my goal');
   assert.equal((await sourceMilestone(1, 'PUT', { title: 'Wrong type' }, request, 'career_goal')).status, 404, 'The goal type must match the goal');
   assert.deepEqual((await sourceMilestone(1, 'PUT', { title: '  Walk twice a week  ' })).data,
-    { quarter: 1, title: 'Walk twice a week', status: 'in_progress' });
+    { quarter: 1, title: 'Walk twice a week', status: 'in_progress', target: null, status_manual: false });
   assert.equal((await request(`/goal-milestones/health_goal/${healthGoal.data.id}/${goalYear}/1/status`, 'PATCH', { status: 'done' })).status, 400);
   assert.equal((await peer(`/goal-milestones/health_goal/${healthGoal.data.id}/${goalYear}/1/status`, 'PATCH', { status: 'completed' })).status, 404,
     'Another user cannot change my milestone status');
   assert.equal((await request(`/goal-milestones/health_goal/${healthGoal.data.id}/${goalYear}/1/status`, 'PATCH', { status: 'completed' })).status, 204);
   assert.deepEqual((await sourceMilestone(1, 'PUT', { title: 'Walk three times a week' })).data,
-    { quarter: 1, title: 'Walk three times a week', status: 'completed' }, 'Renaming keeps the status');
+    { quarter: 1, title: 'Walk three times a week', status: 'completed', target: null, status_manual: true }, 'Renaming keeps the status');
   assert.equal((await sourceMilestone(2, 'PUT', { title: 'Next year plan' }, request, 'health_goal', goalYear + 1)).status, 200);
   assert.deepEqual(await yearMilestones(), [{ goal_type: 'health_goal', quarter: 1, title: 'Walk three times a week', status: 'completed' }],
     'Milestones belong to one year');
@@ -746,6 +746,138 @@ try {
   assert.equal((await request(`/health-goals/${healthGoal.data.id}`, 'DELETE')).status, 200);
   assert.deepEqual(await yearMilestones(request, goalYear + 1), [], 'Deleting a goal deletes its milestones');
   console.log('Verified owner-scoped quarterly milestones for Finance, Employment, and Health goals.');
+  releaseStep = 'Automatic goal progress';
+  const progressDb = new Client({ connectionString: env.DATABASE_URL });
+  await progressDb.connect();
+  try {
+    const progressFor = async (id, as = request) => (await as('/goal-milestones/progress?year=2026&today=2026-12-21')).data
+      .filter(row => row.goal_id === id).map(({ quarter, status, value, target }) => ({ quarter, status, value, target }));
+    assert.equal((await request('/goal-milestones/progress?year=2026&today=2026-02-30')).status, 400);
+    const account = (as, currency) => as('/financial-accounts', 'POST', { name: `Release auto savings ${currency}`,
+      account_type: 'savings', currency, balance: '0.00', balance_as_of: '2026-01-01',
+      recurring_contribution: { amount: '300.00', frequency: 'monthly', due_date: '2026-08-10' } });
+    const [linked, euro, peerAccount] = await Promise.all([account(request, 'USD'), account(request, 'EUR'), account(peer, 'USD')]);
+    assert.equal(linked.status, 201, JSON.stringify(linked.data));
+    const autoGoal = { name: 'Release auto goal', target_amount: 4000, currency: 'USD', auto_progress: true,
+      progress_from: '2026-01-01', progress_budget_category: 'Emergency fund', progress_start_amount: 100 };
+    for (const [change, reason] of [[{ progress_from: null }, 'needs a start date'], [{ progress_budget_category: null }, 'needs a source'],
+      [{ linked_account_id: peerAccount.data.id }, 'cannot link a peer account'], [{ linked_account_id: euro.data.id }, 'needs the same currency']]) {
+      assert.equal((await request('/savings-goals', 'POST', { ...autoGoal, ...change })).status, 400, `An automatic goal ${reason}`);
+    }
+    const goal = await request('/savings-goals', 'POST', { ...autoGoal, linked_account_id: linked.data.id });
+    assert.equal(goal.status, 201);
+    assert.deepEqual([Number(goal.data.current_amount), goal.data.progress_from], [100, '2026-01-01']);
+    const entry = (date, amount, kind = 'contribution', category = 'Emergency fund', currency = 'USD') =>
+      request('/budgets/workspace/entries/savings', 'POST', { date, currency, category, account: '', amount, kind, period: null, balance: null, paid: true });
+    for (const args of [['2026-02-03', '1000.00'], ['2026-05-05', '500.00', 'contribution', 'emergency FUND'], ['2026-06-01', '100.00', 'withdrawal'],
+      ['2026-08-12', '300.00'], ['2026-09-11', '250.00'], ['2026-07-01', '999.00', 'contribution', 'Other'],
+      ['2026-07-02', '999.00', 'contribution', 'Emergency fund', 'EUR']]) assert.equal((await entry(...args)).status, 201);
+    for (const due of ['2026-08-10', '2026-09-10', '2026-10-10']) {
+      assert.equal((await request(`/financial-accounts/${linked.data.id}/payment-reminders/mark-contributed`, 'POST',
+        { payment_due_date: due })).status, 204);
+    }
+    const feed = await request(`/savings-goals/${goal.data.id}/contributions`);
+    assert.deepEqual(feed.data, [
+      { entry_on: '2026-10-10', amount: 300, source: 'upcoming', expected: null },
+      { entry_on: '2026-09-11', amount: 250, source: 'check', expected: 300 },
+      { entry_on: '2026-08-12', amount: 300, source: 'both', expected: 300 },
+      { entry_on: '2026-06-01', amount: -100, source: 'budget', expected: null },
+      { entry_on: '2026-05-05', amount: 500, source: 'budget', expected: null },
+      { entry_on: '2026-02-03', amount: 1000, source: 'budget', expected: null },
+    ], 'Budget and Upcoming contributions count once when they match within 3 days');
+    assert.equal((await peer(`/savings-goals/${goal.data.id}/contributions`)).status, 404);
+    const savedGoal = async () => (await request('/savings-goals')).data.find(item => item.id === goal.data.id);
+    assert.equal(Number((await savedGoal()).current_amount), 2350, 'The goal amount follows its contributions');
+    assert.deepEqual(await progressFor(goal.data.id), [
+      { quarter: 1, status: 'completed', value: 1000, target: 1000 }, { quarter: 2, status: 'partial', value: 400, target: 1000 },
+      { quarter: 3, status: 'partial', value: 550, target: 1000 }, { quarter: 4, status: 'in_progress', value: 300, target: 1000 },
+    ], 'Each quarter compares its contributions with a quarter of the annual target');
+    assert.deepEqual(await progressFor(goal.data.id, peer), [], 'Peers never see my goal progress');
+    const quarterPath = quarter => `/goal-milestones/savings_goal/${goal.data.id}/2026/${quarter}`;
+    assert.equal((await request(quarterPath(2), 'PUT', { title: null, target: 0 })).status, 400);
+    assert.equal((await request(quarterPath(2), 'PUT', { title: null, target: 400 })).status, 200);
+    assert.deepEqual((await progressFor(goal.data.id))[1], { quarter: 2, status: 'completed', value: 400, target: 400 },
+      'A quarter target replaces the annual share');
+    assert.equal((await request(`${quarterPath(3)}/status`, 'PATCH', { status: 'not_completed' })).status, 204, 'A status can override a quarter');
+    const manual = async () => (await request('/goal-milestones?year=2026')).data.find(row => row.goal_id === goal.data.id && row.quarter === 3);
+    assert.deepEqual([(await manual()).status, (await manual()).status_manual], ['not_completed', true]);
+    assert.equal((await request(`${quarterPath(3)}/status`, 'PATCH', { status: 'auto' })).status, 204);
+    assert.equal((await manual()).status_manual, false, 'Automatic returns the quarter to calculated progress');
+    assert.equal((await peer(`${quarterPath(3)}/status`, 'PATCH', { status: 'auto' })).status, 404);
+    assert.equal((await request(`/savings-goals/${goal.data.id}`, 'PUT', { linked_account_id: peerAccount.data.id })).status, 400);
+    assert.equal((await request(`/savings-goals/${goal.data.id}`, 'PUT', { auto_progress: false, current_amount: 3000 })).status, 200);
+    assert.equal(Number((await savedGoal()).current_amount), 3000, 'A manual goal keeps the amount I enter');
+
+    const plan = await request('/financial-plans', 'POST', { plan_type: 'major_purchase', title: 'Release manual plan', target_amount: 8000, current_amount: 0 });
+    assert.equal(plan.status, 201, JSON.stringify(plan.data));
+    await progressDb.query(`UPDATE financial_plans SET created_at = '2026-01-01' WHERE id = $1`, [plan.data.id]);
+    await progressDb.query(`UPDATE goal_amount_history SET recorded_at = '2025-12-31' WHERE goal_id = $1`, [plan.data.id]);
+    await progressDb.query(`INSERT INTO goal_amount_history (user_id, goal_type, goal_id, amount, recorded_at)
+      SELECT user_id, 'financial_plan', id, amount, at FROM financial_plans,
+        (VALUES (1500, '2026-03-20'::timestamptz), (2300, '2026-09-30')) AS v(amount, at) WHERE id = $1`, [plan.data.id]);
+    assert.deepEqual(await progressFor(plan.data.id), [
+      { quarter: 1, status: 'partial', value: 1500, target: 2000 }, { quarter: 2, status: 'not_completed', value: 0, target: 2000 },
+      { quarter: 3, status: 'partial', value: 800, target: 2000 }, { quarter: 4, status: 'in_progress', value: 0, target: 2000 },
+    ], 'Manual goals compare the amount before and after each quarter');
+
+    const health = await request('/health-goals', 'POST', { title: 'Release monthly walks', target_value: 4, unit: 'walks', period: 'monthly' });
+    assert.equal(health.status, 201, JSON.stringify(health.data));
+    await progressDb.query(`UPDATE health_goals SET created_at = '2026-01-01' WHERE id = $1`, [health.data.id]);
+    await progressDb.query(`INSERT INTO health_goal_period_progress (goal_id, period, period_start, current_value)
+      VALUES ($1, 'monthly', '2026-01-01', 4), ($1, 'monthly', '2026-02-01', 4), ($1, 'monthly', '2026-03-01', 4),
+        ($1, 'monthly', '2026-04-01', 2)`, [health.data.id]);
+    assert.deepEqual((await progressFor(health.data.id)).slice(0, 3), [
+      { quarter: 1, status: 'completed', value: 12, target: 12 }, { quarter: 2, status: 'partial', value: 2, target: 12 },
+      { quarter: 3, status: 'not_completed', value: 0, target: 12 },
+    ], 'Health goals add up what I logged in each quarter');
+    const yearly = await request('/health-goals/tracked', 'POST', { title: 'Release yearly steps', target_value: 4000, metric: 'steps', period: 'yearly' });
+    assert.equal(yearly.status, 201, JSON.stringify(yearly.data));
+    await progressDb.query(`UPDATE health_goals SET created_at = '2026-01-01' WHERE id = $1`, [yearly.data.id]);
+    await progressDb.query(`INSERT INTO health_logs (user_id, logged_on, steps) SELECT user_id, d::date, s FROM health_goals,
+      (VALUES ('2026-03-31', 500), ('2026-08-10', 700)) AS v(d, s) WHERE id = $1`, [yearly.data.id]);
+    assert.deepEqual(await progressFor(yearly.data.id), [
+      { quarter: 1, status: 'partial', value: 500, target: 1000 }, { quarter: 2, status: 'not_completed', value: 0, target: 1000 },
+      { quarter: 3, status: 'partial', value: 700, target: 1000 }, { quarter: 4, status: 'in_progress', value: 0, target: 1000 },
+    ], 'Yearly activity counts in the quarter it was logged');
+    await progressDb.query(`DELETE FROM health_logs WHERE user_id = (SELECT user_id FROM health_goals WHERE id = $1)
+      AND logged_on IN ('2026-03-31', '2026-08-10')`, [yearly.data.id]);
+    assert.equal((await request(`/health-goals/${yearly.data.id}`, 'DELETE')).status, 200);
+
+    const career = await request('/career-goals', 'POST', { title: 'Release proof goal', priority: 'high' });
+    const peerCareer = await peer('/career-goals', 'POST', { title: 'Peer proof goal', priority: 'low' });
+    assert.equal(career.status, 201);
+    await progressDb.query(`UPDATE career_goals SET created_at = '2026-01-01' WHERE id = $1`, [career.data.id]);
+    const impact = { title: 'Release linked result', description: 'Shipped the thing', date_achieved: '2026-02-10' };
+    assert.equal((await request('/impact-notes', 'POST', { ...impact, career_goal_id: peerCareer.data.id })).status, 400,
+      'Records cannot count toward another user goal');
+    const linkedImpact = await request('/impact-notes', 'POST', { ...impact, career_goal_id: career.data.id });
+    assert.equal(linkedImpact.data.career_goal_id, career.data.id);
+    const learning = { entry_type: 'course', title: 'Release linked course', status: 'done', application: 'Used it at work',
+      applied_on: '2026-08-04', career_goal_id: career.data.id };
+    assert.equal((await request('/learning-log', 'POST', { ...learning, career_goal_id: peerCareer.data.id })).status, 400);
+    const linkedLearning = await request('/learning-log', 'POST', learning);
+    assert.equal(linkedLearning.status, 201);
+    const linkedFeedback = await request('/feedback-notes', 'POST', { source: 'Manager', content: 'Great quarter', received_date: '2026-02-20',
+      career_goal_id: career.data.id });
+    assert.equal(linkedFeedback.status, 201);
+    const careerProgress = (await request('/goal-milestones/progress?year=2026&today=2026-12-21')).data
+      .filter(row => row.goal_id === career.data.id);
+    assert.deepEqual(careerProgress.map(({ quarter, status, value }) => ({ quarter, status, value })), [
+      { quarter: 1, status: 'completed', value: 2 }, { quarter: 2, status: 'not_completed', value: 0 },
+      { quarter: 3, status: 'completed', value: 1 }, { quarter: 4, status: 'in_progress', value: 0 },
+    ], 'Employment quarters count linked proof');
+    assert.deepEqual(careerProgress[0].items.map(({ kind, title }) => [kind, title]),
+      [['impact', 'Release linked result'], ['feedback', 'Manager: Great quarter']]);
+    assert.equal((await request(`/impact-notes/${linkedImpact.data.id}`, 'PUT', { career_goal_id: null })).status, 200);
+    assert.equal((await progressFor(career.data.id))[0].value, 1, 'Unlinking a record removes it from the quarter');
+    for (const path of [`/savings-goals/${goal.data.id}`, `/financial-plans/${plan.data.id}`, `/health-goals/${health.data.id}`,
+      `/career-goals/${career.data.id}`, `/impact-notes/${linkedImpact.data.id}`, `/feedback-notes/${linkedFeedback.data.id}`,
+    ]) assert.equal((await request(path, 'DELETE')).status, 200, path);
+    assert.equal((await request(`/learning-log/${linkedLearning.data.id}`, 'DELETE')).status, 204);
+    assert.equal(Number((await progressDb.query('SELECT count(*) FROM goal_amount_history WHERE goal_id = ANY($1)',
+      [[goal.data.id, plan.data.id, health.data.id]])).rows[0].count), 0, 'Deleting a goal deletes its history');
+  } finally { await progressDb.end(); }
+  console.log('Verified automatic savings contributions, quarter progress, overrides, and linked Employment proof.');
   releaseStep = 'Christian life sermon notes';
   const sermon = { title: '  Faith that endures  ', preached_on: '2026-03-08', preacher: 'Pastor Ama',
     scripture: 'Hebrews 11', series: 'Faith', content: '<h2>Point one</h2><p>Faith <strong>endures</strong>.</p>' };

@@ -23,6 +23,7 @@ import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
+import { emptySavingsGoalProgress, LinkedGoalAccount, SavingsGoalContributions, SavingsGoalSourceFields, savingsGoalProgressPayload, type SavingsGoalProgressForm } from '../components/SavingsGoalProgress';
 import UsdReport from '../components/UsdReport';
 import BudgetWorkspace, { FinanceReports, budgetGroups, budgetViews, sharedBudgetRoutes, type BudgetView, type ReportFilters } from '../components/BudgetWorkspace';
 import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
@@ -142,7 +143,7 @@ interface BudgetForm {
   description: string;
 }
 
-interface SavingsGoalForm {
+interface SavingsGoalForm extends SavingsGoalProgressForm {
   name: string;
   currency: string;
   target_amount: number;
@@ -394,6 +395,11 @@ interface SavingsGoal {
   description: string | null;
   status: 'active' | 'completed' | 'paused';
   is_emergency_fund: boolean;
+  linked_account_id: string | null;
+  auto_progress: boolean;
+  progress_budget_category: string | null;
+  progress_start_amount: string;
+  progress_from: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1061,6 +1067,7 @@ const Financial = () => {
       description: '',
       status: 'active',
       is_emergency_fund: false,
+      ...emptySavingsGoalProgress,
     },
   });
 
@@ -1194,8 +1201,13 @@ const Financial = () => {
   });
 
   // Savings goal mutations
+  const savingsGoalBody = ({ linked_account_id, auto_progress, progress_budget_category, progress_start_amount, progress_from, ...data }: Omit<SavingsGoalForm, 'currency'> & { currency?: string }) => {
+    const progress = savingsGoalProgressPayload({ linked_account_id, auto_progress, progress_budget_category, progress_start_amount, progress_from });
+    const { current_amount, ...rest } = data;
+    return { ...rest, ...(auto_progress ? {} : { current_amount }), ...progress, target_date: data.target_date || null };
+  };
   const createGoalMutation = useMutation({
-    mutationFn: (data: SavingsGoalForm) => api.post('/savings-goals', { ...data, target_date: data.target_date || null }),
+    mutationFn: (data: SavingsGoalForm) => api.post('/savings-goals', savingsGoalBody(data)),
     onSuccess: () => {
       void refreshFinance(queryClient, 'goals');
       resetGoal();
@@ -1206,7 +1218,7 @@ const Financial = () => {
 
   const updateGoalMutation = useMutation({
     mutationFn: ({ id, data: { currency: _currency, ...data } }: { id: string; data: SavingsGoalForm }) =>
-      api.put(`/savings-goals/${id}`, { ...data, target_date: data.target_date || null }),
+      api.put(`/savings-goals/${id}`, savingsGoalBody(data)),
     onSuccess: () => {
       void refreshFinance(queryClient, 'goals');
       resetGoal();
@@ -1453,6 +1465,7 @@ const Financial = () => {
       description: '',
       status: 'active',
       is_emergency_fund: false,
+      ...emptySavingsGoalProgress,
     });
   };
 
@@ -1470,6 +1483,11 @@ const Financial = () => {
     setGoalValue('description', goal.description || '');
     setGoalValue('status', goal.status);
     setGoalValue('is_emergency_fund', goal.is_emergency_fund || false);
+    setGoalValue('linked_account_id', goal.linked_account_id ?? '');
+    setGoalValue('auto_progress', !!goal.auto_progress);
+    setGoalValue('progress_budget_category', goal.progress_budget_category ?? '');
+    setGoalValue('progress_start_amount', Number(goal.progress_start_amount ?? 0));
+    setGoalValue('progress_from', goal.progress_from ?? '');
   };
 
   const onTransactionSubmit = (data: TransactionForm) => {
@@ -1594,7 +1612,8 @@ const Financial = () => {
         setShowGoalForm(false); setChooseGoalType(false); setSelectedPlan(record);
         setPlanName(name); setPlanType(record.plan_type); setIsEditing(true); setShowPlanForm(true);
       }, deletePlanMutation);
-    const amountLabel = kind === 'savings' ? 'Manual savings' : record.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress';
+    const autoGoal = kind === 'savings' && record.auto_progress;
+    const amountLabel = kind === 'savings' ? autoGoal ? 'Saved' : 'Manual savings' : record.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress';
     const outstanding = current === null ? null : financeCents(String(record.target_amount)) - financeCents(current);
     const planProgress = planPercent !== null && <progress aria-label={`${name} progress`} max={100}
       value={Math.min(100, Math.max(0, planPercent))} />;
@@ -1602,6 +1621,7 @@ const Financial = () => {
       <span className="finance-goal-badges">
         <small className="finance-goal-type">{kind === 'plan' ? `Plan: ${type}` : type}</small>
         <small className="finance-pill">{currency}</small>
+        {autoGoal && <small className="finance-pill finance-goal-auto" title="Updates automatically">⟳ Auto</small>}
         {record.status !== 'active' && <small className="finance-pill" data-status={record.status}>{record.status || 'Status not recorded'}</small>}
         {needsGoalAttention(row) && <small className="finance-pill finance-goal-attention">
           {goalDays(row) < 0 ? 'Past target date' : goalDays(row) === 0 ? 'Due today' : `Due within ${attentionWindow} days`}
@@ -1621,6 +1641,8 @@ const Financial = () => {
       {kind === 'savings' ? <SavingsProgress name={name} current={current} target={record.target_amount} />
         : planProgress}
       {record.description && <p>{record.description}</p>}
+      {kind === 'savings' && record.linked_account_id && <LinkedGoalAccount id={record.linked_account_id} />}
+      {autoGoal && <SavingsGoalContributions goalId={record.id} currency={currency} />}
       {kind === 'savings' ? <GoalAllocations goalId={record.id} currency={currency} reportingDate={reportingDate} />
         : <>
           <dl className="finance-metrics">
@@ -2607,15 +2629,18 @@ const Financial = () => {
                   {...registerGoal('target_amount', { required: true, min: 0.01 })}
                 />
               </div>
-              <div className="form-group">
-                <label>Manual current amount</label>
+              <SavingsGoalSourceFields register={registerGoal} watch={watchGoal} today={reportingDate}
+                currency={isEditing && selectedGoal ? selectedGoal.currency || 'USD' : watchGoal('currency')} />
+              {!watchGoal('auto_progress') && <div className="form-group">
+                <label htmlFor="goal-current-amount">Manual current amount</label>
                 <input
+                  id="goal-current-amount"
                   type="number"
                   step="0.01"
                   min="0"
                   {...registerGoal('current_amount', { min: 0 })}
                 />
-              </div>
+              </div>}
               <div className="form-group">
                 <label>Target date</label>
                 <input

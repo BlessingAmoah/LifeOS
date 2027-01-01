@@ -2,10 +2,11 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { careerGoalLink } from '../utils/careerGoalLink';
 
 const router = express.Router();
 const columns = `id, user_id, source, feedback_type, content, received_date::text AS received_date,
-  action_items, tags, created_at, updated_at`;
+  action_items, tags, career_goal_id, created_at, updated_at`;
 const receivedDate = () => body('received_date').optional().isString().bail()
   .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
   .customSanitizer((value: string) => value.slice(0, 10));
@@ -93,6 +94,7 @@ router.post(
     receivedDate(),
     body('action_items').optional().isArray(),
     body('tags').optional().isArray(),
+    careerGoalLink(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -104,8 +106,8 @@ router.post(
       const { source, feedback_type = 'general', content, received_date, action_items, tags } = req.body;
 
       const result = await pool.query(
-        `INSERT INTO feedback_notes (user_id, source, feedback_type, content, received_date, action_items, tags)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO feedback_notes (user_id, source, feedback_type, content, received_date, action_items, tags, career_goal_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING ${columns}`,
         [
           req.userId,
@@ -115,6 +117,7 @@ router.post(
           received_date || new Date().toISOString().split('T')[0],
           action_items || [],
           tags || [],
+          req.body.career_goal_id ?? null,
         ]
       );
 
@@ -137,6 +140,7 @@ router.put(
     receivedDate(),
     body('action_items').optional().isArray(),
     body('tags').optional().isArray(),
+    careerGoalLink(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -185,6 +189,10 @@ router.put(
       if (tags !== undefined) {
         updates.push(`tags = $${paramIndex++}`);
         values.push(tags);
+      }
+      if (req.body.career_goal_id !== undefined) {
+        updates.push(`career_goal_id = $${paramIndex++}`);
+        values.push(req.body.career_goal_id);
       }
 
       if (updates.length === 0) {

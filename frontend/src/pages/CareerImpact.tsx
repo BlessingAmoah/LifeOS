@@ -11,6 +11,7 @@ import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { CareerGoalChip, CareerGoalSelect } from '../components/CareerGoalLink';
 import api from '../services/api';
 import { fetchHistory, isInHistoryYear } from '../utils/history';
 import './CareerImpact.css';
@@ -19,10 +20,11 @@ const types = { project: 'Project', metric: 'Metric', problem_solved: 'Problem s
   recognition: 'Recognition', other: 'Other' } as const;
 type ImpactType = keyof typeof types;
 type ImpactNote = { id: string; title: string; impact_type: ImpactType | null; description: string; date_achieved: string;
-  metrics: string | null; skills_demonstrated: string[] | null; tags: string[] | null; created_at: string };
+  metrics: string | null; skills_demonstrated: string[] | null; tags: string[] | null; career_goal_id?: string | null; created_at: string };
 type ImpactForm = { title: string; impact_type: ImpactType; description: string; date_achieved: string; metrics: string;
-  skills_demonstrated: string; tags: string };
-type ImpactPatch = Partial<Omit<ImpactForm, 'skills_demonstrated' | 'tags'> & { skills_demonstrated: string[]; tags: string[] }>;
+  skills_demonstrated: string; tags: string; career_goal_id: string };
+type ImpactPatch = Partial<Omit<ImpactForm, 'skills_demonstrated' | 'tags' | 'career_goal_id'>
+  & { skills_demonstrated: string[]; tags: string[]; career_goal_id: string | null }>;
 const queryKey = (year: number | null) => ['impact-notes', year] as const;
 const headingId = (id: string) => `impact-title-${id}`;
 const triggerId = (id: string) => `impact-open-${id}`;
@@ -89,6 +91,7 @@ function ImpactDetails({ row, onClose, onEdit, onDelete, deleting }: {
       <div><h3>What you did</h3><p className="career-impact-copy">{row.description}</p></div>
       {!!row.skills_demonstrated?.length && <p><strong>Skills:</strong> {row.skills_demonstrated.join(' · ')}</p>}
       {!!row.tags?.length && <p><strong>Tags:</strong> {row.tags.join(' · ')}</p>}
+      <CareerGoalChip id={row.career_goal_id} />
       <div className="career-impact-options">
         <button type="button" className="btn-secondary" aria-expanded={drafting} aria-controls="impact-bullet-draft"
           onClick={() => { setNotice(''); setDrafting(!drafting); }}>Draft a resume bullet</button>
@@ -112,13 +115,14 @@ function ImpactEditor({ row, today, busy, error, onSave, onClose }: {
 }) {
   const initial: ImpactForm = { title: row?.title ?? '', impact_type: row?.impact_type ?? 'project',
     description: row?.description ?? '', date_achieved: row ? dateOnly(row.date_achieved) : today, metrics: row?.metrics ?? '',
-    skills_demonstrated: row?.skills_demonstrated?.join(', ') ?? '', tags: row?.tags?.join(', ') ?? '' };
+    skills_demonstrated: row?.skills_demonstrated?.join(', ') ?? '', tags: row?.tags?.join(', ') ?? '',
+    career_goal_id: row?.career_goal_id ?? '' };
   const { register, handleSubmit, formState: { errors } } = useForm<ImpactForm>({ defaultValues: initial });
   return <ImpactDialog title={row ? 'Edit impact note' : 'Add impact note'} onClose={() => { if (!busy) onClose(); }}>
     <form className="career-impact-stack" onSubmit={handleSubmit(data => {
       const parts = (value: string) => [...new Set(value.split(',').map(entry => entry.trim()).filter(Boolean))];
       const patch: ImpactPatch = { ...data, title: data.title.trim(), description: data.description.trim(), metrics: data.metrics.trim(),
-        skills_demonstrated: parts(data.skills_demonstrated), tags: parts(data.tags) };
+        skills_demonstrated: parts(data.skills_demonstrated), tags: parts(data.tags), career_goal_id: data.career_goal_id || null };
       onSave(row ? Object.fromEntries((Object.keys(data) as (keyof ImpactForm)[])
         .filter(key => data[key] !== initial[key]).map(key => [key, patch[key]])) : patch);
     })}>
@@ -140,6 +144,7 @@ function ImpactEditor({ row, today, busy, error, onSave, onClose }: {
         <label>Measured result<textarea rows={2} placeholder="e.g., Reduced median build time from 15 to 9 minutes" {...register('metrics')} /></label>
         <label>Skills, comma-separated<input placeholder="e.g., CI/CD, Performance tuning" {...register('skills_demonstrated')} /></label>
         <label>Tags, comma-separated<input placeholder="e.g., Platform, Developer experience" {...register('tags')} /></label>
+        <CareerGoalSelect current={row?.career_goal_id} {...register('career_goal_id')} />
       </fieldset>
       {error && <ErrorMessage message="Could not save your impact note. Your changes are still here." />}
       <div className="career-impact-options">
@@ -283,6 +288,7 @@ export default function CareerImpact({ library, year, linkedId, adding, addButto
             <div className="impact-header"><h3 id={headingId(row.id)} tabIndex={-1}>{row.title}</h3></div>
             <div className="career-impact-options">
               <span className="career-impact-badge">{typeLabel(row)}</span><ImpactDate value={row.date_achieved} />
+              <CareerGoalChip id={row.career_goal_id} />
             </div>
             {row.metrics?.trim() ? <p className="career-impact-result">{row.metrics}</p> : <p>No metric recorded</p>}
             {!!row.skills_demonstrated?.length && <p>{row.skills_demonstrated.join(' · ')}</p>}

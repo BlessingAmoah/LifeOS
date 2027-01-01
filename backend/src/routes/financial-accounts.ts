@@ -138,14 +138,20 @@ router.post('/:id/payment-reminders/:action', [
 ], validate, async (req: AuthRequest, res) => {
   try {
     const markPaid = req.params.action === 'mark-paid';
+    // A confirmed contribution is also recorded so savings goals linked to the account can count it.
     const { rowCount } = req.params.action === 'mark-contributed' ? await pool.query(`
-      UPDATE financial_accounts SET contribution_due_date = CASE contribution_frequency
+      WITH moved AS (UPDATE financial_accounts SET contribution_due_date = CASE contribution_frequency
         WHEN 'weekly' THEN contribution_due_date + 7
         WHEN 'biweekly' THEN contribution_due_date + 14
         WHEN 'monthly' THEN ${monthlyOccurrence('contribution_due_date', 'contribution_anchor_day')}
         END
       WHERE user_id = $1 AND id = $2 AND NOT is_archived AND contribution_due_date = $3::date
-        AND contribution_due_date <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date`,
+        AND contribution_due_date <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date
+      RETURNING contribution_amount),
+      recorded AS (INSERT INTO account_contributions (user_id, account_id, contributed_on, amount)
+        SELECT $1, $2, $3::date, contribution_amount FROM moved WHERE contribution_amount > 0
+        ON CONFLICT (account_id, contributed_on) DO NOTHING)
+      SELECT 1 FROM moved`,
     [req.userId, req.params.id, req.body.payment_due_date]) : await pool.query(`
       UPDATE financial_accounts SET
         payment_due_date = CASE WHEN $4 AND payment_repeat_day IS NOT NULL

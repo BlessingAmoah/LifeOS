@@ -17,6 +17,7 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import { financeMoney } from '../utils/finance';
 import { healthGoalPeriods, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
 import { plannerPaths } from '../utils/planner';
+import ShortHelp from '../components/ShortHelp';
 import PlannerAdd from './PlannerAdd';
 
 type SourceGoal = { id: string; title: string; status: string; target_date?: string | null;
@@ -33,8 +34,25 @@ type Goal = { path: string; title: string; area: Area; lifeArea: LifeArea | null
   taskId?: string; outcome?: GoalResult; date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string;
   year?: number | null; target?: string | null; milestones?: GoalMilestone[];
   // Base API path for this goal's Q1–Q4 milestones, and the year they belong to.
-  milestonePath?: string; milestoneYear?: number };
+  milestonePath?: string; milestoneYear?: number; quarterProgress?: QuarterProgress[]; measure?: Measure };
 type SourceMilestone = GoalMilestone & { goal_type: string; goal_id: string };
+// Calculated progress for one Finance, Employment, or Health goal quarter.
+type QuarterProgress = { goal_type: string; goal_id: string; quarter: GoalQuarter; status: Outcome | null; live: boolean;
+  value: number | null; target: number | null; start?: number | null; end?: number | null;
+  items?: { kind: string; id: string; title: string; date: string }[] };
+type Measure = { kind: 'money'; currency: string } | { kind: 'count' } | { kind: 'health'; unit: string };
+const measureHelp: Record<Measure['kind'], string> = {
+  money: 'A quarter compares the saved amount before it starts with the amount at its end. The target is a quarter of the annual goal unless you set one.',
+  count: 'A quarter counts the impact notes, learning, milestones, and feedback linked to this goal. One linked record completes it unless you set a target.',
+  health: 'A quarter adds up what you logged toward this goal during those months, against the goal target for every period in the quarter.',
+};
+const proofNames: Record<string, string> = { impact: 'Impact', learning: 'Learning', milestone: 'Milestone', feedback: 'Feedback' };
+function formatMeasure(measure: Measure | undefined, value: number) {
+  if (measure?.kind === 'money') return financeMoney(measure.currency, String(value));
+  const number = Number(value.toFixed(2)).toLocaleString();
+  if (measure?.kind === 'count') return `${number} ${value === 1 ? 'record' : 'records'}`;
+  return measure?.kind === 'health' && measure.unit ? `${number} ${measure.unit}` : number;
+}
 const goalMilestonesPath = '/goal-milestones';
 type AreaFilter = LifeArea | 'none' | '';
 const quarters = [1, 2, 3, 4] as const;
@@ -165,49 +183,104 @@ function GoalPlanEditor({ goal, taskId, onDone }: { goal: Goal; taskId: string; 
   </form>;
 }
 
-function MilestoneQuarter({ goal, basePath, quarter, milestone }: {
-  goal: Goal; basePath: string; quarter: GoalQuarter; milestone?: GoalMilestone;
-}) {
+// A manual status wins; otherwise calculated progress decides, and a plain milestone shows its own status.
+function quarterState(goal: Goal, quarter: GoalQuarter) {
+  const milestone = goal.milestones?.find(row => row.quarter === quarter);
+  const auto = goal.quarterProgress?.find(row => row.quarter === quarter);
+  const state: Outcome | 'none' = milestone?.status_manual ? milestone.status : auto?.status ?? milestone?.status ?? 'none';
+  return { milestone, auto, state, automatic: !milestone?.status_manual && !!auto?.status };
+}
+
+function QuarterProgressSummary({ goal, quarter, progress }: { goal: Goal; quarter: GoalQuarter; progress?: QuarterProgress }) {
+  const measure = goal.measure;
+  if (!progress || progress.value === null) {
+    return <p className="planner-goal-meta">{progress && !progress.live && progress.status === null && progress.target !== null
+      && progress.value === null ? 'No progress recorded for this quarter.' : 'Nothing to measure for this quarter yet.'}</p>;
+  }
+  const kind = measure?.kind ?? 'health';
+  return <div className="planner-goal-auto" data-live={progress.live || undefined}>
+    <p className="planner-goal-auto-heading">
+      <strong>{progress.live ? 'So far this quarter' : `Q${quarter} result`}</strong>
+      <ShortHelp term={`Q${quarter} progress for ${goal.title}`}>{measureHelp[kind]}</ShortHelp>
+    </p>
+    <dl>
+      <div><dt>{kind === 'count' ? 'Linked' : kind === 'money' ? 'Saved' : 'Logged'}</dt>
+        <dd>{formatMeasure(measure, progress.value)}</dd></div>
+      {progress.target !== null && <div><dt>Target</dt><dd>{formatMeasure(measure, progress.target)}</dd></div>}
+      {progress.start != null && progress.end != null && <div><dt>Start → end</dt>
+        <dd>{formatMeasure(measure, progress.start)} → {formatMeasure(measure, progress.end)}</dd></div>}
+    </dl>
+    {!!progress.items?.length && <ul className="planner-goal-proof" aria-label={`Linked records in Q${quarter}`}>
+      {progress.items.map(item => <li key={`${item.kind}:${item.id}`}>
+        <span>{proofNames[item.kind] ?? item.kind}</span> {item.title}{' '}
+        <time dateTime={item.date}>{format(parseISO(item.date), 'PP')}</time>
+      </li>)}
+    </ul>}
+  </div>;
+}
+
+function MilestoneQuarter({ goal, basePath, quarter }: { goal: Goal; basePath: string; quarter: GoalQuarter }) {
   const refresh = useGoalRefresh();
+  const { milestone, auto, state, automatic } = quarterState(goal, quarter);
+  // Finance, Employment, and Health goals calculate progress; Planner goals keep manual milestones only.
+  const measured = !!goal.quarterProgress;
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
+  const [target, setTarget] = useState('');
   const path = `${basePath}/${quarter}`;
   const label = `Q${quarter} milestone for ${goal.title}`;
   const change = useMutation({
-    mutationFn: (action: { kind: 'save'; title: string } | { kind: 'clear' } | { kind: 'status'; status: Outcome }) =>
-      action.kind === 'save' ? api.put(path, { title: action.title })
+    mutationFn: (action: { kind: 'save'; title: string; target: string } | { kind: 'clear' } | { kind: 'status'; status: Outcome | 'auto' }) =>
+      action.kind === 'save' ? api.put(path, measured
+        ? { title: action.title || null, target: action.target ? Number(action.target) : null } : { title: action.title })
         : action.kind === 'clear' ? api.delete(path) : api.patch(`${path}/status`, { status: action.status }),
     onSuccess: async (_, action) => { await refresh(); if (action.kind !== 'status') setEditing(false); },
   });
   const id = useId();
   const pendingStatus = change.isPending && change.variables.kind === 'status' ? change.variables.status : undefined;
-  return <div className="planner-goal-quarter" data-milestone={milestone?.status ?? 'none'}>
+  const canSave = title.trim() || (measured && Number(target) > 0);
+  const statusValue = pendingStatus ?? (measured && !milestone?.status_manual ? 'auto' : milestone?.status ?? 'in_progress');
+  return <div className="planner-goal-quarter" data-milestone={state}>
     <h4>Q{quarter} milestone</h4>
+    {measured && <QuarterProgressSummary goal={goal} quarter={quarter} progress={auto} />}
     {editing ? <form className="planner-goal-milestone-form" onSubmit={event => {
       event.preventDefault();
-      if (title.trim()) change.mutate({ kind: 'save', title: title.trim() });
+      if (canSave) change.mutate({ kind: 'save', title: title.trim(), target });
     }}>
-      <label htmlFor={`${id}-title`} className="visually-hidden">{label}</label>
-      <input id={`${id}-title`} value={title} maxLength={200} required autoFocus disabled={change.isPending}
-        onChange={event => setTitle(event.target.value)} />
+      <label htmlFor={`${id}-title`} className={measured ? undefined : 'visually-hidden'}>
+        {measured ? <>Milestone <span className="planner-goal-meta">(optional)</span><span className="visually-hidden"> {label}</span></> : label}
+      </label>
+      <input id={`${id}-title`} value={title} maxLength={200} required={!measured} autoFocus disabled={change.isPending}
+        aria-label={label} onChange={event => setTitle(event.target.value)} />
+      {measured && <>
+        <label htmlFor={`${id}-target`}>Quarter target <span className="planner-goal-meta">(optional)</span></label>
+        <input id={`${id}-target`} type="number" inputMode="decimal" min={0.01} step="any" value={target}
+          aria-label={`Q${quarter} target for ${goal.title}`} placeholder={auto?.target != null && !milestone?.target
+            ? String(auto.target) : undefined} disabled={change.isPending} onChange={event => setTarget(event.target.value)} />
+      </>}
       <div className="planner-goal-inline-actions">
-        <button type="submit" className="btn-primary" disabled={change.isPending || !title.trim()} aria-label={`Save ${label}`}>Save</button>
+        <button type="submit" className="btn-primary" disabled={change.isPending || !canSave} aria-label={`Save ${label}`}>Save</button>
         {milestone && <button type="button" className="btn-secondary" disabled={change.isPending} aria-label={`Clear ${label}`}
           onClick={() => change.mutate({ kind: 'clear' })}>Clear</button>}
         <button type="button" className="btn-secondary" disabled={change.isPending} onClick={() => { change.reset(); setEditing(false); }}>Cancel</button>
       </div>
     </form> : <>
-      <p className="planner-goal-quarter-title">{milestone?.title ?? 'No milestone yet.'}</p>
-      {milestone && <div className="planner-goal-outcome">
+      <p className="planner-goal-quarter-title">{milestone?.title || (measured ? 'No milestone note.' : 'No milestone yet.')}</p>
+      {measured && milestone?.target != null && <p className="planner-goal-meta">Quarter target: {formatMeasure(goal.measure, milestone.target)}</p>}
+      {(milestone || measured) && <div className="planner-goal-outcome">
         <label htmlFor={`${id}-status`}>Status</label>
-        <select id={`${id}-status`} value={pendingStatus ?? milestone.status} disabled={change.isPending}
+        <select id={`${id}-status`} value={statusValue} disabled={change.isPending}
           aria-label={`Q${quarter} milestone status for ${goal.title}`}
-          onChange={event => change.mutate({ kind: 'status', status: event.target.value as Outcome })}>
+          onChange={event => change.mutate({ kind: 'status', status: event.target.value as Outcome | 'auto' })}>
+          {measured && <option value="auto">Automatic{auto?.status ? ` (${outcomeNames[auto.status]})` : ''}</option>}
           {Object.entries(outcomeNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
         </select>
       </div>}
-      <button type="button" className="btn-secondary" aria-label={`${milestone ? 'Edit' : 'Add'} ${label}`}
-        onClick={() => { change.reset(); setTitle(milestone?.title ?? ''); setEditing(true); }}>{milestone ? 'Edit' : 'Add milestone'}</button>
+      {automatic && <p className="planner-goal-meta">Marked automatically.</p>}
+      <button type="button" className="btn-secondary" aria-label={`${milestone?.title || milestone?.target ? 'Edit' : 'Add'} ${label}`}
+        onClick={() => {
+          change.reset(); setTitle(milestone?.title ?? ''); setTarget(milestone?.target == null ? '' : String(milestone.target)); setEditing(true);
+        }}>{milestone?.title || milestone?.target ? 'Edit' : measured ? 'Add note or target' : 'Add milestone'}</button>
     </>}
     {change.isError && <p role="alert" className="planner-goal-meta">Could not update this milestone. Try again.</p>}
   </div>;
@@ -224,16 +297,21 @@ function QuarterStrip({ goal, basePath, today }: { goal: Goal; basePath: string;
   const currentQuarter = Math.ceil(Number(today.slice(5, 7)) / 3);
   const stripYear = goal.milestoneYear ?? goal.year ?? currentYear;
   const isCurrent = (item: GoalQuarter) => item === currentQuarter && stripYear === currentYear;
-  const milestoneFor = (item: GoalQuarter) => goal.milestones?.find(row => row.quarter === item);
+  const describe = (item: GoalQuarter) => {
+    const { milestone, auto, state, automatic } = quarterState(goal, item);
+    if (state === 'none') return milestone?.title || 'not set';
+    const measured = automatic && auto?.value != null
+      ? ` automatically, ${formatMeasure(goal.measure, auto.value)}${auto.target != null ? ` of ${formatMeasure(goal.measure, auto.target)}` : ''}` : '';
+    return `${milestone?.title || 'not set'}, ${outcomeNames[state]}${measured}`;
+  };
   return <>
     <ol className="planner-goal-qstrip" aria-label={`Quarterly milestones for ${goal.title}`}>
       {quarters.map(item => {
-        const milestone = milestoneFor(item);
-        const state = milestone?.status ?? 'none';
+        const { state, automatic } = quarterState(goal, item);
         return <li key={item}>
           <button type="button" className="planner-goal-q" data-milestone={state} data-current={isCurrent(item) || undefined}
-            aria-haspopup="dialog" aria-label={`Q${item} milestone for ${goal.title}: ${milestone
-              ? `${milestone.title}, ${outcomeNames[milestone.status]}` : 'not set'}${isCurrent(item) ? ' (this quarter)' : ''}`}
+            data-automatic={automatic || undefined} aria-haspopup="dialog"
+            aria-label={`Q${item} milestone for ${goal.title}: ${describe(item)}${isCurrent(item) ? ' (this quarter)' : ''}`}
             onClick={event => {
               event.currentTarget.focus({ preventScroll: true });
               setQuarter(item);
@@ -252,11 +330,11 @@ function QuarterStrip({ goal, basePath, today }: { goal: Goal; basePath: string;
         <p className="planner-goal-meta">{lifeAreaName(goal.lifeArea)} · {stripYear}</p>
         <div className="planner-goal-options planner-goal-quarter-switch" role="group" aria-label="Quarter">
           {quarters.map(item => <button key={item} type="button" className="btn-secondary" aria-pressed={item === quarter}
-            data-milestone={milestoneFor(item)?.status ?? 'none'} onClick={() => setQuarter(item)}>
+            data-milestone={quarterState(goal, item).state} onClick={() => setQuarter(item)}>
             Q{item}{isCurrent(item) && <span className="visually-hidden"> (this quarter)</span>}
           </button>)}
         </div>
-        <MilestoneQuarter key={quarter} goal={goal} basePath={basePath} quarter={quarter} milestone={milestoneFor(quarter)} />
+        <MilestoneQuarter key={quarter} goal={goal} basePath={basePath} quarter={quarter} />
       </div>}
     </dialog>
   </>;
@@ -332,6 +410,9 @@ export default function PlannerGoals() {
     fetchPagedGoals<HealthGoal>('/health-goals', signal, today) });
   const sourceMilestones = useQuery({ queryKey: ['goal-milestones', goalYear], queryFn: ({ signal }) =>
     api.get<SourceMilestone[]>(goalMilestonesPath, { signal, params: { year: goalYear } }).then(response => response.data) });
+  const quarterProgress = useQuery({ queryKey: ['goal-milestones', goalYear, 'progress', today], queryFn: ({ signal }) =>
+    api.get<QuarterProgress[]>(`${goalMilestonesPath}/progress`, { signal, params: { year: goalYear, today } })
+      .then(response => response.data) });
   const resolutions = usePlannerTasks('resolution', today);
   const commitments = useQueries({ queries: [`Q${quarter}/${year}`, quarter === 1 ? `Q4/${year - 1}` : `Q${quarter - 1}/${year}`].map(period => ({
     queryKey: ['commitment-actions', period],
@@ -343,7 +424,7 @@ export default function PlannerGoals() {
     path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(goal.id)}&goalType=savings`, title: goal.name,
     area: 'Finance', lifeArea: 'finance', detail: `Saved: ${financeMoney(goal.currency, goal.current_amount)} of ${financeMoney(goal.currency, goal.target_amount)}`,
     status: goalStatus(goal.status, today, dateKey(goal.target_date)), date: dateKey(goal.target_date),
-    progress: progress(goal.current_amount, goal.target_amount),
+    progress: progress(goal.current_amount, goal.target_amount), measure: { kind: 'money', currency: goal.currency },
   });
   for (const plan of plans.data ?? []) {
     if (plan.status === 'cancelled') continue;
@@ -352,7 +433,7 @@ export default function PlannerGoals() {
       path: `/dashboard/finance?view=goals&goal=${encodeURIComponent(plan.id)}&goalType=plan`, title: plan.title,
       area: 'Finance', lifeArea: 'finance', detail: `${plan.plan_type === 'debt_payoff' ? 'Paid down' : 'Recorded progress'}: ${amount} of ${financeMoney('USD', plan.target_amount)}`,
       status: goalStatus(plan.status, today, dateKey(plan.target_date)), date: dateKey(plan.target_date),
-      progress: progress(plan.current_amount, plan.target_amount),
+      progress: progress(plan.current_amount, plan.target_amount), measure: { kind: 'money', currency: 'USD' },
     });
   }
   const abandoned = new Set((career.data ?? []).filter(goal => goal.status === 'abandoned').map(goal => `career_goal:${goal.id}`));
@@ -361,7 +442,7 @@ export default function PlannerGoals() {
     goals.set(`career_goal:${goal.id}`, {
       path: `/dashboard/employment?view=goals&record=${encodeURIComponent(goal.id)}`, title: goal.title,
       area: 'Employment', lifeArea: 'career', detail: 'Career goal', date: dateKey(goal.target_date),
-      status: goalStatus(goal.status, today, dateKey(goal.target_date)),
+      status: goalStatus(goal.status, today, dateKey(goal.target_date)), measure: { kind: 'count' },
     });
   }
   for (const goal of health.data ?? []) {
@@ -376,6 +457,7 @@ export default function PlannerGoals() {
       date: period ? undefined : dateKey(goal.target_date),
       status: goalStatus(goal.status, today, period ? undefined : dateKey(goal.target_date)),
       periodLabel: period && labelPeriod(period, today), progress: progress(goal.current_value, goal.target_value),
+      measure: { kind: 'health', unit: goal.unit ?? '' },
     });
   }
   for (const task of resolutions.data ?? []) {
@@ -408,13 +490,15 @@ export default function PlannerGoals() {
     goal.milestonePath = `${goalMilestonesPath}/${type}/${id}/${goalYear}`;
     goal.milestoneYear = goalYear;
     goal.milestones = (sourceMilestones.data ?? []).filter(row => row.goal_type === type && row.goal_id === id)
-      .map(({ quarter, title, status }) => ({ quarter, title, status }));
+      .map(({ quarter, title, status, target, status_manual }) => ({ quarter, title, status, target, status_manual }));
+    goal.quarterProgress = (quarterProgress.data ?? []).filter(row => row.goal_type === type && row.goal_id === id);
   }
   const sources = [savings, plans, career, health, resolutions, ...commitments];
   const namedSources = [
     { label: 'savings goals', query: savings }, { label: 'financial plans', query: plans },
     { label: 'employment goals', query: career }, { label: 'health goals', query: health },
     { label: 'resolutions', query: resolutions }, { label: 'quarterly milestones', query: sourceMilestones },
+    { label: 'quarter progress', query: quarterProgress },
     ...commitments.map((query, index) => ({ label: `${index ? 'previous' : 'current'} quarter Audit commitments`, query })),
   ];
   const term = search.trim().toLowerCase();

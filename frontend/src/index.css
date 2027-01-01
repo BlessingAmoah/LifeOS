@@ -202,3 +202,5 @@ details > summary {
     font-size: 1rem;
   }
 }
+
+.career-goal-link-chip { display: inline-flex; align-items: center; max-width: 100%; padding: .1rem .55rem; border-radius: 999px; background: var(--info-bg); color: var(--link); font-size: .8rem; font-weight: 600; overflow-wrap: anywhere; }

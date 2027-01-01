@@ -339,7 +339,13 @@ try {
     const goalsRequests = [];
     const sourceMilestones = [];
     const milestoneWrites = [];
+    const statusWrites = [];
+    const strengthProgress = quarter => ({ goal_type: 'health_goal', goal_id: 'strength', quarter,
+      status: quarter === 3 ? 'partial' : quarter === 4 ? 'in_progress' : null, live: quarter === 4,
+      value: quarter === 3 ? 30 : quarter === 4 ? 20 : null, target: 39 });
     let savedAmount = '25';
+    let savingsProgress = {};
+    const savingsWrites = [];
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
     await page.route('**/api/**', route => {
       const request = route.request();
@@ -347,8 +353,24 @@ try {
       if (['/financial-plans', '/savings-goals', '/career-goals', '/health-goals'].includes(path)) goalsRequests.push(path);
       if (path === '/financial-plans' && plansUnavailable) return route.fulfill({ status: 503, json: { error: 'Synthetic source failure' } });
       if (path === `/savings-goals/${savings}` && request.method() === 'PUT') {
-        savedAmount = String(request.postDataJSON().current_amount);
+        const body = request.postDataJSON();
+        savingsWrites.push(body);
+        if (body.current_amount !== undefined) savedAmount = String(body.current_amount);
+        savingsProgress = { linked_account_id: body.linked_account_id, auto_progress: body.auto_progress,
+          progress_budget_category: body.progress_budget_category, progress_start_amount: String(body.progress_start_amount),
+          progress_from: body.progress_from };
+        if (body.auto_progress) savedAmount = '60';
         return route.fulfill({ status: 204 });
+      }
+      if (path.startsWith('/goal-milestones/') && request.method() === 'PATCH') {
+        const [goal_type, goal_id, , quarter] = path.split('/').slice(2);
+        const { status } = request.postDataJSON();
+        statusWrites.push(`${quarter}:${status}`);
+        const existing = sourceMilestones.find(row => row.goal_id === goal_id && row.quarter === Number(quarter));
+        const milestone = { quarter: Number(quarter), title: existing?.title ?? null, target: existing?.target ?? null,
+          status: status === 'auto' ? 'in_progress' : status, status_manual: status !== 'auto' };
+        if (existing) Object.assign(existing, milestone); else sourceMilestones.push({ ...milestone, goal_type, goal_id });
+        return route.fulfill({ json: milestone });
       }
       if (path.startsWith('/goal-milestones/') && request.method() === 'PUT') {
         const [goal_type, goal_id, , quarter] = path.split('/').slice(2);
@@ -377,6 +399,7 @@ try {
       const entries = {
         '/profiles': {},
         '/goal-milestones': sourceMilestones,
+        '/goal-milestones/progress': [1, 2, 3, 4].map(strengthProgress),
         '/stewardship/growth/personal_growth': { reflection_count: growth.length },
         '/stewardship/growth/personal_growth/reflections': growth,
         '/stewardship/growth/christian_life': { reflection_count: 1 },
@@ -386,7 +409,12 @@ try {
         [`/journal/entries/${secondEntry}`]: { ...record, id: secondEntry, title: 'Other entry' },
         '/documents/folders': [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
         [`/documents/folders/${folder}/path`]: [{ id: folder, name: 'Fixture documents', parent_folder_id: null }],
-        '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: savedAmount, target_amount: '100', status: 'active' }],
+        '/savings-goals': [{ id: savings, name: 'Emergency reserve', currency: 'USD', current_amount: savedAmount, target_amount: '100', status: 'active', ...savingsProgress }],
+        '/financial-accounts': [{ id: 'reserve-account', name: 'Reserve savings', account_type: 'savings', currency: 'USD', institution_name: 'Fixture Bank', is_archived: false },
+          { id: 'euro-account', name: 'Euro savings', account_type: 'savings', currency: 'EUR', institution_name: null, is_archived: false }],
+        '/savings-goals/progress-sources': { budget_categories: [{ category: 'Emergency', currency: 'USD' }, { category: 'Travel', currency: 'EUR' }] },
+        [`/savings-goals/${savings}/contributions`]: [{ entry_on: '2026-12-15', amount: 25, source: 'check', expected: 30 },
+          { entry_on: '2026-12-01', amount: 35, source: 'both', expected: 35 }],
         '/career-goals': [{ id: 'renew', title: 'Renew certification', status: 'active', target_date: '2026-12-18' },
           { id: 'portfolio', title: 'Publish portfolio', status: 'active', target_date: '2025-10-01' }],
         '/health-goals': [
@@ -607,7 +635,25 @@ try {
     await strengthDrawer.getByText('Three sessions a week', { exact: true }).waitFor();
     assert.deepEqual(milestoneWrites, ['/goal-milestones/health_goal/strength/2026/4'], 'Health goals save Q1–Q4 milestones for the shown year');
     await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
-    await strength.getByRole('button', { name: /^Q4 milestone for Strength sessions: Three sessions a week, In progress/ }).waitFor();
+    await strength.getByRole('button', { name: /^Q4 milestone for Strength sessions: Three sessions a week, In progress automatically, 20 sessions of 39 sessions/ }).waitFor();
+    const q3 = strength.getByRole('button', { name: 'Q3 milestone for Strength sessions: not set, Partial automatically, 30 sessions of 39 sessions' });
+    assert.equal(await q3.getAttribute('data-milestone'), 'partial', 'Past quarters are marked from logged progress');
+    assert.equal(await q3.getAttribute('data-automatic'), 'true');
+    assert.equal(await strength.getByRole('button', { name: 'Q1 milestone for Strength sessions: not set' }).getAttribute('data-milestone'), 'none');
+    await q3.click();
+    await strengthDrawer.getByText('Q3 result').waitFor();
+    await strengthDrawer.getByRole('button', { name: 'About Q3 progress for Strength sessions' }).waitFor();
+    const q3Status = strengthDrawer.getByRole('combobox', { name: 'Q3 milestone status for Strength sessions' });
+    assert.equal(await q3Status.inputValue(), 'auto');
+    await q3Status.selectOption('completed');
+    await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
+    const q3Manual = strength.getByRole('button', { name: 'Q3 milestone for Strength sessions: not set, Completed' });
+    assert.equal(await q3Manual.getAttribute('data-automatic'), null, 'A manual status overrides the calculated one');
+    await q3Manual.click();
+    await q3Status.selectOption('auto');
+    await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
+    await q3.waitFor();
+    assert.deepEqual(statusWrites, ['3:completed', '3:auto']);
     assert.equal(await strength.getByRole('link', { name: 'Strength sessions', exact: true }).getAttribute('href'),
       '/dashboard/health?view=goals&goal=strength');
     assert.equal(await goals.getByRole('button', { name: /^View / }).count(), 0, 'The linked title opens a goal; no duplicate View goal panel');
@@ -651,6 +697,45 @@ try {
     await page.locator('input[name="current_amount"]').fill('40');
     await page.getByRole('button', { name: 'Update goal', exact: true }).click();
     await highlighted.getByText(/^Manual savings: \$40\.00/).waitFor();
+    await highlighted.getByRole('button', { name: 'Actions for Emergency reserve' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Emergency reserve' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    const linkedAccount = page.getByRole('combobox', { name: 'Linked account' });
+    assert.deepEqual(await linkedAccount.locator('option').allTextContents(), ['No linked account', 'Reserve savings (Fixture Bank)'],
+      'Only accounts in the goal currency can be linked');
+    await linkedAccount.selectOption({ label: 'Reserve savings (Fixture Bank)' });
+    await page.getByRole('checkbox', { name: 'Update automatically' }).check();
+    assert.equal(await page.locator('input[name="current_amount"]').count(), 0, 'Automatic goals hide the manual amount');
+    assert.deepEqual(await page.getByRole('combobox', { name: 'Budget savings category' }).locator('option').allTextContents(),
+      ['Linked account only', 'Emergency']);
+    await page.getByRole('combobox', { name: 'Budget savings category' }).selectOption('Emergency');
+    await page.getByLabel('Starting amount').fill('10');
+    await page.getByLabel('Count contributions from').fill('2026-11-01');
+    await page.getByRole('button', { name: 'Update goal', exact: true }).click();
+    await highlighted.getByText(/^Saved: \$60\.00/).waitFor();
+    const autoWrite = savingsWrites.at(-1);
+    assert.equal(autoWrite.current_amount, undefined, 'Automatic goals do not send a manual amount');
+    assert.deepEqual([autoWrite.linked_account_id, autoWrite.auto_progress, autoWrite.progress_budget_category,
+      autoWrite.progress_start_amount, autoWrite.progress_from], ['reserve-account', true, 'Emergency', 10, '2026-11-01']);
+    await highlighted.getByText('⟳ Auto').waitFor();
+    await highlighted.locator('.finance-record-trigger').click();
+    const reserveDetails = page.getByRole('dialog', { name: 'Emergency reserve' });
+    await reserveDetails.getByText('Linked account: Reserve savings').waitFor();
+    await reserveDetails.getByRole('button', { name: 'Show contributions' }).click();
+    const feed = reserveDetails.getByRole('list', { name: 'Contributions counted toward this goal' });
+    await feed.getByRole('listitem').nth(1).waitFor();
+    assert.deepEqual(await feed.getByRole('listitem').allInnerTexts().then(rows => rows.map(row => row.replace(/\s+/g, ' ').trim())),
+      ['Dec 15, 2026 Check amountⓘ $25.00', 'Dec 1, 2026 Upcoming + Budget $35.00']);
+    await feed.getByRole('button', { name: 'About contribution on 2026-12-15' }).click();
+    await feed.getByRole('tooltip').getByText('Upcoming expected $30.00; the Budget entry amount is counted.').waitFor();
+    await reserveDetails.getByRole('button', { name: 'Close details' }).click();
+    await highlighted.getByRole('button', { name: 'Actions for Emergency reserve' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Emergency reserve' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('checkbox', { name: 'Update automatically' }).uncheck();
+    await page.locator('input[name="current_amount"]').fill('40');
+    await page.getByRole('button', { name: 'Update goal', exact: true }).click();
+    await highlighted.getByText(/^Manual savings: \$40\.00/).waitFor();
+    assert.deepEqual([savingsWrites.at(-1).auto_progress, savingsWrites.at(-1).progress_from, savingsWrites.at(-1).linked_account_id],
+      [false, null, 'reserve-account'], 'Turning automatic progress off keeps the linked account');
     await page.goBack();
     await goals.getByText(/Saved: \$40\.00 of \$100\.00/).waitFor();
     await page.reload();

@@ -2,10 +2,11 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
+import { careerGoalLink } from '../utils/careerGoalLink';
 
 const router = express.Router();
 const columns = `id, user_id, title, description, impact_type, metrics, date_achieved::text AS date_achieved,
-  skills_demonstrated, tags, created_at, updated_at`;
+  skills_demonstrated, tags, career_goal_id, created_at, updated_at`;
 const achievedDate = () => body('date_achieved').optional().isString().bail()
   .isISO8601({ strict: true }).matches(/^\d{4}-\d{2}-\d{2}(?:$|[T ])/).bail()
   .customSanitizer((value: string) => value.slice(0, 10));
@@ -83,6 +84,7 @@ router.post(
     achievedDate(),
     body('skills_demonstrated').optional().isArray(),
     body('tags').optional().isArray(),
+    careerGoalLink(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -94,8 +96,9 @@ router.post(
       const { title, description, impact_type = 'project', metrics, date_achieved, skills_demonstrated, tags } = req.body;
 
       const result = await pool.query(
-        `INSERT INTO impact_notes (user_id, title, description, impact_type, metrics, date_achieved, skills_demonstrated, tags)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO impact_notes (user_id, title, description, impact_type, metrics, date_achieved, skills_demonstrated, tags,
+           career_goal_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING ${columns}`,
         [
           req.userId,
@@ -106,6 +109,7 @@ router.post(
           date_achieved || new Date().toISOString().split('T')[0],
           skills_demonstrated || [],
           tags || [],
+          req.body.career_goal_id ?? null,
         ]
       );
 
@@ -129,6 +133,7 @@ router.put(
     achievedDate(),
     body('skills_demonstrated').optional().isArray(),
     body('tags').optional().isArray(),
+    careerGoalLink(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -181,6 +186,10 @@ router.put(
       if (tags !== undefined) {
         updates.push(`tags = $${paramIndex++}`);
         values.push(tags);
+      }
+      if (req.body.career_goal_id !== undefined) {
+        updates.push(`career_goal_id = $${paramIndex++}`);
+        values.push(req.body.career_goal_id);
       }
 
       if (updates.length === 0) {

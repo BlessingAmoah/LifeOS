@@ -76,6 +76,8 @@ try {
           return route.fulfill({ status: 201, json: saved });
         }
         const fixtures = { '/profiles': {}, '/prayer-requests': prayers, '/learning-log': learning,
+          '/career-goals': [{ id: 'lead-goal', title: 'Lead the platform team', status: 'active' },
+            { id: 'old-goal', title: 'Dropped goal', status: 'abandoned' }],
           '/sermon-notes': sermons.map(({ content: _content, ...summary }) => summary),
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 } };
         return route.fulfill({ json: fixtures[path] ?? [] });
@@ -195,7 +197,8 @@ try {
       await entry.getByRole('button', { name: 'Save entry' }).click();
       await log.getByText('Applied Dec 21, 2026:').waitFor();
       assert.deepEqual(writes.at(-1)[2], { entry_type: 'course', title: 'Writing for clarity', source: '', status: 'in_progress',
-        progress: 'Module 4 of 9', key_lesson: '', application: 'Rewrote the weekly update.', applied_on: '2026-12-21' });
+        progress: 'Module 4 of 9', key_lesson: '', application: 'Rewrote the weekly update.', applied_on: '2026-12-21',
+        career_goal_id: null });
       const course = log.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Writing for clarity' }) });
       await course.getByText('Course · In progress · Module 4 of 9').waitFor();
       assert.equal(await course.locator('.growth-status').textContent(), 'Applied');
@@ -211,7 +214,7 @@ try {
       const learningMenu = page.getByRole('dialog', { name: 'Actions for Negotiation basics' });
       await learningMenu.getByRole('button', { name: 'Mark in progress' }).click();
       await expectWrite(writes, ['PUT', '/learning-log/planned-lesson', { entry_type: 'lesson', title: 'Negotiation basics', source: '',
-        status: 'in_progress', progress: '', key_lesson: '', application: '', applied_on: null }]);
+        status: 'in_progress', progress: '', key_lesson: '', application: '', applied_on: null, career_goal_id: null }]);
       await planned.locator('.growth-status', { hasText: 'In progress' }).waitFor();
       await planned.getByRole('button', { name: 'Actions for Negotiation basics' }).click();
       await learningMenu.getByRole('button', { name: 'Mark applied' }).click();
@@ -221,6 +224,15 @@ try {
       await planned.locator('.growth-status', { hasText: 'Applied' }).waitFor();
       await chips.getByRole('button', { name: 'Applied (2)' }).click();
       await chips.getByRole('button', { name: 'All (2)' }).click();
+      await planned.getByRole('button', { name: 'Actions for Negotiation basics' }).click();
+      await learningMenu.getByRole('button', { name: 'Edit entry' }).click();
+      const goalPicker = learningMenu.getByLabel('Counts toward goal');
+      assert.deepEqual(await goalPicker.locator('option').allTextContents(), ['No goal', 'Lead the platform team'],
+        'Abandoned career goals cannot be newly linked');
+      await goalPicker.selectOption({ label: 'Lead the platform team' });
+      await learningMenu.getByRole('button', { name: 'Save changes' }).click();
+      await planned.locator('.career-goal-link-chip', { hasText: 'Lead the platform team' }).waitFor();
+      assert.equal(writes.at(-1)[2].career_goal_id, 'lead-goal');
       await page.getByRole('group', { name: 'Reflection layout' }).getByRole('button', { name: 'Grid' }).click();
       assert.equal(await log.locator('ul.growth-log-list').first().getAttribute('data-layout'), 'grid');
       if (shots) await log.screenshot({ path: `${shots}/learning-log-grid-${width}-${scheme}.png` });

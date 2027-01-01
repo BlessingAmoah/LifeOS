@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
 import CardActions from '../components/CardActions';
+import { CareerGoalChip, CareerGoalSelect } from '../components/CareerGoalLink';
 import ConfirmButton from '../components/ConfirmButton';
 import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
@@ -14,11 +15,11 @@ type EntryType = keyof typeof types;
 type Status = keyof typeof statuses;
 export type LearningEntry = {
   id: string; entry_type: EntryType; title: string; source: string; status: Status; progress: string;
-  key_lesson: string; application: string; applied_on: string | null;
+  key_lesson: string; application: string; applied_on: string | null; career_goal_id: string | null;
 };
 type Draft = Omit<LearningEntry, 'id'>;
 export const learningLogKey = ['learning-log'] as const;
-const blankEntry: Draft = { entry_type: 'book', title: '', source: '', status: 'planned', progress: '', key_lesson: '', application: '', applied_on: null };
+const blankEntry: Draft = { entry_type: 'book', title: '', source: '', status: 'planned', progress: '', key_lesson: '', application: '', applied_on: null, career_goal_id: null };
 const showDate = (value: string) => format(parseISO(value), 'PP');
 
 function LearningForm({ entry, onDone }: { entry?: LearningEntry; onDone: () => void }) {
@@ -27,7 +28,7 @@ function LearningForm({ entry, onDone }: { entry?: LearningEntry; onDone: () => 
   const today = useLocalCalendarDate();
   const [draft, setDraft] = useState<Draft>(() => entry ? {
     entry_type: entry.entry_type, title: entry.title, source: entry.source, status: entry.status, progress: entry.progress,
-    key_lesson: entry.key_lesson, application: entry.application, applied_on: entry.applied_on,
+    key_lesson: entry.key_lesson, application: entry.application, applied_on: entry.applied_on, career_goal_id: entry.career_goal_id ?? null,
   } : blankEntry);
   const applied = draft.application.trim() !== '';
   const save = useMutation({
@@ -65,6 +66,8 @@ function LearningForm({ entry, onDone }: { entry?: LearningEntry; onDone: () => 
     {applied && <div className="growth-log-fields"><div><label htmlFor={`${id}-applied`}>Applied on</label>
       <input id={`${id}-applied`} type="date" min="1900-01-01" max="9998-12-31" value={draft.applied_on ?? today}
         onChange={set('applied_on')} /></div></div>}
+    <CareerGoalSelect current={entry?.career_goal_id} value={draft.career_goal_id ?? ''}
+      onChange={event => setDraft(value => ({ ...value, career_goal_id: event.target.value || null }))} />
     <div className="growth-actions">
       <button type="submit" className="btn-primary" disabled={save.isPending || !draft.title.trim()}>
         {save.isPending ? 'Saving…' : entry ? 'Save changes' : 'Save entry'}</button>
@@ -77,7 +80,7 @@ function LearningForm({ entry, onDone }: { entry?: LearningEntry; onDone: () => 
 const stateLabels = { planned: 'Planned', in_progress: 'In progress', done: 'Completed', applied: 'Applied' } as const;
 type State = keyof typeof stateLabels;
 const stateOf = (entry: LearningEntry): State => entry.applied_on ? 'applied' : entry.status;
-const draftOf = ({ id: _id, ...draft }: LearningEntry): Draft => draft;
+const draftOf = ({ id: _id, ...draft }: LearningEntry): Draft => ({ ...draft, career_goal_id: draft.career_goal_id ?? null });
 
 function ApplyForm({ entry, onDone }: { entry: LearningEntry; onDone: () => void }) {
   const client = useQueryClient();
@@ -136,6 +139,7 @@ function LearningItem({ entry }: { entry: LearningEntry }) {
       <h3>{entry.title}</h3>
       <p className="growth-log-meta">{[types[entry.entry_type], entry.source,
         state === 'applied' && entry.status !== 'done' && statuses[entry.status], entry.progress].filter(Boolean).join(' · ')}</p>
+      <CareerGoalChip id={entry.career_goal_id} />
       {entry.key_lesson && <p className="growth-log-text"><strong>Key lesson:</strong> {entry.key_lesson}</p>}
       {entry.applied_on ? <p className="growth-log-text"><strong>Applied {showDate(entry.applied_on)}:</strong> {entry.application}</p>
         : entry.status !== 'planned' && <p className="reflection-hint">Not applied yet</p>}

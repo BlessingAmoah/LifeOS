@@ -2243,12 +2243,15 @@ try {
         const create = page.getByRole('dialog', { name: 'Add impact note' });
         await create.getByLabel('Title *').fill('Updated the on-call guide');
         await create.getByLabel('What you did *').fill('Wrote a handoff checklist.');
+        await create.getByLabel('Counts toward goal').selectOption('long-record');
         await create.getByRole('button', { name: 'Save impact note' }).click();
         await library.getByRole('heading', { name: 'Updated the on-call guide' }).and(page.locator(':focus')).waitFor();
         const added = library.getByRole('button', { name: 'Open impact note: Updated the on-call guide' });
         await added.click();
         const addedDetails = page.getByRole('dialog', { name: 'Updated the on-call guide' });
         assert.equal(await addedDetails.getByRole('heading', { name: 'Measured result' }).count(), 0);
+        assert.equal(impactWrites.at(-1).career_goal_id, 'long-record', 'Impact notes can count toward a career goal');
+        await addedDetails.locator('.career-goal-link-chip', { hasText: longTitle }).waitFor();
         await addedDetails.getByRole('button', { name: 'Delete note' }).click();
         const confirm = page.getByRole('alertdialog', { name: 'Delete impact note?' });
         await confirm.getByRole('button', { name: 'Cancel' }).click();

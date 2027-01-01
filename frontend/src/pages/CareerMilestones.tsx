@@ -11,6 +11,7 @@ import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { CareerGoalChip, CareerGoalSelect } from '../components/CareerGoalLink';
 import api from '../services/api';
 import { fetchHistory, isInHistoryYear } from '../utils/history';
 import './CareerMilestones.css';
@@ -25,12 +26,13 @@ type Layout = keyof typeof layouts;
 type MilestoneType = keyof typeof types;
 type MilestoneForm = {
   title: string; milestone_type: MilestoneType; achieved_date: string;
-  description: string; impact: string; skills_gained: string; recognition: string;
+  description: string; impact: string; skills_gained: string; recognition: string; career_goal_id: string;
 };
 type Milestone = Pick<MilestoneForm, 'title' | 'milestone_type' | 'achieved_date'> & {
   id: string; description: string | null; impact: string | null; skills_gained: string[] | null; recognition: string | null;
+  career_goal_id?: string | null;
 };
-type MilestonePatch = Partial<Omit<MilestoneForm, 'skills_gained'> & { skills_gained: string[] }>;
+type MilestonePatch = Partial<Omit<MilestoneForm, 'skills_gained' | 'career_goal_id'> & { skills_gained: string[]; career_goal_id: string | null }>;
 
 const key = ['career-milestones'] as const;
 export const careerMilestonesQuery = (year: number | null) => queryOptions({
@@ -56,6 +58,7 @@ function MilestoneEditor({ milestone, today, busy, error, onSubmit, onCancel }: 
       title: milestone?.title ?? '', milestone_type: milestone?.milestone_type ?? 'other',
       achieved_date: milestone?.achieved_date.slice(0, 10) ?? today, description: milestone?.description ?? '',
       impact: milestone?.impact ?? '', skills_gained: milestone?.skills_gained?.join('\n') ?? '', recognition: milestone?.recognition ?? '',
+      career_goal_id: milestone?.career_goal_id ?? '',
     },
   });
   const titleField = register('title', { validate: value => Boolean(value.trim()) || 'Enter a milestone title.' });
@@ -70,7 +73,8 @@ function MilestoneEditor({ milestone, today, busy, error, onSubmit, onCancel }: 
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
     <header className="detail-panel-heading"><h2 id="career-milestone-editor-title">{milestone ? 'Edit milestone' : 'Add milestone'}</h2></header>
     <form className="detail-panel-content" onSubmit={handleSubmit(data => {
-      const fields = { ...data, title: data.title.trim(), skills_gained: data.skills_gained.split(/\r?\n/).map(skill => skill.trim()).filter(Boolean) };
+      const fields = { ...data, title: data.title.trim(), skills_gained: data.skills_gained.split(/\r?\n/).map(skill => skill.trim()).filter(Boolean),
+        career_goal_id: data.career_goal_id || null };
       onSubmit(milestone ? Object.fromEntries(Object.entries(fields).filter(([field]) => dirtyFields[field as keyof MilestoneForm])) : fields);
     })}>
       <fieldset className="career-milestone-fields" disabled={busy}>
@@ -88,6 +92,7 @@ function MilestoneEditor({ milestone, today, busy, error, onSubmit, onCancel }: 
         <label>Impact <textarea rows={2} placeholder="What changed because of this work?" {...register('impact')} /></label>
         <label>Skills gained <textarea rows={2} placeholder="One skill per line" {...register('skills_gained')} /></label>
         <label>Recognition <textarea rows={2} {...register('recognition')} /></label>
+        <CareerGoalSelect current={milestone?.career_goal_id} {...register('career_goal_id')} />
       </fieldset>
       {error && <ErrorMessage message="Could not save your milestone. Your changes are still here." />}
       <div className="career-milestone-options">
@@ -112,6 +117,7 @@ function MilestoneCard({ milestone, layout, busy, onEdit, onDelete }: {
         <div className="career-milestone-options">
           <span className="career-milestone-badge">{types[milestone.milestone_type]}</span>
           <time className="career-milestone-muted" dateTime={date}>{format(parseISO(date), 'PP')}</time>
+          <CareerGoalChip id={milestone.career_goal_id} />
         </div>
       </div>
       <CardActions name={milestone.title} triggerId={actionId(milestone.id)}>{close => <>

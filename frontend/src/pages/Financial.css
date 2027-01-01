@@ -1965,3 +1965,16 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
   gap: .45rem;
   padding-inline: .45rem;
 }
+
+.savings-goal-source { display: grid; gap: .35rem; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .5rem; }
+.savings-goal-source legend { padding: 0 .25rem; font-weight: 600; }
+.savings-goal-auto-toggle { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.savings-goal-auto-toggle input { width: auto; min-height: 0; }
+.finance-goal-auto { color: var(--link); }
+.savings-goal-feed { display: grid; gap: .4rem; }
+.savings-goal-feed > button { justify-self: start; }
+.savings-goal-feed ul { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.savings-goal-feed li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .6rem; padding: .35rem 0; border-bottom: 1px solid var(--border); }
+.savings-goal-feed li time { color: var(--text-light); font-size: .88rem; }
+.savings-goal-feed li strong { font-variant-numeric: tabular-nums; }
+.savings-goal-feed li[data-source="check"] span { color: var(--caution); }

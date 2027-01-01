@@ -2,7 +2,7 @@ import express from 'express';
 import { body, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
-import { goalDate, healthGoalDate, healthGoalPeriods, periodStart } from '../utils/healthGoalPeriods';
+import { goalDate, healthGoalDate, healthGoalPeriods, healthMetricValue, periodStart } from '../utils/healthGoalPeriods';
 
 const router = express.Router();
 const periods = ['one_time', ...healthGoalPeriods];
@@ -21,18 +21,7 @@ const goalFields = `g.id, g.user_id, g.title, g.description, g.target_value, g.u
 const joinProgress = (date: string) => `LEFT JOIN health_goal_period_progress p
   ON p.goal_id = g.id AND p.period = g.period AND p.period_start = ${periodStart('g.period', date)}
   LEFT JOIN LATERAL (
-    SELECT CASE g.metric
-      WHEN 'steps' THEN SUM(log.steps)
-      WHEN 'active_energy_kcal' THEN SUM(log.active_energy_kcal)
-      WHEN 'exercise_minutes' THEN SUM(log.exercise_minutes)
-      WHEN 'stand_hours' THEN MAX(log.stand_hours)
-      WHEN 'sleep_hours' THEN MAX(log.sleep_hours)
-      WHEN 'healthy_meals_rating' THEN COUNT(*) FILTER (WHERE log.healthy_meals_rating >= g.minimum_meals_rating)
-      WHEN 'gym' THEN COUNT(*) FILTER (WHERE log.gym IS TRUE AND (g.minimum_minutes IS NULL OR log.gym_minutes >= g.minimum_minutes))
-      WHEN 'walked' THEN COUNT(*) FILTER (WHERE log.walked IS TRUE AND (g.minimum_minutes IS NULL OR log.walking_minutes >= g.minimum_minutes))
-      WHEN 'mobility' THEN COUNT(*) FILTER (WHERE log.mobility IS TRUE)
-      WHEN 'weight' THEN COUNT(log.weight)
-    END AS current_value
+    SELECT ${healthMetricValue} AS current_value
     FROM health_logs log
     WHERE g.metric IS NOT NULL AND log.user_id = g.user_id
       AND log.logged_on BETWEEN ${periodStart('g.period', date)} AND ${date}::date

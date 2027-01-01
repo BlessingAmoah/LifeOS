@@ -142,6 +142,7 @@
 .planner-goal-q[data-milestone="not_completed"] { background: var(--negative-bg); color: var(--negative); border-color: transparent; }
 .planner-goal-q[data-current] { outline: 2px solid var(--link); outline-offset: -2px; }
 .planner-goal-q:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.planner-goal-q[data-automatic]::after { content: "⟳"; font-size: .7rem; font-weight: 400; }
 .planner-goal-results[data-layout="grid"] .planner-goal-row { grid-template-columns: minmax(0, 1fr) 44px; align-content: start; padding: .65rem; border: 1px solid var(--border-strong); border-radius: .65rem; background: var(--surface); }
 .planner-goal-results[data-layout="grid"] .planner-goal-row + .planner-goal-row { border-top: 1px solid var(--border-strong); }
 @container (max-width: 44rem) {
@@ -740,6 +741,15 @@
 .planner-goal-quarter[data-milestone="none"] .planner-goal-quarter-title { color: var(--text-light); font-weight: 400; }
 .planner-goal-quarter :is(select, input), .planner-goal-plan-form :is(select, input) { width: 100%; min-width: 0; min-height: 44px; }
 .planner-goal-quarter > button { justify-self: start; }
+.planner-goal-auto { display: grid; gap: .35rem; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--muted-bg); }
+.planner-goal-auto-heading { display: flex; align-items: center; gap: .35rem; margin: 0; }
+.planner-goal-auto dl { display: grid; gap: .2rem; margin: 0; }
+.planner-goal-auto dl > div { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.planner-goal-auto dt { color: var(--text-light); }
+.planner-goal-auto dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.planner-goal-proof { display: grid; gap: .25rem; margin: 0; padding: 0; list-style: none; font-size: .88rem; }
+.planner-goal-proof span { font-weight: 700; }
+.planner-goal-proof time { color: var(--text-light); }
 .planner-goal-milestone-form, .planner-goal-plan-form fieldset { display: grid; gap: .35rem; min-width: 0; margin: 0; padding: 0; border: 0; }
 .planner-goal-plan-form { padding-top: .5rem; border-top: 1px solid var(--border); }
 .planner-goal-plan-form fieldset > div:not(.planner-goal-inline-actions) { display: grid; gap: .2rem; min-width: 0; }
