@@ -39,3 +39,14 @@
 .growth-log-filter { margin-top: 0; }
 .growth-log .card-actions-list :is(button, a) { min-height: 44px; }
 .growth-log .card-actions-list a { display: inline-flex; align-items: center; }
+.growth-log-actions { flex-wrap: wrap; justify-content: flex-end; }
+.growth-log-actions .growth-actions { margin: 0; }
+.growth-log-actions .btn-primary > span[aria-hidden="true"] { margin-inline-end: 0.3em; }
+.growth-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.growth-chip {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; padding: .25rem .9rem;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--muted-bg);
+  color: var(--text); font-weight: 600; cursor: pointer;
+}
+.growth-chip[aria-pressed='true'] { border-color: var(--text); background: var(--text); color: var(--surface); }
+.growth-chip-count { font-variant-numeric: tabular-nums; }

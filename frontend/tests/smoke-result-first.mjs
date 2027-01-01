@@ -404,10 +404,11 @@ try {
       await verse.getByText(/Behold, I will do a new thing.*rivers in the desert/).waitFor();
       const faithWorkspace = page.getByRole('region', { name: 'Reflection archive' });
       assert.ok((await verse.boundingBox()).y < (await faithWorkspace.boundingBox()).y);
-      const collection = page.getByRole('combobox', { name: 'Faith section' });
-      assert.ok((await verse.boundingBox()).y < (await collection.boundingBox()).y);
-      assert.ok((await collection.boundingBox()).y < (await faithWorkspace.boundingBox()).y);
-      assert.equal(await collection.inputValue(), '');
+      const faithTabs = page.getByRole('navigation', { name: 'Faith sections' });
+      const faithTab = name => faithTabs.getByRole('link', { name, exact: true });
+      assert.ok((await faithTabs.boundingBox()).y < (await verse.boundingBox()).y);
+      assert.equal(await faithTab('Overview').getAttribute('aria-current'), 'page');
+      for (const name of ['Prayer', 'Rule of life', 'Faith notes', 'Grace Log']) await faithTab(name).waitFor();
       const faithLayout = page.getByRole('group', { name: 'Reflection layout' });
       const readLatest = page.getByRole('button', { name: 'Read latest reflection', exact: true });
       const entry = faithWorkspace.getByRole('button', { name: /^Read reflection: Upward,/ });
@@ -425,14 +426,18 @@ try {
         assert.equal((await readLatest.innerText()).replace(/\n/g, ''), 'Read latest reflection', `Labels keep their spaces at ${width}px`);
         await emptyCard.getByText('No entries in this view.').waitFor();
       }
-      await collection.selectOption('notes');
+      await faithTab('Faith notes').click();
       await faithWorkspace.getByRole('heading', { name: 'Scripture anchors' }).waitFor();
+      assert.equal(await page.getByRole('region', { name: 'Prayer requests' }).count(), 0, 'Faith notes keep their focused view');
       assert.equal(await faithWorkspace.getByRole('heading', { name: 'Upward' }).count(), 0);
       assert.equal(new URL(page.url()).searchParams.get('section'), 'notes');
       await page.reload();
-      assert.equal(await collection.inputValue(), 'notes');
+      assert.equal(await faithTab('Faith notes').getAttribute('aria-current'), 'page');
       assert.equal(await faithWorkspace.getByRole('heading', { name: 'Upward' }).count(), 0);
-      await collection.selectOption('');
+      await faithTab('Prayer').click();
+      await page.getByRole('region', { name: 'Prayer requests' }).waitFor();
+      assert.equal(await faithWorkspace.count(), 0, 'The Prayer tab shows only prayer requests');
+      await faithTab('Overview').click();
       await faithWorkspace.getByRole('heading', { name: 'Upward' }).waitFor();
       await faithLayout.getByRole('button', { name: 'Grid', exact: true }).click();
       await page.reload();

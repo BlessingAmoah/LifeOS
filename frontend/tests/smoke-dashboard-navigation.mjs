@@ -648,7 +648,7 @@ try {
     await page.getByRole('button', { name: 'Open core identity' }).click();
     await page.getByRole('heading', { name: 'Core identity' }).waitFor();
     assert.equal(await page.getByRole('region', { name: 'Reflection archive' }).count(), 0);
-    await page.getByRole('combobox', { name: 'Growth section' }).selectOption('books');
+    await page.getByRole('navigation', { name: 'Growth sections' }).getByRole('link', { name: 'Books', exact: true }).click();
     await page.getByRole('button', { name: 'Write new: Book archive' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Write new: Learning themes' }).count(), 0);
     await page.getByRole('button', { name: 'Write new: Book archive' }).click();
@@ -679,13 +679,13 @@ try {
     assert.equal(await upwardDraft.getByRole('textbox', { name: 'Upward' }).inputValue(), '');
     await upwardDraft.getByRole('button', { name: 'Cancel', exact: true }).click();
     await writeFollowup.and(page.locator(':focus')).waitFor();
-    await page.getByRole('combobox', { name: 'Faith section' }).selectOption('notes');
+    await page.getByRole('navigation', { name: 'Faith sections' }).getByRole('link', { name: 'Faith notes', exact: true }).click();
     assert.equal(await writeFollowup.count(), 0);
     assert.equal(await page.getByText('Private unsaved book draft').count(), 0);
     assert.equal(growthWrites, 1);
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
     await lastReflection.getByText('Rule of life · Upward').waitFor();
-    assert.equal(await page.getByRole('combobox', { name: 'Faith section' }).inputValue(), '');
+    assert.equal(await page.getByRole('navigation', { name: 'Faith sections' }).getByRole('link', { name: 'Overview', exact: true }).getAttribute('aria-current'), 'page');
     await page.getByRole('group', { name: 'Dashboard history' }).getByRole('button', { name: 'Go back' }).click();
     await resumeBook.waitFor();
     await page.getByRole('region', { name: 'Last reflection' }).getByText('Books · Book archive').waitFor();

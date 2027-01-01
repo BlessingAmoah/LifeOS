@@ -49,7 +49,8 @@ const growth: Section[] = [
 ];
 const growthSections = [['identity', 'Identity'], ['learning', 'Learning'], ['books', 'Books'], ['reflections', 'Reflections']] as const;
 const faithSections = [['rule', 'Rule of life'], ['notes', 'Faith notes']] as const;
-type SectionKey = typeof growthSections[number][0] | typeof faithSections[number][0];
+const faithTabs = [['prayer', 'Prayer'], ...faithSections] as const;
+type SectionKey = typeof growthSections[number][0] | typeof faithTabs[number][0];
 const periods = {
   current: 'Current · Latest per card', all: 'All dates', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly',
 } as const;
@@ -90,7 +91,7 @@ function ReflectionDate({ record }: { record: Reflection }) {
 export default function GrowthPillar({ pillar }: { pillar: Pillar }) {
   const userId = useAuthStore(state => state.user?.id);
   const [params, setParams] = useSearchParams();
-  const section = (pillar === 'personal_growth' ? growthSections : faithSections).find(([id]) => id === params.get('section'))?.[0];
+  const section = (pillar === 'personal_growth' ? growthSections : faithTabs).find(([id]) => id === params.get('section'))?.[0];
   // Personal sections swap whole views (Identity), so they remount; Christian Life filters keep the chosen period.
   return <GrowthWorkspace key={`${userId}:${pillar}:${pillar === 'personal_growth' ? section ?? '' : ''}`} userId={userId} pillar={pillar} section={section}
     selectSection={value => {
@@ -105,6 +106,8 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
 }) {
   const christian = pillar === 'christian_life';
   const identityOnly = section === 'identity';
+  const prayerOnly = section === 'prayer';
+  const showArchive = !identityOnly && !prayerOnly;
   const title = christian ? 'Christian life' : 'Personal growth';
   const endpoint = `/stewardship/growth/${pillar}/reflections`;
   const today = useLocalCalendarDate();
@@ -185,7 +188,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     undefined, undefined, undefined, save.isPending);
 
   const cards = christian ? faith : growth;
-  const sectionOptions: readonly (readonly [SectionKey, string])[] = christian ? faithSections : growthSections;
+  const sectionOptions: readonly (readonly [SectionKey, string])[] = christian ? faithTabs : growthSections;
   const selectedGroup = sectionOptions.find(([key]) => key === section)?.[1];
   const activeCards = cards.filter(card => !section || selectedGroup === card.group);
   const cardGroups = christian ? faithSections.filter(([key]) => !section || section === key)
@@ -227,7 +230,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
     if (reading) restore(reading.field);
   }
 
-  const layoutControl = <div className="growth-actions" role="group" aria-label="Reflection layout">
+  const layoutControl = <div className="growth-actions growth-layout-toggle" role="group" aria-label="Reflection layout">
     {(['list', 'grid'] as const).map(value => <button key={value} type="button" className={layout === value ? 'btn-primary' : 'btn-secondary'}
       aria-pressed={layout === value} onClick={() => { setLayout(value); writeLocalWorkspace(layoutKey, value); }}>
       {value === 'list' ? 'List' : 'Grid'}</button>)}
@@ -238,21 +241,22 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       <h1>{title}</h1><p>{christian ? 'Keep a dated record of your rhythms, prayers, and reflections.' :
         'Reflect on what you’re learning and who you’re becoming.'}</p>
     </header>
-    {christian && <section className="reflection-panel reflection-spotlight" aria-labelledby="faith-scripture">
+    <nav className="growth-tabs" aria-label={`${christian ? 'Faith' : 'Growth'} sections`}>
+      {([['', 'Overview'], ...sectionOptions] as const).map(([id, label]) => <Link key={id || 'overview'} id={`growth-tab-${id || 'overview'}`}
+        to={{ search: id ? `?section=${id}` : '' }} aria-current={(section ?? '') === id ? 'page' : undefined}
+        aria-disabled={save.isPending || undefined} onClick={event => {
+          event.preventDefault();
+          if (!save.isPending && (section ?? '') !== id) selectSection(id);
+        }}>{label}</Link>)}
+      {christian && <Link to="/dashboard/evidence-of-grace?pillar=christian_life">Grace Log</Link>}
+    </nav>
+    {christian && !section && <section className="reflection-panel reflection-spotlight" aria-labelledby="faith-scripture">
       <h2 id="faith-scripture">Isaiah 43:19 (WEB)</h2>
       <blockquote>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</blockquote>
     </section>}
-    <div className="reflection-panel reflection-toolbar growth-section-toolbar">
-      <div className="reflection-picker"><label className="reflection-hint" htmlFor="growth-section">{christian ? 'Faith' : 'Growth'} section</label>
-        <select id="growth-section" value={section ?? ''} disabled={save.isPending} onChange={event => selectSection(event.target.value)}>
-          <option value="">All sections</option>{sectionOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
-      </div>
-      {!identityOnly && layoutControl}
-    </div>
-    {christian && (!section || section === 'notes') && <PrayerRequests layout={layout} />}
-    {!christian && (!section || section === 'learning' || section === 'books') && <LearningLog layout={layout} />}
-    {!identityOnly && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
+    {christian && (!section || prayerOnly) && <PrayerRequests layout={layout} actions={layoutControl} />}
+    {!christian && (!section || section === 'learning' || section === 'books') && <LearningLog layout={layout} actions={layoutControl} />}
+    {showArchive && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
       <div><h2 id="growth-latest">Last reflection</h2><p id="growth-latest-category">{latestCard.group} · {latestCard.title}</p>
         <small>{dateLabel(knownLatest)}</small>
         <p className="reflection-hint reflection-note">A new entry in this category keeps earlier reflections unchanged.</p></div>
@@ -271,12 +275,13 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       <div><h2 id="growth-identity">Core identity</h2><p className="reflection-hint">Your statement, values, pillars, principles, strengths, and growth areas.</p></div>
       <button type="button" className="btn-secondary" onClick={() => {
         selectSection('identity');
-        requestAnimationFrame(() => document.getElementById('growth-section')?.focus());
+        requestAnimationFrame(() => document.getElementById('growth-tab-identity')?.focus());
       }}>Open core identity</button>
     </section>}
     {identityOnly && <Identity embedded />}
-    {!identityOnly && <section className="reflection-panel reflection-workspace" aria-labelledby="growth-workspace">
-      <h2 id="growth-workspace">Reflection archive</h2>
+    {showArchive && <section className="reflection-panel reflection-workspace" aria-labelledby="growth-workspace">
+      <div className="reflection-toolbar"><h2 id="growth-workspace">Reflection archive</h2>
+        {(christian ? section : section === 'reflections') && layoutControl}</div>
       <div className="reflection-filters">
         <div className="reflection-picker"><label className="reflection-period-label" htmlFor="reflection-period">View entries</label>
           <select id="reflection-period" value={period} onChange={event => {

@@ -1032,7 +1032,7 @@ try {
     await upward.fill('A draft for Christian Life only');
     await confirm(() => page.evaluate(() => history.forward()), true, /unsaved reflections/);
     await page.getByRole('heading', { name: 'Personal growth', exact: true }).waitFor();
-    await page.getByRole('combobox', { name: 'Growth section' }).selectOption('reflections');
+    await page.getByRole('navigation', { name: 'Growth sections' }).getByRole('link', { name: 'Reflections', exact: true }).click();
     await page.getByRole('button', { name: 'Write new: Character formation notes' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Character formation notes' }).inputValue(), '');
     await page.getByRole('textbox', { name: 'Character formation notes' }).fill('A saved note for this section');

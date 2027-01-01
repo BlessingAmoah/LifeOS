@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
@@ -145,7 +145,7 @@ function LearningItem({ entry }: { entry: LearningEntry }) {
   </li>;
 }
 
-export default function LearningLog({ layout = 'list' }: { layout?: 'list' | 'grid' }) {
+export default function LearningLog({ layout = 'list', actions }: { layout?: 'list' | 'grid'; actions?: ReactNode }) {
   const [type, setType] = useState<EntryType | ''>('');
   const [state, setState] = useState<State | ''>('');
   const [adding, setAdding] = useState(false);
@@ -162,13 +162,14 @@ export default function LearningLog({ layout = 'list' }: { layout?: 'list' | 'gr
     <div className="reflection-toolbar">
       <div><h2 id="growth-learning-log">Learning log</h2>
         <p className="reflection-hint">Books, courses, and lessons, with what you learned and how you applied it.</p></div>
-      {!adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add learning entry</button>}
+      <div className="growth-actions growth-log-actions">{actions}
+        {!adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}><span aria-hidden="true">+</span> Add learning entry</button>}</div>
     </div>
     {adding && <LearningForm onDone={() => setAdding(false)} />}
-    <div className="growth-actions growth-log-filter" role="group" aria-label="Filter learning by status">
+    <div className="growth-chips growth-log-filter" role="group" aria-label="Filter learning by status">
       {([['', 'All'], ...Object.entries(stateLabels)] as [State | '', string][]).map(([value, label]) => <button key={value || 'all'}
-        type="button" className={state === value ? 'btn-primary' : 'btn-secondary'} aria-pressed={state === value}
-        onClick={() => setState(value)}>{label} ({query.data ? typed.filter(entry => !value || stateOf(entry) === value).length : '…'})</button>)}
+        type="button" className="growth-chip" aria-label={`${label} (${query.data ? typed.filter(entry => !value || stateOf(entry) === value).length : '…'})`} aria-pressed={state === value}
+        onClick={() => setState(value)}>{label}<span className="growth-chip-count">{query.data ? typed.filter(entry => !value || stateOf(entry) === value).length : '…'}</span></button>)}
     </div>
     <div className="reflection-filters">
       <div className="reflection-picker"><label htmlFor="learning-log-type">Show</label>

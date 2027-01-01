@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
@@ -133,7 +133,7 @@ function PrayerCard({ prayer }: { prayer: Prayer }) {
   </li>;
 }
 
-export default function PrayerRequests({ layout = 'list' }: { layout?: 'list' | 'grid' }) {
+export default function PrayerRequests({ layout = 'list', actions }: { layout?: 'list' | 'grid'; actions?: ReactNode }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
   const year = useLocalCalendarDate().slice(0, 4);
@@ -150,13 +150,14 @@ export default function PrayerRequests({ layout = 'list' }: { layout?: 'list' | 
     <div className="reflection-toolbar">
       <div><h2 id="faith-prayer">Prayer requests</h2>
         <p className="reflection-hint">Keep the requests you are carrying and remember how God answered.</p></div>
-      {!adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add prayer request</button>}
+      <div className="growth-actions growth-log-actions">{actions}
+        {!adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}><span aria-hidden="true">+</span> Add prayer request</button>}</div>
     </div>
     {adding && <PrayerForm onDone={() => setAdding(false)} />}
-    <div className="growth-actions growth-log-filter" role="group" aria-label="Show prayer requests">
+    <div className="growth-chips growth-log-filter" role="group" aria-label="Show prayer requests">
       {(Object.keys(filterLabels) as Filter[]).map(value => <button key={value} type="button"
-        className={filter === value ? 'btn-primary' : 'btn-secondary'} aria-pressed={filter === value}
-        onClick={() => setFilter(value)}>{filterLabels[value]} ({query.data ? counts[value] : '…'})</button>)}
+        className="growth-chip" aria-label={`${filterLabels[value]} (${query.data ? counts[value] : '…'})`} aria-pressed={filter === value}
+        onClick={() => setFilter(value)}>{filterLabels[value]}<span className="growth-chip-count">{query.data ? counts[value] : '…'}</span></button>)}
     </div>
     {query.isPending && <p role="status">Loading prayer requests…</p>}
     {query.isError && <ErrorMessage message="Could not load prayer requests." onRetry={() => void query.refetch()} />}
