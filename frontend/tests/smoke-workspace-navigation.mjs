@@ -2651,7 +2651,10 @@ try {
             next_step: '' })) },
       '/promotion/compensation': ['2026 annual', '2025 annual'].map((cycle, index) => ({ id: `cycle-${index}`, cycle,
         effective_date: `${2026 - index}-04-01`, currency: 'USD', level: '59', base_salary: '150000.00', merit_increase_percent: '4.00',
-        cash_reward: '10000.00', stock_reward: '20000.00', reward_rating: 'Exceeds', notes: '' })),
+        cash_reward: '10000.00', stock_reward: '20000.00', reward_rating: 'Exceeds', notes: '',
+        stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 })),
+      '/promotion/stock-grants': [{ id: 'grant-sign-on', grant_type: 'sign_on', granted_on: '2026-03-01', currency: 'USD', amount: '40000.00',
+        first_vest_months: 6, vest_every_months: 12, vest_count: 4, notes: '' }],
       '/promotion/bonuses': [
         { id: 'bonus-spot', bonus_type: 'spot', received_on: '2026-05-01', currency: 'USD', amount: '5000.00', notes: 'Launch' },
         { id: 'bonus-eur', bonus_type: 'referral', received_on: '2026-05-02', currency: 'EUR', amount: '900.00', notes: '' },
@@ -2693,8 +2696,22 @@ try {
     }
     const currentPackage = page.getByLabel('Current package');
     assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Cash bonuses, last 12 months') }).locator('dd').textContent(), /7,000/);
-    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Base + cash + bonuses', { exact: true }) }).locator('dd').textContent(), /167,000/,
-      'The total adds base, cash, and same-currency bonuses from the last 12 months (including a sign-on before the review), but not stock');
+    // FY2027 (Sep 2026 – Aug 2027): two 2,500 review vests per cycle plus the Sep 1, 2026 sign-on vest of 10,000.
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Stock vesting in FY2027') }).locator('dd').textContent(), /20,000/);
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Total compensation', { exact: true }) }).locator('dd').textContent(), /187,000/,
+      'The total adds base, cash, 12-month bonuses (including a sign-on before the review), and stock vesting in the fiscal year');
+    const grantList = page.getByRole('list', { name: 'Stock grant history' });
+    await grantList.getByText(/1 of 4 vested · Next Sep 1, 2027 \(\$10,000\.00\)/).waitFor();
+    await currentPackage.getByRole('button', { name: 'Edit stock vesting for 2026 annual' }).click();
+    const vestingForm = page.getByRole('form', { name: 'Stock vesting for 2026 annual' });
+    const vestDates = vestingForm.getByRole('list', { name: 'Vest dates' }).getByRole('listitem');
+    assert.equal(await vestDates.count(), 8);
+    assert.match(await vestDates.first().textContent(), /Oct 1, 2026 · \$2,500\.00/);
+    await vestingForm.getByLabel('Number of vests').fill('4');
+    assert.equal(await vestDates.count(), 4);
+    assert.match(await vestDates.first().textContent(), /\$5,000\.00/);
+    await vestingForm.getByRole('button', { name: 'Cancel' }).click();
+    await vestingForm.waitFor({ state: 'detached' });
     const bonusList = page.getByRole('list', { name: 'Cash bonus history' });
     assert.equal(await bonusList.getByRole('listitem').count(), 4);
     await bonusList.getByRole('heading', { name: /Spot bonus/ }).waitFor();

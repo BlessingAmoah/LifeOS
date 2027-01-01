@@ -90,7 +90,8 @@ router.delete('/competencies/:id', param('id').isUUID(), async (req: AuthRequest
 });
 
 const compensationFields = `id, cycle, effective_date::text, currency, level, base_salary::text, merit_increase_percent::text,
-  cash_reward::text, stock_reward::text, reward_rating, notes`;
+  cash_reward::text, stock_reward::text, reward_rating, notes, stock_first_vest_months, stock_vest_every_months, stock_vest_count`;
+const vestingMonths = (field: string, min: number, max: number) => body(field).optional().isInt({ min, max }).toInt();
 const money = (field: string) => body(field).optional({ values: 'null' })
   .custom(value => (typeof value === 'number' || typeof value === 'string') && /^\d{1,12}(\.\d{1,2})?$/.test(String(value)));
 const compensationBody = [
@@ -104,11 +105,13 @@ const compensationBody = [
       && Number(value) >= -100 && Number(value) <= 1000),
   body('reward_rating').isString().bail().trim().isLength({ max: 60 }),
   body('notes').isString().bail().trim().isLength({ max: 1000 }),
+  vestingMonths('stock_first_vest_months', 0, 120), vestingMonths('stock_vest_every_months', 1, 60), vestingMonths('stock_vest_count', 1, 60),
 ];
 const compensationValues = (req: AuthRequest) => {
   const { cycle, effective_date, currency, level, base_salary, merit_increase_percent, cash_reward, stock_reward, reward_rating, notes } = req.body;
   return [cycle, effective_date, currency, level, base_salary ?? null, merit_increase_percent ?? null,
-    cash_reward ?? null, stock_reward ?? null, reward_rating, notes];
+    cash_reward ?? null, stock_reward ?? null, reward_rating, notes, req.body.stock_first_vest_months ?? 6,
+    req.body.stock_vest_every_months ?? 6, req.body.stock_vest_count ?? 8];
 };
 const compensationError = 'Enter a review cycle, effective date, currency, and valid amounts.';
 
@@ -124,7 +127,8 @@ router.post('/compensation', compensationBody, async (req: AuthRequest, res, nex
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: compensationError });
   try {
     const { rows } = await pool.query(`INSERT INTO compensation_records (user_id, cycle, effective_date, currency, level, base_salary,
-      merit_increase_percent, cash_reward, stock_reward, reward_rating, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      merit_increase_percent, cash_reward, stock_reward, reward_rating, notes, stock_first_vest_months, stock_vest_every_months,
+      stock_vest_count) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
       RETURNING ${compensationFields}`, [req.userId, ...compensationValues(req)]);
     res.status(201).json(rows[0]);
   } catch (error) { next(error); }
@@ -134,7 +138,8 @@ router.put('/compensation/:id', [param('id').isUUID(), ...compensationBody], asy
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: compensationError });
   try {
     const { rows } = await pool.query(`UPDATE compensation_records SET cycle = $3, effective_date = $4, currency = $5, level = $6,
-      base_salary = $7, merit_increase_percent = $8, cash_reward = $9, stock_reward = $10, reward_rating = $11, notes = $12
+      base_salary = $7, merit_increase_percent = $8, cash_reward = $9, stock_reward = $10, reward_rating = $11, notes = $12,
+      stock_first_vest_months = $13, stock_vest_every_months = $14, stock_vest_count = $15
       WHERE user_id = $1 AND id = $2 RETURNING ${compensationFields}`, [req.userId, req.params.id, ...compensationValues(req)]);
     if (!rows.length) return res.status(404).json({ error: 'Compensation record not found.' });
     res.json(rows[0]);
@@ -196,6 +201,60 @@ router.delete('/bonuses/:id', param('id').isUUID(), async (req: AuthRequest, res
   try {
     const { rowCount } = await pool.query('DELETE FROM cash_bonuses WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
     if (!rowCount) return res.status(404).json({ error: 'Bonus not found.' });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
+const grantFields = 'id, grant_type, granted_on::text, currency, amount::text, first_vest_months, vest_every_months, vest_count, notes';
+const grantBody = [
+  body('grant_type').isIn(['sign_on', 'promotion', 'refresh', 'retention', 'other']),
+  body('granted_on').custom(isCalendarDate),
+  body('currency').isString().bail().trim().toUpperCase().matches(/^[A-Z]{3}$/),
+  body('amount').custom(value => (typeof value === 'number' || typeof value === 'string') && /^\d{1,12}(\.\d{1,2})?$/.test(String(value))),
+  body('first_vest_months').isInt({ min: 0, max: 120 }).toInt(),
+  body('vest_every_months').isInt({ min: 1, max: 60 }).toInt(),
+  body('vest_count').isInt({ min: 1, max: 60 }).toInt(),
+  body('notes').optional().isString().bail().trim().isLength({ max: 1000 }),
+];
+const grantValues = (req: AuthRequest) => {
+  const { grant_type, granted_on, currency, amount, first_vest_months, vest_every_months, vest_count, notes } = req.body;
+  return [grant_type, granted_on, currency, amount, first_vest_months, vest_every_months, vest_count, notes ?? ''];
+};
+const grantError = 'Enter a grant type, grant date, currency, amount, and a valid vesting schedule.';
+
+router.get('/stock-grants', async (req: AuthRequest, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${grantFields} FROM stock_grants WHERE user_id = $1
+      ORDER BY granted_on DESC, created_at DESC, id`, [req.userId]);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+router.post('/stock-grants', grantBody, async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: grantError });
+  try {
+    const { rows } = await pool.query(`INSERT INTO stock_grants (user_id, grant_type, granted_on, currency, amount, first_vest_months,
+      vest_every_months, vest_count, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${grantFields}`, [req.userId, ...grantValues(req)]);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+router.put('/stock-grants/:id', [param('id').isUUID(), ...grantBody], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: grantError });
+  try {
+    const { rows } = await pool.query(`UPDATE stock_grants SET grant_type = $3, granted_on = $4, currency = $5, amount = $6,
+      first_vest_months = $7, vest_every_months = $8, vest_count = $9, notes = $10
+      WHERE user_id = $1 AND id = $2 RETURNING ${grantFields}`, [req.userId, req.params.id, ...grantValues(req)]);
+    if (!rows.length) return res.status(404).json({ error: 'Stock grant not found.' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+router.delete('/stock-grants/:id', param('id').isUUID(), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid stock grant.' });
+  try {
+    const { rowCount } = await pool.query('DELETE FROM stock_grants WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: 'Stock grant not found.' });
     res.sendStatus(204);
   } catch (error) { next(error); }
 });

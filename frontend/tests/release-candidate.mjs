@@ -770,7 +770,24 @@ try {
   assert.equal((await peer(`/promotion/bonuses/${createdBonus.data.id}`, 'DELETE')).status, 404);
   assert.equal((await request(`/promotion/bonuses/${createdBonus.data.id}`, 'DELETE')).status, 204);
   assert.deepEqual((await request('/promotion/bonuses')).data, []);
-  console.log('Verified Planner goal statuses and owner-scoped promotion plans, competencies, compensation, and cash bonuses.');
+  const vestingRecord = await request('/promotion/compensation', 'POST', { ...review, stock_vest_every_months: 12, stock_vest_count: 4 });
+  assert.deepEqual([vestingRecord.data.stock_first_vest_months, vestingRecord.data.stock_vest_every_months, vestingRecord.data.stock_vest_count], [6, 12, 4]);
+  assert.equal((await request(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, stock_vest_count: 0 })).status, 400);
+  assert.equal((await request(`/promotion/compensation/${vestingRecord.data.id}`, 'DELETE')).status, 204);
+  const grant = { grant_type: 'sign_on', granted_on: '2026-03-01', currency: 'usd', amount: '40000', first_vest_months: 6, vest_every_months: 12,
+    vest_count: 4, notes: '' };
+  const createdGrant = await request('/promotion/stock-grants', 'POST', grant);
+  assert.equal(createdGrant.status, 201);
+  assert.deepEqual([createdGrant.data.currency, createdGrant.data.amount, createdGrant.data.vest_count], ['USD', '40000.00', 4]);
+  assert.equal((await request('/promotion/stock-grants', 'POST', { ...grant, vest_every_months: 0 })).status, 400);
+  assert.equal((await request('/promotion/stock-grants', 'POST', { ...grant, grant_type: 'options' })).status, 400);
+  const updatedGrant = await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', { ...grant, vest_count: 8 });
+  assert.deepEqual([updatedGrant.status, updatedGrant.data.vest_count], [200, 8]);
+  assert.deepEqual((await peer('/promotion/stock-grants')).data, []);
+  assert.equal((await peer(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', grant)).status, 404);
+  assert.equal((await peer(`/promotion/stock-grants/${createdGrant.data.id}`, 'DELETE')).status, 404);
+  assert.equal((await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'DELETE')).status, 204);
+  console.log('Verified Planner goal statuses and owner-scoped promotion plans, competencies, compensation, cash bonuses, stock vesting, and stock grants.');
   releaseStep = 'Prayer requests and learning log';
   await verifyGrowthLogs(request, peer);
   releaseStep = 'Immigration paths';
