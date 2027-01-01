@@ -23,7 +23,7 @@ import FinanceRecordCard from '../components/FinanceRecordCard';
 import UpcomingPayments from '../components/UpcomingPayments';
 import InsurancePolicies from '../components/InsurancePolicies';
 import GoalAllocations from '../components/GoalAllocations';
-import { emptySavingsGoalProgress, LinkedGoalAccount, SavingsGoalContributions, SavingsGoalSourceFields, savingsGoalProgressPayload, type SavingsGoalProgressForm } from '../components/SavingsGoalProgress';
+import { emptySavingsGoalProgress, LinkedGoalAccount, SavingsGoalContributions, SavingsGoalSourceFields, savingsGoalProgressPayload, savingsGoalUpdatesAutomatically, type SavingsGoalProgressForm } from '../components/SavingsGoalProgress';
 import UsdReport from '../components/UsdReport';
 import BudgetWorkspace, { FinanceReports, budgetGroups, budgetViews, sharedBudgetRoutes, type BudgetView, type ReportFilters } from '../components/BudgetWorkspace';
 import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
@@ -1067,7 +1067,7 @@ const Financial = () => {
       description: '',
       status: 'active',
       is_emergency_fund: false,
-      ...emptySavingsGoalProgress,
+      ...emptySavingsGoalProgress, progress_from: reportingDate,
     },
   });
 
@@ -1201,10 +1201,11 @@ const Financial = () => {
   });
 
   // Savings goal mutations
-  const savingsGoalBody = ({ linked_account_id, auto_progress, progress_budget_category, progress_start_amount, progress_from, ...data }: Omit<SavingsGoalForm, 'currency'> & { currency?: string }) => {
-    const progress = savingsGoalProgressPayload({ linked_account_id, auto_progress, progress_budget_category, progress_start_amount, progress_from });
+  const savingsGoalBody = ({ linked_account_id, progress_budget_category, progress_start_amount, progress_from, ...data }: Omit<SavingsGoalForm, 'currency'> & { currency?: string }) => {
+    const progress = savingsGoalProgressPayload({ linked_account_id, progress_budget_category, progress_start_amount, progress_from });
     const { current_amount, ...rest } = data;
-    return { ...rest, ...(auto_progress ? {} : { current_amount }), ...progress, target_date: data.target_date || null };
+    const auto = savingsGoalUpdatesAutomatically({ linked_account_id, progress_budget_category });
+    return { ...rest, ...(auto ? {} : { current_amount }), ...progress, target_date: data.target_date || null };
   };
   const createGoalMutation = useMutation({
     mutationFn: (data: SavingsGoalForm) => api.post('/savings-goals', savingsGoalBody(data)),
@@ -1465,7 +1466,7 @@ const Financial = () => {
       description: '',
       status: 'active',
       is_emergency_fund: false,
-      ...emptySavingsGoalProgress,
+      ...emptySavingsGoalProgress, progress_from: reportingDate,
     });
   };
 
@@ -1484,10 +1485,9 @@ const Financial = () => {
     setGoalValue('status', goal.status);
     setGoalValue('is_emergency_fund', goal.is_emergency_fund || false);
     setGoalValue('linked_account_id', goal.linked_account_id ?? '');
-    setGoalValue('auto_progress', !!goal.auto_progress);
     setGoalValue('progress_budget_category', goal.progress_budget_category ?? '');
-    setGoalValue('progress_start_amount', Number(goal.progress_start_amount ?? 0));
-    setGoalValue('progress_from', goal.progress_from ?? '');
+    setGoalValue('progress_start_amount', Number(goal.auto_progress ? goal.progress_start_amount ?? 0 : goal.current_amount));
+    setGoalValue('progress_from', goal.progress_from ?? reportingDate);
   };
 
   const onTransactionSubmit = (data: TransactionForm) => {
@@ -2631,7 +2631,8 @@ const Financial = () => {
               </div>
               <SavingsGoalSourceFields register={registerGoal} watch={watchGoal} today={reportingDate}
                 currency={isEditing && selectedGoal ? selectedGoal.currency || 'USD' : watchGoal('currency')} />
-              {!watchGoal('auto_progress') && <div className="form-group">
+              {!savingsGoalUpdatesAutomatically({ linked_account_id: watchGoal('linked_account_id'),
+                progress_budget_category: watchGoal('progress_budget_category') }) && <div className="form-group">
                 <label htmlFor="goal-current-amount">Manual current amount</label>
                 <input
                   id="goal-current-amount"

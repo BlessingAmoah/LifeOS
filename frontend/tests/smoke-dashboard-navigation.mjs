@@ -356,10 +356,11 @@ try {
         const body = request.postDataJSON();
         savingsWrites.push(body);
         if (body.current_amount !== undefined) savedAmount = String(body.current_amount);
-        savingsProgress = { linked_account_id: body.linked_account_id, auto_progress: body.auto_progress,
+        const auto = !!(body.linked_account_id || body.progress_budget_category);
+        savingsProgress = { linked_account_id: body.linked_account_id, auto_progress: auto,
           progress_budget_category: body.progress_budget_category, progress_start_amount: String(body.progress_start_amount),
           progress_from: body.progress_from };
-        if (body.auto_progress) savedAmount = '60';
+        if (auto) savedAmount = '60';
         return route.fulfill({ status: 204 });
       }
       if (path.startsWith('/goal-milestones/') && request.method() === 'PATCH') {
@@ -702,8 +703,10 @@ try {
     const linkedAccount = page.getByRole('combobox', { name: 'Linked account' });
     assert.deepEqual(await linkedAccount.locator('option').allTextContents(), ['No linked account', 'Reserve savings (Fixture Bank)'],
       'Only accounts in the goal currency can be linked');
+    await page.getByText('Manual', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('checkbox', { name: 'Update automatically' }).count(), 0, 'Automatic progress is not opt-in');
     await linkedAccount.selectOption({ label: 'Reserve savings (Fixture Bank)' });
-    await page.getByRole('checkbox', { name: 'Update automatically' }).check();
+    await page.getByText('⟳ Updates automatically').waitFor();
     assert.equal(await page.locator('input[name="current_amount"]').count(), 0, 'Automatic goals hide the manual amount');
     assert.deepEqual(await page.getByRole('combobox', { name: 'Budget savings category' }).locator('option').allTextContents(),
       ['Linked account only', 'Emergency']);
@@ -715,7 +718,7 @@ try {
     const autoWrite = savingsWrites.at(-1);
     assert.equal(autoWrite.current_amount, undefined, 'Automatic goals do not send a manual amount');
     assert.deepEqual([autoWrite.linked_account_id, autoWrite.auto_progress, autoWrite.progress_budget_category,
-      autoWrite.progress_start_amount, autoWrite.progress_from], ['reserve-account', true, 'Emergency', 10, '2026-11-01']);
+      autoWrite.progress_start_amount, autoWrite.progress_from], ['reserve-account', undefined, 'Emergency', 10, '2026-11-01']);
     await highlighted.getByText('⟳ Auto').waitFor();
     await highlighted.locator('.finance-record-trigger').click();
     const reserveDetails = page.getByRole('dialog', { name: 'Emergency reserve' });
@@ -730,12 +733,13 @@ try {
     await reserveDetails.getByRole('button', { name: 'Close details' }).click();
     await highlighted.getByRole('button', { name: 'Actions for Emergency reserve' }).click();
     await page.getByRole('dialog', { name: 'Actions for Emergency reserve' }).getByRole('button', { name: 'Edit', exact: true }).click();
-    await page.getByRole('checkbox', { name: 'Update automatically' }).uncheck();
+    await linkedAccount.selectOption({ label: 'No linked account' });
+    await page.getByRole('combobox', { name: 'Budget savings category' }).selectOption({ label: 'None' });
     await page.locator('input[name="current_amount"]').fill('40');
     await page.getByRole('button', { name: 'Update goal', exact: true }).click();
     await highlighted.getByText(/^Manual savings: \$40\.00/).waitFor();
-    assert.deepEqual([savingsWrites.at(-1).auto_progress, savingsWrites.at(-1).progress_from, savingsWrites.at(-1).linked_account_id],
-      [false, null, 'reserve-account'], 'Turning automatic progress off keeps the linked account');
+    assert.deepEqual([savingsWrites.at(-1).progress_budget_category, savingsWrites.at(-1).progress_from, savingsWrites.at(-1).linked_account_id],
+      [null, null, null], 'Removing every progress source makes the goal manual');
     await page.goBack();
     await goals.getByText(/Saved: \$40\.00 of \$100\.00/).waitFor();
     await page.reload();

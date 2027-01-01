@@ -10,23 +10,27 @@ import ShortHelp from './ShortHelp';
 
 export interface SavingsGoalProgressForm {
   linked_account_id: string;
-  auto_progress: boolean;
   progress_budget_category: string;
   progress_start_amount: number;
   progress_from: string;
 }
 
 export const emptySavingsGoalProgress: SavingsGoalProgressForm = {
-  linked_account_id: '', auto_progress: false, progress_budget_category: '', progress_start_amount: 0, progress_from: '',
+  linked_account_id: '', progress_budget_category: '', progress_start_amount: 0, progress_from: '',
 };
 
-export const savingsGoalProgressPayload = (form: SavingsGoalProgressForm) => ({
-  linked_account_id: form.linked_account_id || null,
-  auto_progress: form.auto_progress,
-  progress_budget_category: form.auto_progress ? form.progress_budget_category || null : null,
-  progress_start_amount: form.auto_progress ? Number(form.progress_start_amount) || 0 : 0,
-  progress_from: form.auto_progress ? form.progress_from || null : null,
-});
+export const savingsGoalUpdatesAutomatically = (form: Pick<SavingsGoalProgressForm, 'linked_account_id' | 'progress_budget_category'>) =>
+  !!(form.linked_account_id || form.progress_budget_category);
+
+export const savingsGoalProgressPayload = (form: SavingsGoalProgressForm) => {
+  const auto = savingsGoalUpdatesAutomatically(form);
+  return {
+    linked_account_id: form.linked_account_id || null,
+    progress_budget_category: form.progress_budget_category || null,
+    progress_start_amount: auto ? Number(form.progress_start_amount) || 0 : 0,
+    progress_from: auto ? form.progress_from || null : null,
+  };
+};
 
 interface GoalAccount { id: string; name: string; account_type: string; currency: string; institution_name: string | null; is_archived: boolean }
 interface ProgressSources { budget_categories: { category: string; currency: string }[] }
@@ -43,8 +47,8 @@ export function SavingsGoalSourceFields<T extends FieldValues & SavingsGoalProgr
     queryKey: ['savings-goals', 'progress-sources'],
     queryFn: ({ signal }) => api.get('/savings-goals/progress-sources', { signal }).then(response => response.data),
   });
-  const auto = watch(field('auto_progress'));
   const linked = watch(field('linked_account_id'));
+  const auto = savingsGoalUpdatesAutomatically({ linked_account_id: linked, progress_budget_category: watch(field('progress_budget_category')) });
   const sameCurrency = (accounts.data ?? []).filter(account => account.currency === currency && !account.is_archived);
   const categories = (sources.data?.budget_categories ?? []).filter(row => row.currency === currency);
   return <>
@@ -61,26 +65,22 @@ export function SavingsGoalSourceFields<T extends FieldValues & SavingsGoalProgr
     </div>
     <fieldset className="form-group savings-goal-source">
       <legend>Progress</legend>
-      <label className="savings-goal-auto-toggle">
-        <input type="checkbox" {...register(field('auto_progress'))} />
-        Update automatically
+      <p className="savings-goal-auto-status"><span>{auto ? '⟳ Updates automatically' : 'Manual'}</span>
         <ShortHelp term="automatic savings progress">
-          Adds Upcoming &quot;Mark as contributed&quot; records for the linked account and Budget › Savings entries in the chosen category. One contribution recorded in both within 3 days counts once.
+          A goal with a linked account or Budget savings category updates itself. It adds Upcoming &quot;Mark as contributed&quot; records for the linked account and Budget › Savings entries in the chosen category. One contribution recorded in both within 3 days counts once.
         </ShortHelp>
-      </label>
+      </p>
+      <label htmlFor="goal-progress-category">Budget savings category</label>
+      <select id="goal-progress-category" {...register(field('progress_budget_category'))} disabled={sources.isPending}>
+        <option value="">{linked ? 'Linked account only' : 'None'}</option>
+        {categories.map(row => <option key={row.category} value={row.category}>{row.category}</option>)}
+      </select>
       {auto && <>
-        <label htmlFor="goal-progress-category">Budget savings category</label>
-        <select id="goal-progress-category" {...register(field('progress_budget_category'))} disabled={sources.isPending}>
-          <option value="">{linked ? 'Linked account only' : 'Choose a category'}</option>
-          {categories.map(row => <option key={row.category} value={row.category}>{row.category}</option>)}
-        </select>
-        {!linked && !categories.length && !sources.isPending && <small className="finance-muted">
-          Link an account or add a {currency} Budget › Savings entry first.</small>}
         <label htmlFor="goal-progress-start">Starting amount</label>
         <input id="goal-progress-start" type="number" step="0.01" min="0"
           {...register(field('progress_start_amount'), { min: 0 })} />
         <label htmlFor="goal-progress-from">Count contributions from</label>
-        <input id="goal-progress-from" type="date" max={today} {...register(field('progress_from'), { required: !!auto })} />
+        <input id="goal-progress-from" type="date" max={today} {...register(field('progress_from'), { required: auto })} />
       </>}
     </fieldset>
   </>;

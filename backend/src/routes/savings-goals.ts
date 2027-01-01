@@ -35,6 +35,18 @@ async function progressError(userId: string | undefined, goal: Record<string, an
   return null;
 }
 
+// A goal with a linked account or Budget savings category always updates itself; auto_progress from clients is ignored.
+function withAutoProgress(saved: Record<string, any>, changes: Record<string, any>, currentAmount: unknown) {
+  const goal = { ...saved, ...changes };
+  const auto = !!(goal.linked_account_id || goal.progress_budget_category);
+  const next: Record<string, any> = auto === !!saved.auto_progress ? { ...changes } : { ...changes, auto_progress: auto };
+  if (auto && !goal.progress_from) next.progress_from = new Date().toISOString().slice(0, 10);
+  if (auto && !saved.auto_progress && changes.progress_start_amount === undefined) {
+    next.progress_start_amount = Number(currentAmount ?? saved.current_amount ?? 0);
+  }
+  return next;
+}
+
 const refresh = (userId: string | undefined) => pool.query('SELECT refresh_savings_goal_progress($1)', [userId]);
 const goalColumns = `*, progress_from::text AS progress_from`;
 
@@ -147,11 +159,13 @@ router.post(
       }
 
       const { name, target_amount, current_amount = 0, target_date, description, status = 'active', is_emergency_fund = false, currency = 'USD' } = req.body;
-      const progress = {
-        linked_account_id: req.body.linked_account_id ?? null, auto_progress: req.body.auto_progress ?? false,
+      const progress = withAutoProgress({ auto_progress: false }, {
+        linked_account_id: req.body.linked_account_id ?? null,
         progress_budget_category: req.body.progress_budget_category || null,
-        progress_start_amount: req.body.progress_start_amount ?? 0, progress_from: req.body.progress_from ?? null,
-      };
+        progress_start_amount: req.body.progress_start_amount, progress_from: req.body.progress_from ?? null,
+      }, current_amount);
+      progress.progress_start_amount ??= 0;
+      progress.auto_progress ??= false;
       const invalid = await progressError(req.userId, { ...progress, currency });
       if (invalid) return res.status(400).json({ error: invalid });
 
@@ -220,8 +234,9 @@ router.put(
       if (checkResult.rows.length === 0) {
         return res.status(404).json({ error: 'Savings goal not found' });
       }
-      const progress = Object.fromEntries(progressKeys.filter((key) => req.body[key] !== undefined)
-        .map((key) => [key, key === 'progress_budget_category' ? req.body[key] || null : req.body[key]]));
+      const progress = withAutoProgress(checkResult.rows[0], Object.fromEntries(progressKeys
+        .filter((key) => key !== 'auto_progress' && req.body[key] !== undefined)
+        .map((key) => [key, key === 'progress_budget_category' ? req.body[key] || null : req.body[key]])), current_amount);
       const invalid = await progressError(req.userId, { ...checkResult.rows[0], ...progress });
       if (invalid) return res.status(400).json({ error: invalid });
 

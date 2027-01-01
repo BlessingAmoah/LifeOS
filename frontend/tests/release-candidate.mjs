@@ -758,12 +758,21 @@ try {
       recurring_contribution: { amount: '300.00', frequency: 'monthly', due_date: '2026-08-10' } });
     const [linked, euro, peerAccount] = await Promise.all([account(request, 'USD'), account(request, 'EUR'), account(peer, 'USD')]);
     assert.equal(linked.status, 201, JSON.stringify(linked.data));
-    const autoGoal = { name: 'Release auto goal', target_amount: 4000, currency: 'USD', auto_progress: true,
+    const autoGoal = { name: 'Release auto goal', target_amount: 4000, currency: 'USD',
       progress_from: '2026-01-01', progress_budget_category: 'Emergency fund', progress_start_amount: 100 };
-    for (const [change, reason] of [[{ progress_from: null }, 'needs a start date'], [{ progress_budget_category: null }, 'needs a source'],
-      [{ linked_account_id: peerAccount.data.id }, 'cannot link a peer account'], [{ linked_account_id: euro.data.id }, 'needs the same currency']]) {
+    for (const [change, reason] of [[{ linked_account_id: peerAccount.data.id }, 'cannot link a peer account'],
+      [{ linked_account_id: euro.data.id }, 'needs the same currency']]) {
       assert.equal((await request('/savings-goals', 'POST', { ...autoGoal, ...change })).status, 400, `An automatic goal ${reason}`);
     }
+    const implicit = await request('/savings-goals', 'POST', { name: 'Release implicit auto', target_amount: 50, current_amount: 20,
+      currency: 'USD', auto_progress: false, progress_budget_category: 'Emergency fund' });
+    assert.equal(implicit.status, 201, JSON.stringify(implicit.data));
+    assert.deepEqual([implicit.data.auto_progress, Number(implicit.data.progress_start_amount), !!implicit.data.progress_from], [true, 20, true],
+      'A goal with a progress source always updates automatically and starts from its saved amount');
+    const manualGoal = await request('/savings-goals', 'POST', { name: 'Release manual savings', target_amount: 50, current_amount: 5,
+      currency: 'USD', auto_progress: true });
+    assert.deepEqual([manualGoal.data.auto_progress, Number(manualGoal.data.current_amount)], [false, 5], 'A goal without a source stays manual');
+    for (const id of [implicit.data.id, manualGoal.data.id]) assert.equal((await request(`/savings-goals/${id}`, 'DELETE')).status, 200);
     const goal = await request('/savings-goals', 'POST', { ...autoGoal, linked_account_id: linked.data.id });
     assert.equal(goal.status, 201);
     assert.deepEqual([Number(goal.data.current_amount), goal.data.progress_from], [100, '2026-01-01']);
@@ -805,7 +814,8 @@ try {
     assert.equal((await manual()).status_manual, false, 'Automatic returns the quarter to calculated progress');
     assert.equal((await peer(`${quarterPath(3)}/status`, 'PATCH', { status: 'auto' })).status, 404);
     assert.equal((await request(`/savings-goals/${goal.data.id}`, 'PUT', { linked_account_id: peerAccount.data.id })).status, 400);
-    assert.equal((await request(`/savings-goals/${goal.data.id}`, 'PUT', { auto_progress: false, current_amount: 3000 })).status, 200);
+    assert.equal((await request(`/savings-goals/${goal.data.id}`, 'PUT', { linked_account_id: null, progress_budget_category: null, current_amount: 3000 })).status, 200);
+    assert.equal((await savedGoal()).auto_progress, false, 'Removing every source makes the goal manual');
     assert.equal(Number((await savedGoal()).current_amount), 3000, 'A manual goal keeps the amount I enter');
 
     const plan = await request('/financial-plans', 'POST', { plan_type: 'major_purchase', title: 'Release manual plan', target_amount: 8000, current_amount: 0 });

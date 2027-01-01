@@ -1968,8 +1968,7 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
 
 .savings-goal-source { display: grid; gap: .35rem; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: .5rem; }
 .savings-goal-source legend { padding: 0 .25rem; font-weight: 600; }
-.savings-goal-auto-toggle { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
-.savings-goal-auto-toggle input { width: auto; min-height: 0; }
+.savings-goal-auto-status { display: flex; align-items: center; gap: .5rem; margin: 0; font-weight: 600; }
 .finance-goal-auto { color: var(--link); }
 .savings-goal-feed { display: grid; gap: .4rem; }
 .savings-goal-feed > button { justify-self: start; }
