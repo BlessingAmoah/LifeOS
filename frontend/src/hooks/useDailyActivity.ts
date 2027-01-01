@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
@@ -101,8 +101,9 @@ export function useDailyActivityController() {
     setError('');
     mutation.mutate(action);
   };
+  const dismiss = useCallback(() => setNotice(undefined), []);
   return {
-    busy: mutation.isPending, error, notice, dismiss: () => setNotice(undefined),
+    busy: mutation.isPending, error, notice, dismiss,
     undo: (key: string) => { const entry = undoable[key]; if (entry) run({ undo: entry }); },
     changeTask: (task: Task, completed: boolean) => run({ change: { kind: 'task', task, completed } }),
     changeHabit: (habit: Habit, date: string, status: HabitLog['status'], replaceStatus = false) => {

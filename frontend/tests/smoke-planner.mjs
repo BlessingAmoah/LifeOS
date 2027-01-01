@@ -390,6 +390,10 @@ try {
     await monthly.getByRole('checkbox', { name: 'Complete Monthly check-in' }).click();
     await checkedHabits.click();
     await monthly.getByText('Streak: 1', { exact: true }).waitFor();
+    await page.getByRole('status').getByText('Saved: Monthly check-in', { exact: true }).waitFor();
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(5100);
+    await page.getByText('Saved: Monthly check-in', { exact: true }).waitFor({ state: 'detached' });
     await monthly.getByRole('checkbox', { name: 'Reopen Monthly check-in' }).click();
     await monthly.getByRole('checkbox', { name: 'Complete Monthly check-in' }).waitFor();
     assert.equal(await monthly.getByText(/^Streak:/).count(), 0);
@@ -1456,6 +1460,9 @@ try {
     await logDialog.getByRole('button', { name: 'Save check-in' }).click();
     await page.getByRole('status').getByText('Saved: Read for ten minutes').waitFor();
     assert.equal(habits.find(habit => habit.id === 'quick-reading').calendarDataWithStatus.find(log => log.date === today)?.status, 'partial');
+    await page.getByRole('button', { name: 'Undo', exact: true }).focus();
+    await page.clock.runFor(6000);
+    assert.equal(await page.getByRole('status').getByText('Saved: Read for ten minutes').count(), 1, 'Undo stays while it has focus');
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Reopen Read for ten minutes' }).waitFor();
 

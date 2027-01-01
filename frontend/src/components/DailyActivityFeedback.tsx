@@ -1,6 +1,9 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useDailyActivityController, type useDailyActivity } from '../hooks/useDailyActivity';
 import ErrorMessage from './ErrorMessage';
+
+// The Undo notice closes on its own unless the pointer or keyboard focus is on it.
+const undoNoticeMs = 5000;
 
 type DailyActions = ReturnType<typeof useDailyActivityController>;
 const DailyActionContext = createContext<DailyActions | null>(null);
@@ -34,9 +37,20 @@ export function DailyProgress({ daily, compact, showPercentage, selectedDay }: {
 }
 
 export function DailyUndo({ actions }: { actions: DailyActions }) {
+  const { notice, dismiss } = actions;
+  const [heldNotice, setHeldNotice] = useState<typeof notice>();
+  const held = !!notice && heldNotice === notice;
+  useEffect(() => {
+    if (!notice || held) return;
+    const timer = window.setTimeout(dismiss, undoNoticeMs);
+    return () => window.clearTimeout(timer);
+  }, [notice, held, dismiss]);
+  const hold = () => setHeldNotice(notice);
+  const release = () => setHeldNotice(undefined);
   return <>
     {actions.error && <ErrorMessage message={actions.error} />}
-    {actions.notice && <div className="daily-undo">
+    {actions.notice && <div className="daily-undo" onPointerEnter={hold} onPointerLeave={release}
+      onFocus={hold} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) release(); }}>
       <p role="status">Saved: {actions.notice.title}</p>
       <button type="button" className="btn-secondary" disabled={actions.busy}
         onClick={() => actions.notice && actions.undo(actions.notice.key)}>Undo</button>
