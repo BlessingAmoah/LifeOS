@@ -2655,7 +2655,8 @@ try {
       '/promotion/bonuses': [
         { id: 'bonus-spot', bonus_type: 'spot', received_on: '2026-05-01', currency: 'USD', amount: '5000.00', notes: 'Launch' },
         { id: 'bonus-eur', bonus_type: 'referral', received_on: '2026-05-02', currency: 'EUR', amount: '900.00', notes: '' },
-        { id: 'bonus-old', bonus_type: 'sign_on', received_on: '2026-03-15', currency: 'USD', amount: '2000.00', notes: '' },
+        { id: 'bonus-sign-on', bonus_type: 'sign_on', received_on: '2026-03-15', currency: 'USD', amount: '2000.00', notes: '' },
+        { id: 'bonus-old', bonus_type: 'retention', received_on: '2025-12-21', currency: 'USD', amount: '3000.00', notes: '' },
       ],
     };
     await open('employment?view=promotion');
@@ -2691,11 +2692,11 @@ try {
       }
     }
     const currentPackage = page.getByLabel('Current package');
-    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Cash bonuses this cycle') }).locator('dd').textContent(), /5,000/);
-    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Base + cash + bonuses this cycle') }).locator('dd').textContent(), /165,000/,
-      'The cycle total adds base, cash, and same-currency bonuses received since the effective date, but not stock');
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Cash bonuses, last 12 months') }).locator('dd').textContent(), /7,000/);
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Base + cash + bonuses', { exact: true }) }).locator('dd').textContent(), /167,000/,
+      'The total adds base, cash, and same-currency bonuses from the last 12 months (including a sign-on before the review), but not stock');
     const bonusList = page.getByRole('list', { name: 'Cash bonus history' });
-    assert.equal(await bonusList.getByRole('listitem').count(), 3);
+    assert.equal(await bonusList.getByRole('listitem').count(), 4);
     await bonusList.getByRole('heading', { name: /Spot bonus/ }).waitFor();
     await page.getByRole('button', { name: 'Actions for Spot bonus' }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();

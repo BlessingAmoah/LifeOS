@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, subYears } from 'date-fns';
 import CardActions from '../components/CardActions';
 import ConfirmButton from '../components/ConfirmButton';
 import ErrorMessage from '../components/ErrorMessage';
@@ -24,9 +24,11 @@ type BonusType = 'sign_on' | 'spot' | 'referral' | 'retention' | 'performance' |
 const bonusKey = ['promotion', 'bonuses'] as const;
 const bonusTypes: Record<BonusType, string> = { sign_on: 'Sign-on', spot: 'Spot', referral: 'Referral', retention: 'Retention',
   performance: 'Performance', other: 'Other' };
-// One-off bonuses count toward the current package once they are received on or after its effective date.
-const cycleBonuses = (row: Compensation, bonuses: Bonus[]) =>
-  bonuses.filter(bonus => bonus.currency === row.currency && bonus.received_on >= row.effective_date);
+// One-off bonuses (including a sign-on paid before the current review) count toward the package for 12 months after they are received.
+const recentBonuses = (row: Compensation, bonuses: Bonus[], today: string) => {
+  const since = format(subYears(parseISO(today), 1), 'yyyy-MM-dd');
+  return bonuses.filter(bonus => bonus.currency === row.currency && bonus.received_on > since && bonus.received_on <= today);
+};
 const sumBonuses = (bonuses: Bonus[]) => bonuses.reduce((sum, bonus) => sum + Number(bonus.amount), 0);
 
 function BonusForm({ row, today, currency, onDone }: { row?: Bonus; today: string; currency: string; onDone: () => void }) {
@@ -74,7 +76,7 @@ function CashBonuses({ bonuses, today, currency, layout }: { bonuses: UseQueryRe
   return <section className="promotion-history promotion-bonuses" aria-labelledby="promotion-bonuses">
     <div className="promotion-section-head"><h3 id="promotion-bonuses">Cash bonuses</h3>
       {editing !== 'new' && bonuses.isSuccess && <button type="button" id="promotion-add-bonus" className="btn-secondary" onClick={() => setEditing('new')}>Add bonus</button>}</div>
-    <p className="promotion-muted">Sign-on, spot, referral, and retention bonuses paid outside a review cycle. Bonuses received since the current package took effect count toward its total.</p>
+    <p className="promotion-muted">Sign-on, spot, referral, and retention bonuses paid outside a review cycle. Bonuses received in the last 12 months count toward the current package total.</p>
     {bonuses.isPending && <p role="status">Loading bonuses…</p>}
     {bonuses.isError && <ErrorMessage message="Could not load cash bonuses." onRetry={() => void bonuses.refetch()} />}
     {editing === 'new' && <BonusForm today={today} currency={currency} onDone={() => finish('new')} />}
@@ -148,7 +150,7 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/promotion/compensation/${id}`),
     onSuccess: () => client.invalidateQueries({ queryKey: key }) });
   const [current, previous] = records.data ?? [];
-  const currentBonuses = current ? cycleBonuses(current, bonuses.data ?? []) : [];
+  const currentBonuses = current ? recentBonuses(current, bonuses.data ?? [], today) : [];
   const baseChange = current?.base_salary && previous?.base_salary && previous.currency === current.currency
     ? Number(current.base_salary) - Number(previous.base_salary) : null;
   const rowActions = (row: Compensation) => <CardActions name={row.cycle} triggerId={`promotion-compensation-actions-${row.id}`}>{close => <>
@@ -177,8 +179,8 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
         <div><dt>Cash reward</dt><dd>{money(current, current.cash_reward)}</dd></div>
         <div><dt>Stock award (RSU grant)</dt><dd>{money(current, current.stock_reward)}</dd></div>
         <div><dt>Reward rating</dt><dd>{current.reward_rating || '—'}</dd></div>
-        <div><dt>Cash bonuses this cycle</dt><dd>{currentBonuses.length ? financeMoney(current.currency, String(sumBonuses(currentBonuses))) : '—'}</dd></div>
-        <div><dt>Base + cash + bonuses this cycle</dt><dd>{financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses)))}</dd></div>
+        <div><dt>Cash bonuses, last 12 months</dt><dd>{currentBonuses.length ? financeMoney(current.currency, String(sumBonuses(currentBonuses))) : '—'}</dd></div>
+        <div><dt>Base + cash + bonuses</dt><dd>{financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses)))}</dd></div>
       </dl>
       {current.stock_reward != null && <p className="promotion-muted">Stock award is a grant value that vests over time, so it is not added to base + cash.</p>}
       <p className="promotion-muted">Effective {format(parseISO(current.effective_date), 'PP')}{current.level ? ` · Level ${current.level}` : ''}</p>
