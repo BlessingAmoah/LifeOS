@@ -6,6 +6,7 @@ import { isInHistoryYear } from '../utils/history';
 import { getImmigrationStatus, statusDate, type TimelineDates } from '../utils/immigrationStatus';
 import HistoryYearPicker from './HistoryYearPicker';
 import DetailPanel from './DetailPanel';
+import CardActions from './CardActions';
 import ConfirmButton from './ConfirmButton';
 import LoadingSpinner from './LoadingSpinner';
 
@@ -73,7 +74,7 @@ export default function ImmigrationStatusTimeline({ records, today, year, highli
     </div>
   );
   const renderRecord = (record: StatusRecord, section: 'current' | 'pending' | 'records') => {
-    const triggerId = `immigration-status-${section}-details-${record.id}`;
+    const actionsId = `immigration-status-${section}-actions-${record.id}`;
     const highlighted = section === 'records' && record.id === highlightedId;
     return <li key={record.id} id={section === 'records' ? recordId(record.id) : undefined}
       className="status-card" tabIndex={section === 'records' ? -1 : undefined} data-highlighted={highlighted || undefined}
@@ -81,27 +82,31 @@ export default function ImmigrationStatusTimeline({ records, today, year, highli
       <h3>{record.case_type}</h3>
       {metadata(record, section)}
       <div className="daily-actions">
-      <DetailPanel title={record.case_type} trigger="Details" triggerLabel={`Details: ${record.case_type}`} triggerId={triggerId}>
-        {close => <>
+      <DetailPanel title={record.case_type} trigger="Details" triggerLabel={`Details: ${record.case_type}`}>
+        {() => <>
           {metadata(record, 'records')}
           <div><h4>Notes</h4><p className="status-timeline-notes">{record.notes || 'No notes recorded.'}</p></div>
-          <div className="daily-actions">
-            <button type="button" className="btn-secondary" disabled={!ready || deleting} onClick={() => {
-              close();
-              edit(record, document.getElementById(triggerId));
-            }}>Edit status</button>
-            <ConfirmButton className="btn-secondary" disabled={!ready || deleting}
-              confirmationTitle={`Delete status entry "${record.case_type}"?`}
-              consequence="This permanently removes the entry and its status expiration reminder if one exists."
-              confirmLabel="Delete status entry" onConfirm={() => { close(); remove(record.id); }}>
-              Delete
-            </ConfirmButton>
-          </div>
         </>}
       </DetailPanel>
-      {section === 'current' && expiryDates.has(record.id) && <button type="button" className="btn-secondary"
-        aria-label={`Edit expiry date: ${record.case_type}`} disabled={!ready || deleting}
-        onClick={event => edit(record, event.currentTarget, true)}>Edit expiry date</button>}
+      <CardActions name={record.case_type} triggerId={actionsId}>
+        {close => <>
+          <button type="button" className="btn-secondary" disabled={!ready || deleting} onClick={() => {
+            close();
+            edit(record, document.getElementById(actionsId));
+          }}>Edit status</button>
+          {section === 'current' && expiryDates.has(record.id) && <button type="button" className="btn-secondary"
+            disabled={!ready || deleting} onClick={() => {
+              close();
+              edit(record, document.getElementById(actionsId), true);
+            }}>Edit expiry date</button>}
+          <ConfirmButton className="btn-secondary" disabled={!ready || deleting}
+            confirmationTitle={`Delete status entry "${record.case_type}"?`}
+            consequence="This permanently removes the entry and its status expiration reminder if one exists."
+            confirmLabel="Delete status entry" onConfirm={() => { close(); remove(record.id); }}>
+            Delete
+          </ConfirmButton>
+        </>}
+      </CardActions>
       </div>
     </li>;
   };

@@ -10,6 +10,7 @@ import api from '../services/api';
 import ErrorMessage from '../components/ErrorMessage';
 import ConfirmButton from '../components/ConfirmButton';
 import DetailPanel from '../components/DetailPanel';
+import CardActions from '../components/CardActions';
 import { GroupedViews } from '../components/MoreMenu';
 import CareerGoals, { careerGoalsQuery } from './CareerGoals';
 import CareerSkills, { careerSkillsQuery, needsSkillDevelopment } from './CareerSkills';
@@ -289,7 +290,7 @@ const Career = () => {
         setOverviewRoleDraft(null);
         setViewMode(view);
       }}
-        primary={['dashboard', 'applications', 'goals']} />
+        primary={['dashboard', 'applications', 'goals', 'promotion']} />
 
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />
@@ -320,16 +321,17 @@ const Career = () => {
                     <Link className="btn-primary" to={{ search: overviewSearch('interviews', interview.id, followUp ? 'followup' : 'prep') }}>
                       {followUp ? 'Open follow-up' : 'Open interview prep'}
                     </Link>
-                    {followUp ? <>
+                    <CardActions name={`${followUp ? 'follow-up' : 'interview'}: ${interview.role} at ${interview.company}`}>{closeActions => followUp ? <>
                       <ConfirmButton className="btn-secondary" disabled={followUpMutation.isPending}
                         confirmationTitle="Mark this follow-up complete?" consequence="The original schedule and interview outcome will be kept."
-                        confirmLabel="Mark complete" onConfirm={() => followUpMutation.mutate({ interview })}>
+                        confirmLabel="Mark complete" onConfirm={() => { closeActions(); followUpMutation.mutate({ interview }); }}>
                         Mark follow-up complete
                       </ConfirmButton>
                       <DetailPanel key={interview.id} title="Reschedule follow-up" trigger="Reschedule follow-up">{close => <form onSubmit={event => {
                         event.preventDefault();
                         const data = new FormData(event.currentTarget);
-                        followUpMutation.mutate({ interview, schedule: { local: String(data.get('date')), zone: String(data.get('zone')).trim() } }, { onSuccess: close });
+                        followUpMutation.mutate({ interview, schedule: { local: String(data.get('date')), zone: String(data.get('zone')).trim() } },
+                          { onSuccess: () => { close(); closeActions(); } });
                       }}>
                         <label>New follow-up date and time <input name="date" type="datetime-local" required defaultValue={scheduleInput(date, zone)} /></label>
                         <label>Time zone (for example America/New_York) <input name="zone" required
@@ -339,9 +341,10 @@ const Career = () => {
                         <button type="submit" className="btn-primary" disabled={followUpMutation.isPending}>Save new time</button>
                       </form>}</DetailPanel>
                     </> : <button type="button" className="btn-secondary" onClick={() => {
+                      closeActions();
                       setOverviewInterviewEdit(interview);
                       setViewMode('interviews');
-                    }}>Reschedule interview</button>}
+                    }}>Reschedule interview</button>}</CardActions>
                   </div>
                 </li>;
               })}

@@ -243,7 +243,9 @@ test('Payment reminders distinguish passed dates, today, and the seven-day thres
   assert.doesNotMatch(html, /Card 3|2026-12-08/);
   assert.match(html, /Minimum payment: GHS 45\.00/);
   assert.match(html, /Scheduled amount: GHS 40\.86/);
-  assert.match(html, /Dismiss Card 2 reminder for 2026-12-07/);
+  assert.match(html, /aria-label="Actions for Car loan"/);
+  assert.match(html, /aria-label="Actions for Card 2"/);
+  assert.doesNotMatch(html, /Actions for (Card 1|Emergency fund)/);
   assert.match(html, /Mark as paid: Car loan, due 2026-11-29/);
   assert.match(html, /Mark as paid: Card 1, due 2026-11-30/);
   assert.equal((html.match(/>Mark as paid<\/button>/g) ?? []).length, 2);

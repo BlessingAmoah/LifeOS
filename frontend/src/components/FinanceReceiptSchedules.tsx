@@ -7,6 +7,8 @@ import { financeSchedulesKey, useFinancePaymentSchedules, type FinancePaymentSch
 import api from '../services/api';
 import { financeErrorMessage, financeMoney, financialCurrencies } from '../utils/finance';
 import { daysFromReportingDate } from '../utils/reportingPeriod';
+import CardActions from './CardActions';
+import ConfirmButton from './ConfirmButton';
 import ErrorMessage from './ErrorMessage';
 
 export const receiptTypes = {
@@ -260,7 +262,6 @@ export function FinanceReceiptSchedules({ mode, today, grid, highlightedId }: {
   const owner = useOwner();
   const client = useQueryClient();
   const [editing, setEditing] = useState<Schedule | 'new' | null>(null);
-  const [archiving, setArchiving] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const refresh = () => client.invalidateQueries({ queryKey: financeSchedulesKey(owner) });
   const focusSchedule = useCallback((row: HTMLLIElement | null) => {
@@ -286,7 +287,7 @@ export function FinanceReceiptSchedules({ mode, today, grid, highlightedId }: {
   });
   const archive = useMutation({
     mutationFn: (id: string) => api.delete(`${path}/schedules/${id}`),
-    onSuccess: async () => { setArchiving(null); setMessage('Schedule archived. No transaction was changed.'); await refresh(); },
+    onSuccess: async () => { setMessage('Schedule archived. No transaction was changed.'); await refresh(); },
   });
   const error = save.error || complete.error || archive.error;
   const pending = save.isPending || complete.isPending || archive.isPending;
@@ -314,11 +315,13 @@ export function FinanceReceiptSchedules({ mode, today, grid, highlightedId }: {
         <div className="finance-actions">
           {daysFromReportingDate(item.due_on, today) <= 0 && <button type="button" className="btn-primary" disabled={pending}
             onClick={() => complete.mutate(item)}>{item.kind === 'bill' ? 'Mark paid' : 'Mark completed'}</button>}
-          <button type="button" className="btn-secondary" disabled={pending} onClick={() => { save.reset(); setEditing(item); }}>Edit schedule</button>
-          {archiving === item.id ? <>
-            <button type="button" className="btn-secondary" disabled={pending} onClick={() => archive.mutate(item.id)}>Confirm archive</button>
-            <button type="button" className="btn-secondary" disabled={pending} onClick={() => setArchiving(null)}>Cancel archive</button>
-          </> : <button type="button" className="btn-secondary" disabled={pending} onClick={() => setArchiving(item.id)}>Archive schedule</button>}
+          <CardActions name={item.label}>{close => <>
+            <button type="button" className="btn-secondary" disabled={pending}
+              onClick={() => { close(); save.reset(); setEditing(item); }}>Edit schedule</button>
+            <ConfirmButton className="btn-secondary" disabled={pending} confirmationTitle={`Archive "${item.label}"?`}
+              consequence="The schedule stops appearing in reminders. No transaction is changed." confirmLabel="Archive schedule"
+              onConfirm={() => { close(); archive.mutate(item.id); }}>Archive schedule</ConfirmButton>
+          </>}</CardActions>
         </div>
       </li>)}</ul> : <p>No confirmed schedules yet.</p>}
     {completed.length > 0 && <details><summary>Completed ({completed.length})</summary>

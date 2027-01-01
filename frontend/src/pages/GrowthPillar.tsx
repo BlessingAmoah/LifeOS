@@ -250,6 +250,8 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       </div>
       {!identityOnly && layoutControl}
     </div>
+    {christian && (!section || section === 'notes') && <PrayerRequests layout={layout} />}
+    {!christian && (!section || section === 'learning' || section === 'books') && <LearningLog layout={layout} />}
     {!identityOnly && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
       <div><h2 id="growth-latest">Last reflection</h2><p id="growth-latest-category">{latestCard.group} · {latestCard.title}</p>
         <small>{dateLabel(knownLatest)}</small>
@@ -330,8 +332,6 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
         </div>
       </section>)}
     </section>}
-    {christian && (!section || section === 'notes') && <PrayerRequests />}
-    {!christian && (!section || section === 'learning' || section === 'books') && <LearningLog />}
     <nav className="growth-related reflection-panel" aria-labelledby="growth-related-title">
       <h2 id="growth-related-title">Keep reflecting</h2>
       <div>

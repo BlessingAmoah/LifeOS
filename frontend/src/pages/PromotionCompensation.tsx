@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
+import CardActions from '../components/CardActions';
 import ConfirmButton from '../components/ConfirmButton';
 import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
@@ -66,13 +67,23 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
   const [current, previous] = records.data ?? [];
   const baseChange = current?.base_salary && previous?.base_salary && previous.currency === current.currency
     ? Number(current.base_salary) - Number(previous.base_salary) : null;
+  const rowActions = (row: Compensation) => <CardActions name={row.cycle} triggerId={`promotion-compensation-actions-${row.id}`}>{close => <>
+    <button type="button" className="btn-secondary" disabled={remove.isPending} onClick={() => { close(); setEditing(row.id); }}>Edit</button>
+    <ConfirmButton className="btn-danger" disabled={remove.isPending} confirmationTitle={`Delete ${row.cycle}?`}
+      consequence="This removes this compensation record." confirmLabel="Delete record"
+      onConfirm={() => { close(); remove.mutate(row.id); }}>Delete</ConfirmButton>
+  </>}</CardActions>;
+  const finishEditing = (id: string | 'new') => {
+    setEditing(null);
+    requestAnimationFrame(() => document.getElementById(id === 'new' ? 'promotion-add-cycle' : `promotion-compensation-actions-${id}`)?.focus());
+  };
   return <section className="dashboard-section promotion-compensation" aria-labelledby="promotion-compensation">
     <header className="promotion-section-head"><h2 id="promotion-compensation">Compensation</h2>
-      {editing !== 'new' && records.isSuccess && <button type="button" className="btn-primary" onClick={() => setEditing('new')}>Add review cycle</button>}</header>
+      {editing !== 'new' && records.isSuccess && <button type="button" id="promotion-add-cycle" className="btn-primary" onClick={() => setEditing('new')}>Add review cycle</button>}</header>
     <p className="promotion-muted">Record each review cycle. The latest effective record is your current package.</p>
     {records.isPending && <p role="status">Loading compensation…</p>}
     {records.isError && <ErrorMessage message="Could not load compensation." onRetry={() => void records.refetch()} />}
-    {editing === 'new' && <CompensationForm today={today} level={level} onDone={() => setEditing(null)} />}
+    {editing === 'new' && <CompensationForm today={today} level={level} onDone={() => finishEditing('new')} />}
     {current && <div className="promotion-package" aria-label="Current package">
       <h3>Current package · {current.cycle}</h3>
       <dl>
@@ -93,21 +104,19 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
       <thead><tr><th scope="col">Cycle</th><th scope="col">Effective</th><th scope="col">Level</th><th scope="col">Base salary</th>
         <th scope="col">Merit</th><th scope="col">Cash reward</th><th scope="col">Stock reward</th><th scope="col">Rating</th><th scope="col">Actions</th></tr></thead>
       <tbody>{records.data.map(row => editing === row.id
-        ? <tr key={row.id}><td colSpan={9}><CompensationForm row={row} today={today} level={level} onDone={() => setEditing(null)} /></td></tr>
+        ? <tr key={row.id}><td colSpan={9}><CompensationForm row={row} today={today} level={level} onDone={() => finishEditing(row.id)} /></td></tr>
         : <tr key={row.id}>
           <th scope="row">{row.cycle}</th><td>{format(parseISO(row.effective_date), 'PP')}</td><td>{row.level || '—'}</td>
           <td>{money(row, row.base_salary)}</td><td>{percent(row.merit_increase_percent)}</td><td>{money(row, row.cash_reward)}</td>
           <td>{money(row, row.stock_reward)}</td><td>{row.reward_rating || '—'}</td>
-          <td className="promotion-row-actions"><button type="button" className="btn-secondary" aria-label={`Edit ${row.cycle}`} onClick={() => setEditing(row.id)}>Edit</button>
-            <ConfirmButton className="btn-secondary" aria-label={`Delete ${row.cycle}`} confirmationTitle={`Delete ${row.cycle}?`}
-              consequence="This removes this compensation record." confirmLabel="Delete record" onConfirm={() => remove.mutate(row.id)}>Delete</ConfirmButton></td>
+          <td className="promotion-row-actions">{rowActions(row)}</td>
         </tr>)}</tbody>
     </table></div>}
     {!!records.data?.length && layout === 'grid' && <section className="promotion-history" aria-labelledby="promotion-history">
       <h3 id="promotion-history">Compensation history</h3>
       <ul className="promotion-history-grid">{records.data.map(row => <li key={row.id} className="promotion-package">
-        {editing === row.id ? <CompensationForm row={row} today={today} level={level} onDone={() => setEditing(null)} /> : <>
-          <h4>{row.cycle}</h4>
+        {editing === row.id ? <CompensationForm row={row} today={today} level={level} onDone={() => finishEditing(row.id)} /> : <>
+          <div className="promotion-card-head"><h4>{row.cycle}</h4>{rowActions(row)}</div>
           <p className="promotion-muted">Effective {format(parseISO(row.effective_date), 'PP')}{row.level ? ` · Level ${row.level}` : ''}</p>
           <dl>
             <div><dt>Base salary</dt><dd>{money(row, row.base_salary)}</dd></div>
@@ -116,9 +125,6 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
             <div><dt>Stock reward</dt><dd>{money(row, row.stock_reward)}</dd></div>
             <div><dt>Rating</dt><dd>{row.reward_rating || '—'}</dd></div>
           </dl>
-          <div className="promotion-row-actions"><button type="button" className="btn-secondary" aria-label={`Edit ${row.cycle}`} onClick={() => setEditing(row.id)}>Edit</button>
-            <ConfirmButton className="btn-secondary" aria-label={`Delete ${row.cycle}`} confirmationTitle={`Delete ${row.cycle}?`}
-              consequence="This removes this compensation record." confirmLabel="Delete record" onConfirm={() => remove.mutate(row.id)}>Delete</ConfirmButton></div>
         </>}
       </li>)}</ul>
     </section>}

@@ -4,6 +4,7 @@ import api from '../services/api';
 import { contributionFrequencyLabels, paymentRemindersKey, usePaymentReminders, type PaymentReminder } from '../hooks/usePaymentReminders';
 import { financeErrorMessage, financeMoney } from '../utils/finance';
 import { daysFromReportingDate, reminderWindowDays } from '../utils/reportingPeriod';
+import CardActions from './CardActions';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 
@@ -63,9 +64,10 @@ export default function UpcomingPayments({ reportingDate, highlightedId, focused
                 {!contribution && (days < 0 || (days === 0 && reminder.payment_repeats_monthly)) && <button type="button" className="btn-primary" disabled={updateReminder.isPending}
                   aria-label={`Mark as paid: ${reminder.name}, due ${reminder.payment_due_date}`}
                   onClick={() => updateReminder.mutate({ reminder, action: 'mark-paid' })}>Mark as paid</button>}
-                {!contribution && !reminder.payment_repeats_monthly && <button type="button" className="btn-secondary" disabled={updateReminder.isPending}
-                  aria-label={`Dismiss ${reminder.name} reminder for ${reminder.payment_due_date}`}
-                  onClick={() => updateReminder.mutate({ reminder, action: 'dismiss' })}>Dismiss</button>}
+                {!contribution && !reminder.payment_repeats_monthly && <CardActions name={reminder.name}>{close =>
+                  <button type="button" className="btn-secondary" disabled={updateReminder.isPending}
+                    aria-label={`Dismiss ${reminder.name} reminder for ${reminder.payment_due_date}`}
+                    onClick={() => { close(); updateReminder.mutate({ reminder, action: 'dismiss' }); }}>Dismiss</button>}</CardActions>}
               </div>
             </li>;
           })}</ul>;

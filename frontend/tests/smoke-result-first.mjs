@@ -562,12 +562,16 @@ try {
       else assert.ok(queueBox.y + queueBox.height <= gmailBox.y, 'The receipt queue comes before intake tools on mobile');
       const gmailButton = name => gmail.getByRole('button', { name, exact: true });
       await gmailButton('Manage Gmail (1)').click();
-      await gmailButton('Pause').click();
-      await gmailButton('Resume').waitFor();
+      const mailboxAction = async name => {
+        await gmail.getByRole('button', { name: /^Actions for / }).click();
+        await page.getByRole('dialog', { name: /^Actions for / }).getByRole('button', { name, exact: true }).click();
+      };
+      await mailboxAction('Pause');
+      await gmail.getByText('Paused', { exact: true }).waitFor();
       assert.ok(await gmailButton('Sync now').isDisabled());
-      await gmailButton('Resume').click();
-      await gmailButton('Pause').waitFor();
-      await gmailButton('Disconnect').click();
+      await mailboxAction('Resume');
+      await gmail.getByText('Paused', { exact: true }).waitFor({ state: 'detached' });
+      await mailboxAction('Disconnect');
       await gmail.getByText(/Existing drafts will stay/).waitFor();
       await gmailButton('Confirm').click();
       await gmailButton('Connect Gmail').waitFor();
@@ -743,7 +747,8 @@ try {
       await page.getByRole('button', { name: 'Review receipt: West Shop' }).waitFor();
       assert.equal(await layout.getByRole('button', { name: 'Grid', exact: true }).getAttribute('aria-pressed'), 'true');
       const routed = page.getByRole('region', { name: /^Needs review/ });
-      await routed.getByRole('button', { name: 'Remove draft', exact: true }).click();
+      await routed.getByRole('button', { name: 'Actions for receipt: West Shop', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Actions for receipt: West Shop' }).getByRole('button', { name: 'Remove draft', exact: true }).click();
       await routed.getByText('Archived 1 receipt draft.', { exact: true }).waitFor();
       await routed.getByRole('button', { name: 'Undo last archive' }).click();
       await routed.getByRole('button', { name: 'Review receipt: West Shop' }).waitFor();

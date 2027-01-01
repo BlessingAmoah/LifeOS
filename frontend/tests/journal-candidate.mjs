@@ -813,6 +813,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await viewTrashed.and(page.locator(':focus')).waitFor();
     assert.equal(await trashSearch.inputValue(), 'Quiet walk');
     await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await page.getByLabel(`Options for deleted entry ${trashedTitle}`, { exact: true }).click();
     await page.getByRole('button', { name: `Restore ${trashedTitle}`, exact: true }).click();
     await page.getByText('Entry restored.', { exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Deleted entries' }).and(page.locator(':focus')).waitFor();
@@ -837,10 +838,13 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.equal((await request(auth, `${endpoint}?revision=${restored.revision}`, 'DELETE')).status, 409);
     assert.equal((await request(auth, `${endpoint}/trash`, 'PATCH', { revision: restored.revision, trashed: true })).status, 200);
     await openTrash();
+    const trashOptions = page.getByLabel(`Options for deleted entry ${trashedTitle}`, { exact: true });
     const deleteForever = page.getByRole('button', { name: `Delete forever: ${trashedTitle}`, exact: true });
+    await trashOptions.click();
     await deleteForever.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-    await deleteForever.and(page.locator(':focus')).waitFor();
+    await trashOptions.and(page.locator(':focus')).waitFor();
+    await trashOptions.click();
     await deleteForever.click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Permanently delete', exact: true }).click();
     await page.getByText('Entry permanently deleted.', { exact: true }).waitFor();

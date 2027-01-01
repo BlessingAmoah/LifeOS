@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/rea
 import { endOfWeek, format, parseISO, startOfWeek } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
+import CardActions from '../components/CardActions';
 import ErrorMessage from '../components/ErrorMessage';
 import { commitmentPath, commitmentRecordPath, type CommitmentAction } from '../components/QuarterlyCommitmentAction';
 import { useAuthStore } from '../context/AuthContext';
@@ -47,6 +48,14 @@ const statusNames = { all: 'All', attention: 'Needs attention', active: 'Active'
 const outcomeNames: Record<Outcome, string> = { in_progress: 'In progress', partial: 'Partial', completed: 'Completed', not_completed: 'Not completed' };
 const resultNames: Record<GoalResult, string> = { ...outcomeNames, released: 'Released' };
 const groupNames = { ...statusNames, active: 'Active goals' };
+type Chip = 'on_track' | 'attention' | 'partial' | 'not_completed' | 'completed' | 'released' | 'paused';
+const chips: Chip[] = ['on_track', 'attention', 'partial', 'not_completed', 'completed', 'released', 'paused'];
+const chipNames: Record<Chip, string> = { on_track: 'On track', attention: 'Past target', partial: 'Partial',
+  not_completed: 'Not completed', completed: 'Completed', released: 'Released', paused: 'Paused' };
+// A recorded outcome wins over the date-based status, so a partial goal past its target reads "Partial".
+const goalChip = (goal: Goal): Chip => goal.status === 'released' || goal.status === 'completed' ? goal.status
+  : goal.outcome === 'partial' || goal.outcome === 'not_completed' ? goal.outcome
+    : goal.status === 'active' ? 'on_track' : goal.status;
 const dateKey = (date?: string | null) => date?.slice(0, 10) || undefined;
 const goalStatus = (status: string, today: string, date?: string): GoalStatus =>
   status.toLowerCase().startsWith('complete') ? 'completed' : status === 'paused' ? 'paused'
@@ -92,11 +101,12 @@ function GoalProgress({ goal }: { goal: Goal }) {
   </div>;
 }
 
-function GoalOutcome({ goal }: { goal: Goal & { taskId: string; outcome: GoalResult } }) {
+function GoalOutcome({ goal, onChanged }: { goal: Goal & { taskId: string; outcome: GoalResult }; onChanged: () => void }) {
   const client = useQueryClient();
   const change = useMutation({
     mutationFn: (status: GoalResult) => api.patch(`${plannerTasksPath}/${goal.taskId}/goal-status`, { status }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['planner-tasks'] }),
+    // A new status can move the row to another group, so close the actions panel before the list refreshes.
+    onSuccess: () => { onChanged(); return client.invalidateQueries({ queryKey: ['planner-tasks'] }); },
   });
   const id = useId();
   return <div className="planner-goal-outcome">
@@ -105,6 +115,8 @@ function GoalOutcome({ goal }: { goal: Goal & { taskId: string; outcome: GoalRes
       aria-label={`Status for ${goal.title}`} onChange={event => change.mutate(event.target.value as GoalResult)}>
       {Object.entries(resultNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select>
+    {goal.outcome !== 'released' && <button type="button" className="btn-secondary" disabled={change.isPending}
+      onClick={() => change.mutate('released')}>{change.isPending && change.variables === 'released' ? 'Releasing…' : 'Release goal'}</button>}
     {change.isError && <p role="alert" className="planner-goal-meta">Could not update this goal. Try again.</p>}
   </div>;
 }
@@ -148,8 +160,8 @@ function GoalPlanEditor({ goal, taskId, onDone }: { goal: Goal; taskId: string; 
   </form>;
 }
 
-function MilestoneQuarter({ goal, taskId, quarter, milestone, current }: {
-  goal: Goal; taskId: string; quarter: GoalQuarter; milestone?: GoalMilestone; current: boolean;
+function MilestoneQuarter({ goal, taskId, quarter, milestone }: {
+  goal: Goal; taskId: string; quarter: GoalQuarter; milestone?: GoalMilestone;
 }) {
   const refresh = useGoalRefresh();
   const [editing, setEditing] = useState(false);
@@ -164,8 +176,8 @@ function MilestoneQuarter({ goal, taskId, quarter, milestone, current }: {
   });
   const id = useId();
   const pendingStatus = change.isPending && change.variables.kind === 'status' ? change.variables.status : undefined;
-  return <li className="planner-goal-quarter" data-current={current || undefined} data-milestone={milestone?.status ?? 'none'}>
-    <span className="planner-goal-quarter-label">Q{quarter}{current && <span className="visually-hidden"> (this quarter)</span>}</span>
+  return <div className="planner-goal-quarter" data-milestone={milestone?.status ?? 'none'}>
+    <h4>Q{quarter} milestone</h4>
     {editing ? <form className="planner-goal-milestone-form" onSubmit={event => {
       event.preventDefault();
       if (title.trim()) change.mutate({ kind: 'save', title: title.trim() });
@@ -180,54 +192,103 @@ function MilestoneQuarter({ goal, taskId, quarter, milestone, current }: {
         <button type="button" className="btn-secondary" disabled={change.isPending} onClick={() => { change.reset(); setEditing(false); }}>Cancel</button>
       </div>
     </form> : <>
-      <p className="planner-goal-quarter-title">{milestone?.title ?? 'No milestone'}</p>
-      {milestone && <select value={pendingStatus ?? milestone.status} disabled={change.isPending}
-        aria-label={`Q${quarter} milestone status for ${goal.title}`}
-        onChange={event => change.mutate({ kind: 'status', status: event.target.value as Outcome })}>
-        {Object.entries(outcomeNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-      </select>}
+      <p className="planner-goal-quarter-title">{milestone?.title ?? 'No milestone yet.'}</p>
+      {milestone && <div className="planner-goal-outcome">
+        <label htmlFor={`${id}-status`}>Status</label>
+        <select id={`${id}-status`} value={pendingStatus ?? milestone.status} disabled={change.isPending}
+          aria-label={`Q${quarter} milestone status for ${goal.title}`}
+          onChange={event => change.mutate({ kind: 'status', status: event.target.value as Outcome })}>
+          {Object.entries(outcomeNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+        </select>
+      </div>}
       <button type="button" className="btn-secondary" aria-label={`${milestone ? 'Edit' : 'Add'} ${label}`}
-        onClick={() => { change.reset(); setTitle(milestone?.title ?? ''); setEditing(true); }}>{milestone ? 'Edit' : 'Add'}</button>
+        onClick={() => { change.reset(); setTitle(milestone?.title ?? ''); setEditing(true); }}>{milestone ? 'Edit' : 'Add milestone'}</button>
     </>}
     {change.isError && <p role="alert" className="planner-goal-meta">Could not update this milestone. Try again.</p>}
-  </li>;
+  </div>;
 }
 
-function GoalCard({ goal, today, selected = false }: { goal: Goal; today: string; selected?: boolean }) {
-  const dateLabel = goal.status === 'attention' ? 'Past target' : 'Target';
-  const [planning, setPlanning] = useState(selected);
-  const card = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (selected) card.current?.scrollIntoView({ block: 'start' });
-  }, [selected]);
+const milestoneMarks: Record<Outcome | 'none', string> = { completed: '✓', partial: '◐', not_completed: '✕', in_progress: '●', none: '+' };
+
+// Q1–Q4 chips; each opens one drawer that can switch between quarters.
+function QuarterStrip({ goal, taskId, today }: { goal: Goal; taskId: string; today: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [quarter, setQuarter] = useState<GoalQuarter | null>(null);
+  const titleId = useId();
   const currentYear = Number(today.slice(0, 4));
   const currentQuarter = Math.ceil(Number(today.slice(5, 7)) / 3);
-  return <li ref={card} className="planner-goal-card" data-selected={selected || undefined} data-status={goal.status} data-outcome={goal.outcome} data-life-area={goal.lifeArea ?? 'none'}>
+  const isCurrent = (item: GoalQuarter) => item === currentQuarter && (goal.year ?? currentYear) === currentYear;
+  const milestoneFor = (item: GoalQuarter) => goal.milestones?.find(row => row.quarter === item);
+  return <>
+    <ol className="planner-goal-qstrip" aria-label={`Quarterly milestones for ${goal.title}`}>
+      {quarters.map(item => {
+        const milestone = milestoneFor(item);
+        const state = milestone?.status ?? 'none';
+        return <li key={item}>
+          <button type="button" className="planner-goal-q" data-milestone={state} data-current={isCurrent(item) || undefined}
+            aria-haspopup="dialog" aria-label={`Q${item} milestone for ${goal.title}: ${milestone
+              ? `${milestone.title}, ${outcomeNames[milestone.status]}` : 'not set'}${isCurrent(item) ? ' (this quarter)' : ''}`}
+            onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              setQuarter(item);
+              dialog.current?.showModal();
+            }}>Q{item}<span aria-hidden="true">{milestoneMarks[state]}</span></button>
+        </li>;
+      })}
+    </ol>
+    <dialog ref={dialog} className="detail-panel planner-goal-drawer" aria-labelledby={titleId}
+      onClose={event => { if (!event.currentTarget.open) setQuarter(null); }}>
+      <header className="detail-panel-heading">
+        <h3 id={titleId}>{goal.title}</h3>
+        <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Close details</button>
+      </header>
+      {quarter && <div className="detail-panel-content">
+        <p className="planner-goal-meta">{lifeAreaName(goal.lifeArea)} · {goal.year ?? currentYear}</p>
+        <div className="planner-goal-options planner-goal-quarter-switch" role="group" aria-label="Quarter">
+          {quarters.map(item => <button key={item} type="button" className="btn-secondary" aria-pressed={item === quarter}
+            data-milestone={milestoneFor(item)?.status ?? 'none'} onClick={() => setQuarter(item)}>
+            Q{item}{isCurrent(item) && <span className="visually-hidden"> (this quarter)</span>}
+          </button>)}
+        </div>
+        <MilestoneQuarter key={quarter} goal={goal} taskId={taskId} quarter={quarter} milestone={milestoneFor(quarter)} />
+      </div>}
+    </dialog>
+  </>;
+}
+
+function GoalRow({ goal, today, selected = false }: { goal: Goal; today: string; selected?: boolean }) {
+  const dateLabel = goal.status === 'attention' ? 'Past target' : 'Target';
+  const [planning, setPlanning] = useState(selected);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (selected) row.current?.scrollIntoView({ block: 'start' });
+  }, [selected]);
+  const chip = goalChip(goal);
+  const planLabel = goal.lifeArea ? 'Edit plan' : 'Assign life area';
+  return <li ref={row} className="planner-goal-row" data-selected={selected || undefined} data-status={goal.status}
+    data-outcome={goal.outcome} data-chip={chip} data-life-area={goal.lifeArea ?? 'none'}>
     <div className="planner-goal-main">
-      <div className="planner-goal-card-meta">
-        <span className="planner-goal-area">{lifeAreaName(goal.lifeArea)}</span>
-        <span className="planner-goal-meta">{goal.area}{goal.year ? ` · ${goal.year}` : ''}</span>
-        <span className="planner-count planner-goal-badge">{goal.outcome && goal.outcome !== 'in_progress' ? resultNames[goal.outcome]
-          : goal.status === 'attention' ? 'Past target'
-          : goal.status === 'active' && goal.cadence ? goal.cadence : statusNames[goal.status]}</span>
-      </div>
       <h4><Link to={goal.path}>{goal.title}</Link></h4>
-      <GoalProgress goal={goal} />
-      {goal.date && <p className="planner-goal-meta">{dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></p>}
+      <p className="planner-goal-meta">
+        <span className="planner-goal-area">{lifeAreaName(goal.lifeArea)}</span>
+        {' '}{goal.area}{goal.year ? ` · ${goal.year}` : ''}{goal.cadence ? ` · ${goal.cadence}` : ''}
+        {goal.date && <> · {dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></>}
+      </p>
+      {!goal.taskId && <GoalProgress goal={goal} />}
       {goal.target && <p className="planner-goal-target">Annual target: {goal.target}</p>}
       {goal.commitment && <p className="planner-goal-meta">Audit commitment: {goal.commitment}</p>}
-      {goal.taskId && goal.outcome && <GoalOutcome goal={{ ...goal, taskId: goal.taskId, outcome: goal.outcome }} />}
-      {goal.taskId && <>
-        <ol className="planner-goal-milestones" aria-label={`Quarterly milestones for ${goal.title}`}>
-          {quarters.map(quarter => <MilestoneQuarter key={quarter} goal={goal} taskId={goal.taskId!} quarter={quarter}
-            milestone={goal.milestones?.find(item => item.quarter === quarter)}
-            current={quarter === currentQuarter && (goal.year ?? currentYear) === currentYear} />)}
-        </ol>
-        {planning ? <GoalPlanEditor goal={goal} taskId={goal.taskId} onDone={() => setPlanning(false)} />
-          : <button type="button" className="btn-secondary planner-goal-plan-button" aria-label={`Edit plan for ${goal.title}`}
-            onClick={() => setPlanning(true)}>{goal.lifeArea ? 'Edit plan' : 'Assign life area'}</button>}
-      </>}
     </div>
+    <span className="planner-goal-chip" data-chip={chip}>{chipNames[chip]}</span>
+    {goal.taskId ? <QuarterStrip goal={goal} taskId={goal.taskId} today={today} /> : <span className="planner-goal-no-strip" />}
+    <CardActions name={goal.title}>{close => <>
+      <p>{lifeAreaName(goal.lifeArea)} · {goal.area} · {chipNames[chip]}</p>
+      {goal.taskId && goal.detail !== 'Planner goal' && <p>{goal.detail}</p>}
+      {goal.taskId && goal.outcome && <GoalOutcome goal={{ ...goal, taskId: goal.taskId, outcome: goal.outcome }} onChanged={close} />}
+      {goal.taskId && <button type="button" className="btn-secondary" aria-label={`Edit plan for ${goal.title}`}
+        onClick={() => { close(); setPlanning(true); }}>{planLabel}</button>}
+      <Link className="btn-primary" to={goal.path} onClick={close}>Open in {goal.area}</Link>
+    </>}</CardActions>
+    {planning && goal.taskId && <GoalPlanEditor goal={goal} taskId={goal.taskId} onDone={() => setPlanning(false)} />}
   </li>;
 }
 
@@ -244,7 +305,10 @@ export default function PlannerGoals() {
   });
   const [selectedGoal] = useState(() => params.get('goal'));
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<GoalStatus | 'all'>('all');
+  const [filter, setFilter] = useState<Chip | 'all'>('all');
+  const [showEmptyAreas, setShowEmptyAreas] = useState(false);
+  // The life-area summary starts open on wider screens and collapsed on phones.
+  const [areasOpen, setAreasOpen] = useState(() => typeof matchMedia !== 'function' || matchMedia('(min-width: 768px)').matches);
   const userId = useAuthStore(state => state.user?.id);
   const layoutKey = userId ? `lifeos-planner-goals-layout:${userId}` : null;
   const [savedLayout, setSavedLayout] = useState<{ key: string | null; layout: GoalLayout } | null>(null);
@@ -341,15 +405,17 @@ export default function PlannerGoals() {
   const matching = inYear.filter(([, goal]) => (!area || (goal.lifeArea ?? 'none') === area) && [
     goal.title, goal.area, lifeAreaName(goal.lifeArea), goal.detail, goal.target, goal.commitment, goal.cadence, goal.periodLabel,
   ].filter(Boolean).join(' ').toLowerCase().includes(term));
-  const summaryQuarter = goalYear === year ? quarter : goalYear < year ? 4 : 1;
   const summary = [...lifeAreaEntries, ...(inYear.some(([, goal]) => !goal.lifeArea) ? [['none', 'No life area'] as const] : [])]
     .map(([key, label]) => {
       const rows = inYear.map(([, goal]) => goal).filter(goal => (goal.lifeArea ?? 'none') === key);
-      return { key, label, total: rows.length, onTrack: rows.filter(goal => goal.status === 'active' && (!goal.outcome || goal.outcome === 'in_progress')).length,
-        milestones: rows.flatMap(goal => goal.milestones?.filter(item => item.quarter === summaryQuarter) ?? []) };
+      return { key, label, total: rows.length, onTrack: rows.filter(goal => goalChip(goal) === 'on_track').length };
     });
-  const groups = statuses.map(status => ({ status, rows: matching.filter(([, goal]) => status === goal.status) }));
-  const count = filter === 'all' ? matching.length : groups.find(group => group.status === filter)?.rows.length ?? 0;
+  const usedAreas = summary.filter(row => row.total);
+  const emptyAreas = summary.filter(row => !row.total);
+  const chipCounts = Object.fromEntries(chips.map(chip => [chip, matching.filter(([, goal]) => goalChip(goal) === chip).length])) as Record<Chip, number>;
+  const shown = filter === 'all' ? matching : matching.filter(([, goal]) => goalChip(goal) === filter);
+  const groups = statuses.map(status => ({ status, rows: shown.filter(([, goal]) => status === goal.status) }));
+  const count = shown.length;
   const ready = sources.every(query => query.isSuccess);
   const clearFilters = () => { setSearch(''); setArea(''); setFilter('all'); setGoalYear(year); };
   return <section className="planner-goals planner-view-stack" aria-labelledby="planner-goals-title">
@@ -361,11 +427,12 @@ export default function PlannerGoals() {
       <div className="planner-add-actions"><PlannerAdd goalOnly onGoalAdded={clearFilters} /></div>
     </header>
     <div className="planner-goal-controls">
-      <div className="planner-goal-options" role="group" aria-label="Goal status">
-        {(['all', ...statuses] as const).map(status => <button key={status} type="button" className="btn-secondary"
-          aria-pressed={status === filter} onClick={() => setFilter(status)}>
-          {statusNames[status]} ({status === 'all' ? matching.length : groups.find(group => group.status === status)?.rows.length})
-        </button>)}
+      <div className="planner-goal-options planner-goal-status-chips" role="group" aria-label="Goal status">
+        {(['all', ...chips] as const).filter(chip => chip === 'all' || chip === filter || chipCounts[chip])
+          .map(chip => <button key={chip} type="button" className="btn-secondary" data-chip={chip}
+            aria-pressed={chip === filter} onClick={() => setFilter(chip)}>
+            {chip === 'all' ? 'All' : chipNames[chip]} ({chip === 'all' ? matching.length : chipCounts[chip]})
+          </button>)}
       </div>
       <div className="planner-goal-fields">
         <div><label htmlFor={`${controlsId}-search`}>Search goals</label>
@@ -397,30 +464,35 @@ export default function PlannerGoals() {
       </div>
     </div>
     <section className="planner-panel planner-goal-summary" aria-labelledby={`${controlsId}-summary`}>
-      <h3 id={`${controlsId}-summary`}>Life areas in {goalYear}</h3>
-      <table>
-        <thead><tr><th scope="col">Life area</th><th scope="col">Goals</th><th scope="col">On track</th>
-          <th scope="col">Q{summaryQuarter} milestone</th></tr></thead>
-        <tbody>{summary.map(row => <tr key={row.key} data-empty={!row.total || undefined}>
-          <th scope="row"><button type="button" className="planner-goal-summary-area" aria-pressed={area === row.key}
-            onClick={() => setArea(area === row.key ? '' : row.key)}>{row.label}</button></th>
-          <td data-label="Goals">{row.total}</td>
-          <td data-label="On track">{row.onTrack}</td>
-          <td data-label={`Q${summaryQuarter} milestone`}>{row.milestones.length
-            ? row.milestones.map(item => `${item.title} (${outcomeNames[item.status]})`).join('; ') : '—'}</td>
-        </tr>)}</tbody>
-      </table>
+      <details open={areasOpen} onToggle={event => setAreasOpen(event.currentTarget.open)}>
+        <summary>
+          <h3 id={`${controlsId}-summary`}>Life areas in {goalYear}</h3>
+          <span className="planner-count">{usedAreas.filter(row => row.key !== 'none').length} of {lifeAreaEntries.length} with goals</span>
+        </summary>
+        <div className="planner-goal-area-chips" role="group" aria-label="Filter by life area">
+          {[...usedAreas, ...(showEmptyAreas ? emptyAreas : [])].map(row => <button key={row.key} type="button"
+            className="planner-goal-area-chip" data-empty={!row.total || undefined} aria-pressed={area === row.key}
+            onClick={() => setArea(area === row.key ? '' : row.key)}>
+            {row.label} <b>{row.total}</b>{' '}
+            <span className="visually-hidden">{row.total === 1 ? 'goal' : 'goals'}, {row.onTrack} on track</span>
+          </button>)}
+          {emptyAreas.length > 0 && <button type="button" className="btn-secondary planner-goal-empty-toggle"
+            aria-expanded={showEmptyAreas} onClick={() => setShowEmptyAreas(value => !value)}>
+            {showEmptyAreas ? 'Hide empty areas' : `Show ${emptyAreas.length} empty ${emptyAreas.length === 1 ? 'area' : 'areas'}`}
+          </button>}
+        </div>
+      </details>
     </section>
     {sources.some(query => query.isPending) && <p role="status">Loading goal sources…</p>}
     {namedSources.filter(({ query }) => query.isError).map(({ label, query }) => <ErrorMessage key={label}
       message={`Could not load ${label}. Available goals are shown.`} retryLabel={`Retry ${label}`}
       retrying={query.isFetching} onRetry={() => void query.refetch()} />)}
     <div className="planner-view-stack planner-goal-results" data-layout={layout}>
-      {groups.filter(({ status, rows }) => rows.length && (filter === 'all' || filter === status)).map(({ status, rows }) => {
+      {groups.filter(({ rows }) => rows.length).map(({ status, rows }) => {
         const title = `${groupNames[status]} (${rows.length})`;
-        const list = <ul className="planner-goal-list">{rows.map(([key, goal]) => <GoalCard key={key} goal={goal} today={today}
+        const list = <ul className="planner-goal-list">{rows.map(([key, goal]) => <GoalRow key={key} goal={goal} today={today}
           selected={Boolean(selectedGoal) && goal.taskId === selectedGoal} />)}</ul>;
-        return filter === 'all' && !term && (status === 'paused' || status === 'completed' || status === 'released')
+        return filter === 'all' && !term && (status === 'paused' || status === 'released')
           ? <details key={status} className="planner-panel planner-disclosure"><summary>{title}</summary>{list}</details>
           : <section key={status} className="planner-goal-group" aria-labelledby={`planner-goals-${status}`}>
             <h3 id={`planner-goals-${status}`}>{title}</h3>{list}

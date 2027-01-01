@@ -229,9 +229,8 @@
   cursor: pointer;
 }
 .journal-trash-actions, .journal-trash-view .journal-entry-pagination { margin-bottom: 0; }
-.journal-trash-actions > button { min-height: 44px; }
-.journal-trash-actions .journal-trash-restore { color: var(--positive); border-color: var(--positive); background: var(--positive-bg); }
-.journal-trash-actions .journal-trash-delete { color: var(--negative); border-color: var(--negative); }
+.journal-trash-actions .journal-trash-restore { color: var(--positive); }
+.journal-trash-actions .journal-trash-delete { color: var(--negative); }
 .journal-trash-empty { padding: .65rem; border-radius: .625rem; background: var(--muted-bg); }
 .journal-trash-empty p { margin: .25rem 0; }
 @container (max-width: 36rem) {

@@ -15,7 +15,7 @@ import ImmigrationAppointments from '../components/ImmigrationAppointments';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
-import ImmigrationCasePaths from '../components/ImmigrationCasePaths';
+import ImmigrationCasePaths, { CasePathSummary } from '../components/ImmigrationCasePaths';
 import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
 import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } from '../components/ImmigrationStatusTimeline';
 import StoredDocumentPreview from '../components/StoredDocumentPreview';
@@ -1012,6 +1012,7 @@ const Immigration = () => {
               </div>
             </div>
             <p className="deadline-meta">Status: {selectedCase.current_status}. Only items linked to this case appear here.</p>
+            <CasePathSummary caseId={selectedCase.id} />
             {focusQueries.filter(([query]) => query.isError || query.failureCount > 0).map(([query, label]) =>
               <ErrorMessage key={label} message={`Could not verify ${label} for this case.`}
                 onRetry={() => void query.refetch()} retrying={query.isFetching} />)}
@@ -1348,11 +1349,15 @@ const Immigration = () => {
                     {attached ? <>
                       {doc.document_id && documentPreview(doc.document_id, fileName ?? doc.document_name, 'documents')}
                       {doc.uploaded_document_id && documentPreview(doc.uploaded_document_id, fileName ?? doc.document_name, 'uploaded-documents')}
-                      <button className="btn-secondary" type="button" onClick={() =>
-                        confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc))}>Edit or renew</button>
-                      <ConfirmButton className="btn-secondary" disabled={unlink.isPending} confirmationTitle={`Unlink ${doc.document_name}?`}
-                        consequence="The file will remain in its original location. Submission and approval stay unchanged."
-                        confirmLabel="Unlink file" onConfirm={() => unlink.mutate(doc.id)}>Unlink</ConfirmButton>
+                      <CardActions name={doc.document_name}>{close => <>
+                        <button className="btn-secondary" type="button" onClick={() => {
+                          close();
+                          confirmSharedEdit('document', doc.id, doc.document_name, () => handleEditDocument(doc));
+                        }}>Edit or renew</button>
+                        <ConfirmButton className="btn-secondary" disabled={unlink.isPending} confirmationTitle={`Unlink ${doc.document_name}?`}
+                          consequence="The file will remain in its original location. Submission and approval stay unchanged."
+                          confirmLabel="Unlink file" onConfirm={() => { close(); unlink.mutate(doc.id); }}>Unlink</ConfirmButton>
+                      </>}</CardActions>
                     </> : <>
                       <button className="btn-secondary" type="button" onClick={() => setAttachItem(doc.id)}>Attach file</button>
                       {recordActions(doc, 'checklist item', doc.document_name, deleteDocumentMutation,

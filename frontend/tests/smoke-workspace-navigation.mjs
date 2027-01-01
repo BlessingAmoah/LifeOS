@@ -1909,6 +1909,7 @@ try {
 
     await open('employment?year=2025');
     const employmentMenu = await checkViewDisclosure('Employment views', 'Applications');
+    await page.getByRole('navigation', { name: 'Employment views' }).getByRole('button', { name: 'Promotion', exact: true }).waitFor();
     await employmentMenu.click();
     await page.getByRole('button', { name: 'Skills roadmap', exact: true }).click();
     await page.getByRole('button', { name: /Add skill/ }).first().waitFor();
@@ -2104,19 +2105,23 @@ try {
     await workspace.getByRole('heading', { name: 'Debrief', exact: true }).waitFor();
     await open('employment?year=2027');
     await page.setViewportSize({ width: 320, height: 568 });
-    await queue.getByRole('button', { name: 'Reschedule follow-up' }).click();
+    const queueActions = async kind => {
+      await queue.getByRole('button', { name: `Actions for ${kind}: ${longTitle} at Example company`, exact: true }).click();
+      return page.getByRole('dialog', { name: `Actions for ${kind}: ${longTitle} at Example company`, exact: true });
+    };
+    await (await queueActions('follow-up')).getByRole('button', { name: 'Reschedule follow-up' }).click();
     const reschedule = page.getByRole('dialog', { name: 'Reschedule follow-up' });
     await reschedule.getByLabel('New follow-up date and time').fill('2027-01-02T11:00');
     await reschedule.getByRole('button', { name: 'Save new time' }).click();
     await page.getByText(/11:00 AM \(America\/New_York\)/).waitFor();
     assert.deepEqual(await queue.getByRole('heading', { level: 3 }).allTextContents(), ['Next interview', 'Next follow-up']);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await queue.getByRole('button', { name: 'Mark follow-up complete' }).click();
+    await (await queueActions('follow-up')).getByRole('button', { name: 'Mark follow-up complete' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Mark complete' }).click();
     await page.getByText('Follow-up completed.', { exact: true }).waitFor();
     assert.deepEqual(await queue.getByRole('heading', { level: 3 }).allTextContents(), ['Next interview']);
     await page.setViewportSize({ width: 390, height: 568 });
-    await queue.getByRole('button', { name: 'Reschedule interview' }).click();
+    await (await queueActions('interview')).getByRole('button', { name: 'Reschedule interview' }).click();
     const overviewInterviewEdit = page.getByRole('dialog', { name: 'Edit interview' });
     await overviewInterviewEdit.waitFor();
     assert.equal(await overviewInterviewEdit.getByLabel('Interview date').inputValue(), recordDate);
@@ -2642,16 +2647,33 @@ try {
     employmentRecords = {
       '/promotion': { plan: { current_level: '59', target_level: '60', target_date: null, evidence_since: null, notes: '' },
         competencies: ['Technical skills', 'Scope and impact', 'Collaboration'].map((name, index) =>
-          ({ id: `competency-${index}`, name, rating: 'developing', evidence: '', next_step: '' })) },
+          ({ id: `competency-${index}`, name, rating: index ? 'developing' : 'meeting', evidence: index === 1 ? 'Led migration\nMentored peers' : '',
+            next_step: '' })) },
       '/promotion/compensation': ['2026 annual', '2025 annual'].map((cycle, index) => ({ id: `cycle-${index}`, cycle,
         effective_date: `${2026 - index}-04-01`, currency: 'USD', level: '59', base_salary: '150000.00', merit_increase_percent: '4.00',
         cash_reward: '10000.00', stock_reward: '20000.00', reward_rating: 'Exceeds', notes: '' })),
     };
     await open('employment?view=promotion');
     const promotionLayouts = page.getByRole('group', { name: 'Promotion layout' });
-    const competencyTops = () => page.locator('.promotion-competency-list > form').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+    const competencyTops = () => page.locator('.promotion-competency-list > li').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
     await promotionLayouts.getByRole('button', { name: 'List', pressed: true }).waitFor();
     await page.getByRole('table').getByRole('rowheader', { name: '2025 annual' }).waitFor();
+    assert.match(await page.getByLabel('Promotion readiness').innerText(), /59[\s\S]*60[\s\S]*1 of 3 competencies at level/);
+    await page.getByLabel('Promotion readiness').getByRole('progressbar').waitFor();
+    const competencyList = page.getByRole('list', { name: 'Competencies' });
+    assert.equal(await competencyList.getByRole('listitem').count(), 3);
+    assert.equal(await page.locator('.promotion-competency-list form').count(), 0, 'Competencies are read-only until edited');
+    await competencyList.getByText('2 pieces of evidence', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Actions for Scope and impact' }).click();
+    await page.getByRole('button', { name: 'Edit competency', exact: true }).click();
+    const competencyForm = page.getByRole('form', { name: 'Edit Scope and impact' });
+    assert.equal(await competencyForm.getByLabel('Competency').inputValue(), 'Scope and impact');
+    await competencyForm.getByRole('button', { name: 'Cancel' }).click();
+    await competencyForm.waitFor({ state: 'detached' });
+    await page.locator('#promotion-competency-actions-competency-1:focus').waitFor();
+    await page.getByRole('button', { name: 'Edit plan', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('#promotion-edit-plan:focus').waitFor();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const mode of ['List', 'Grid']) {
@@ -2678,7 +2700,9 @@ try {
     }), 'Promotion labels and borders use the app theme colors');
     const history = page.getByRole('region', { name: 'Compensation history' });
     await history.getByRole('heading', { name: '2025 annual' }).waitFor();
-    await history.getByRole('button', { name: 'Edit 2025 annual' }).waitFor();
+    await history.getByRole('button', { name: 'Actions for 2025 annual' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     await open('employment?view=promotion');
     await promotionLayouts.getByRole('button', { name: 'Grid', pressed: true }).waitFor();
     employmentRecords = {};

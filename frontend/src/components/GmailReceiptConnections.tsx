@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios';
 import { useAuthStore } from '../context/AuthContext';
 import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
+import CardActions from './CardActions';
 import ErrorMessage from './ErrorMessage';
 
 type Mailbox = { id: string; mailbox: string; paused: boolean; autoDiscovery: boolean; hasReceiptLabel: boolean;
@@ -141,13 +142,14 @@ export default function GmailReceiptConnections({ connectionResult, connectionEr
           <p>{mailbox.reconnectRequired ? 'Reconnect required' : mailbox.paused ? 'Paused' : mailbox.backfilling ? 'Checking older receipts' : mailbox.fullHistory ? 'Connected' : 'Reconnect to scan full history'}</p>
         </div>
         <div className="finance-actions">
-          {mailbox.reconnectRequired
-            ? <button type="button" className="btn-secondary" disabled={busy}
-              onClick={() => setConfirm({ action: 'connect', mailbox })}>Reconnect</button>
-            : <button type="button" className="btn-secondary" disabled={busy}
-              onClick={() => operation.mutate({ action: mailbox.paused ? 'resume' : 'pause', mailbox })}>{mailbox.paused ? 'Resume' : 'Pause'}</button>}
-          <button type="button" className="btn-secondary" disabled={busy}
-            onClick={() => setConfirm({ action: 'disconnect', mailbox })}>Disconnect</button>
+          {mailbox.reconnectRequired && <button type="button" className="btn-secondary" disabled={busy}
+            onClick={() => setConfirm({ action: 'connect', mailbox })}>Reconnect</button>}
+          <CardActions name={mailbox.mailbox}>{close => <>
+            {!mailbox.reconnectRequired && <button type="button" className="btn-secondary" disabled={busy}
+              onClick={() => { close(); operation.mutate({ action: mailbox.paused ? 'resume' : 'pause', mailbox }); }}>{mailbox.paused ? 'Resume' : 'Pause'}</button>}
+            <button type="button" className="btn-secondary" disabled={busy}
+              onClick={() => { close(); setConfirm({ action: 'disconnect', mailbox }); }}>Disconnect</button>
+          </>}</CardActions>
         </div>
       </li>
       ))}</ul>

@@ -1,0 +1,91 @@
+.budget-annual-tracker.budget-contribution-actions { font-size: .8rem; }
+.budget-tracker-table.budget-annual-tracker :is(th, td) { padding: .35rem .25rem; }
+.budget-tracker-table.budget-annual-tracker td:nth-child(2) { min-width: 0; white-space: nowrap; }
+.budget-tracker-table.budget-annual-tracker th[scope='row'] { min-width: 6.5rem; max-width: 9rem; white-space: normal; }
+.budget-annual-tracker :is(thead th, tfoot td) { text-align: end; }
+.budget-annual-tracker thead th:first-child { text-align: start; }
+.budget-annual-tracker th[scope='row'] small { display: block; color: var(--text-light); font-weight: 400; }
+.budget-annual-tracker td:has(> .budget-month-cell) { padding: .15rem; }
+.budget-annual-tracker .budget-row-buttons { flex-wrap: nowrap; }
+.budget-month-cell {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  padding: .2rem;
+  border: 1px solid transparent;
+  border-radius: .35rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  cursor: pointer;
+}
+.budget-month-cell small { color: var(--text-light); font-size: .7rem; }
+.budget-month-cell:hover { border-color: var(--border-strong); background: var(--muted-bg); }
+.budget-month-cell[aria-expanded='true'] { border-color: var(--link); background: var(--info-bg); }
+.budget-month-cell:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+
+.budget-month-cards { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.budget-month-card { padding: .75rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); }
+.budget-month-card-heading { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.budget-month-card-heading > div:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.budget-month-card-heading > div:first-child span { display: block; color: var(--text-light); font-size: .85rem; }
+.budget-month-card-heading > strong { font-variant-numeric: tabular-nums; }
+.budget-month-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .3rem; }
+.budget-month-grid-4 .budget-month-cell {
+  align-content: center;
+  gap: .1rem;
+  padding: .35rem .25rem;
+  border-color: var(--border);
+  background: var(--muted-bg);
+  font-size: .78rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.budget-month-grid-4 .budget-month-cell small { font-size: .7rem; font-weight: 600; text-transform: uppercase; }
+.budget-month-card-columns { display: grid; gap: .35rem; margin-top: .5rem; }
+
+.budget-month-popover-floating {
+  inset: var(--popover-top, 20vh) auto auto var(--popover-left, calc(50vw - 11rem));
+  width: min(22rem, calc(100vw - 1rem));
+  height: auto;
+  max-height: min(70dvh, 30rem);
+  border: 1px solid var(--border-strong);
+  border-radius: .6rem;
+  box-shadow: 0 12px 32px rgb(15 23 42 / 25%);
+}
+.budget-month-popover-floating::backdrop { background: transparent; }
+.budget-month-popover .detail-panel-heading h3 { margin: 0; font-size: 1rem; }
+.budget-month-popover-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+  padding-top: .6rem; border-top: 1px solid var(--border); }
+.budget-month-popover-footer p { margin: 0; }
+
+.budget-contribution-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.budget-contribution-item {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, auto) 1fr auto auto;
+  align-items: center;
+  gap: .5rem;
+  padding: .35rem 0;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.budget-contribution-item:last-child { border-bottom: 0; }
+.budget-contribution-kind { color: var(--text-light); font-size: .85rem; }
+.budget-contribution-amount[data-withdrawal='true'] { color: var(--negative); }
+.budget-contribution-summary { margin: 0; color: var(--text-light); }
+.budget-contribution-edit { display: grid; gap: .65rem; }
+
+.budget-contributions-by-target { display: grid; gap: .5rem; margin-top: 1rem; }
+.budget-contributions-by-target h3 { margin: 0; }
+.budget-target-contributions { padding: .25rem .75rem .5rem; border: 1px solid var(--border); border-radius: .5rem; }
+.budget-target-contributions summary { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; min-height: 44px; cursor: pointer; }
+.budget-target-contributions summary span { color: var(--text-light); font-size: .9rem; }
+.budget-target-contributions > .btn-secondary { min-height: 44px; margin-top: .5rem; }
+
+@media (max-width: 480px) {
+  .budget-contribution-item { grid-template-columns: 1fr auto auto; }
+  .budget-contribution-kind { grid-column: 1; grid-row: 2; }
+  .budget-contribution-item > time { grid-column: 1; }
+}

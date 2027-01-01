@@ -407,7 +407,7 @@ try {
             await groups.getByRole('button', { name: 'Grid', exact: true }).click();
             selectors.push('.finance-spending-groups :is(button, input):not(dialog *)');
           }
-          if (target === 'journal?view=trash') selectors.push('.journal-trash-actions button', '.journal-trash-title', '.journal-trash-kind select');
+          if (target === 'journal?view=trash') selectors.push('.journal-trash-actions summary', '.journal-trash-title', '.journal-trash-kind select');
           if (target === 'journal' && width < 1280) {
             const search = await page.locator('.journal-workspace-search > *').evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
             assert.ok(search.every(item => item.y === search[0].y), `journal search, Search and Filters should share one row at ${width}px`);
@@ -494,7 +494,7 @@ try {
               const rows = await entries.evaluateAll(cards => cards.map(card => [...card.querySelectorAll('.health-icon-action')]
                 .map(control => control.getBoundingClientRect().toJSON())));
               for (const row of rows) {
-                assert.equal(row.length, 3);
+                assert.equal(row.length, 2);
                 assert.ok(row.every(({ y, width, height }) => y === row[0].y && width >= 44 && height >= 44),
                   `${target} actions should fit on one row at ${width}px`);
               }

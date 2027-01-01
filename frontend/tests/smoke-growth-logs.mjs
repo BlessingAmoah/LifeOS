@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { launchSmokeBrowser } from './browser-diagnostics.mjs';
 import { preview } from 'vite';
 
+const shots = process.env.GROWTH_LOGS_SHOTS;
+
 const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
 try {
   const browser = await launchSmokeBrowser();
   try {
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    for (const width of [320, 1280]) {
-      const page = await browser.newPage({ viewport: { width, height: 844 }, timezoneId: 'UTC', hasTouch: width < 768 });
+    const runs = shots ? [[390, 'light'], [1280, 'light'], [390, 'dark'], [1280, 'dark']] : [[320, 'light'], [1280, 'light']];
+    for (const [width, scheme] of runs) {
+      const page = await browser.newPage({ viewport: { width, height: 844 }, timezoneId: 'UTC', hasTouch: width < 768, colorScheme: scheme });
       page.setDefaultTimeout(5000);
       await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'));
       await page.addInitScript(() => localStorage.setItem('lifeos-auth', JSON.stringify({
@@ -20,9 +23,13 @@ try {
           answered_on: null, answer: '', testimony_entry_id: null },
         { id: 'done', title: 'New job', for_whom: '', scripture: 'Psalm 37:5', notes: '', started_on: '2026-01-10',
           answered_on: '2026-06-01', answer: 'Offer arrived in June.', testimony_entry_id: null },
+        { id: 'old', title: 'Safe travel', for_whom: '', scripture: '', notes: '', started_on: '2025-03-01',
+          answered_on: '2025-04-01', answer: 'Arrived safely.', testimony_entry_id: null },
       ];
       const learning = [{ id: 'planned-lesson', entry_type: 'lesson', title: 'Negotiation basics', source: '', status: 'planned',
-        progress: '', key_lesson: '', application: '', applied_on: null }];
+        progress: '', key_lesson: '', application: '', applied_on: null },
+        { id: 'old-lesson', entry_type: 'book', title: 'Deep Work', source: 'Cal Newport', status: 'done',
+          progress: '', key_lesson: 'Protect focus.', application: 'Blocked mornings.', applied_on: '2025-05-01' }];
       const writes = [];
       await page.route('**/api/**', async route => {
         const request = route.request();
@@ -44,6 +51,12 @@ try {
         if (path === '/stewardship/evidence-of-grace' && method === 'POST') {
           return route.fulfill({ status: 201, json: { id: 77, ...body, quarter: 'Q4', year: 2026, created_at: '2026-12-21T12:00:00Z' } });
         }
+        const learningUpdate = path.match(/^\/learning-log\/([^/]+)$/);
+        if (learningUpdate && method === 'PUT') {
+          const entry = learning.find(row => row.id === learningUpdate[1]);
+          Object.assign(entry, body);
+          return route.fulfill({ json: entry });
+        }
         if (path === '/learning-log' && method === 'POST') {
           const saved = { id: `learning-${learning.length}`, ...body };
           learning.unshift(saved);
@@ -57,13 +70,27 @@ try {
         `${label} should not overflow at ${width}px`);
 
       await page.goto(`${origin}/dashboard/christian-life`);
-      const prayer = page.getByRole('region', { name: 'Prayer' });
+      const prayer = page.getByRole('region', { name: 'Prayer requests' });
       const filter = name => prayer.getByRole('group', { name: 'Show prayer requests' }).getByRole('button', { name });
-      await filter('Praying (1)').waitFor();
-      assert.equal(await filter('Praying (1)').getAttribute('aria-pressed'), 'true');
-      await prayer.getByText('Praying · since Nov 2, 2026').waitFor();
+      await filter('All (2)').waitFor();
+      assert.equal(await filter('All (2)').getAttribute('aria-pressed'), 'true');
+      assert.ok(await page.evaluate(() => {
+        const section = document.getElementById('faith-prayer');
+        const last = [...document.querySelectorAll('h2, h3')].find(heading => /Last reflection|Reflection archive/.test(heading.textContent ?? ''));
+        return !last || Boolean(section.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING);
+      }), 'Prayer requests sit above the reflection content');
+      const open = prayer.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Rest for my sister' }) });
+      await open.getByText('For Ama · Since Nov 2, 2026').waitFor();
+      assert.equal(await open.locator('.growth-status').textContent(), 'Praying');
+      assert.equal(await open.getByRole('button').count(), 1, 'Secondary prayer actions live in the ⋯ menu');
+      const archive = prayer.locator('details.growth-log-archive');
+      assert.equal(await archive.locator('summary').textContent(), 'Archive · 1 answered before 2026');
+      assert.equal(await archive.evaluate(node => node.open), false, 'The archive starts collapsed');
+      assert.equal(await prayer.getByRole('heading', { name: 'Safe travel' }).isVisible(), false);
+      await filter('Praying (1)').click();
+      assert.equal(await prayer.getByRole('heading', { name: 'New job' }).count(), 0);
       await filter('Answered (1)').click();
-      await prayer.getByText('Answered · Jun 1, 2026').waitFor();
+      await prayer.getByText('Since Jan 10, 2026 · Answered Jun 1, 2026').waitFor();
       await filter('All (2)').click();
       await prayer.getByRole('button', { name: 'Add prayer request' }).click();
       const form = prayer.getByRole('form', { name: 'New prayer request' });
@@ -74,16 +101,21 @@ try {
       await filter('Praying (2)').waitFor();
       assert.deepEqual(writes.at(-1), ['POST', '/prayer-requests',
         { title: 'Wisdom for the move', for_whom: 'Our family', scripture: '', notes: '', started_on: '2026-12-21' }]);
-      const added = prayer.getByRole('listitem').filter({ hasText: 'Wisdom for the move' });
-      await added.getByRole('button', { name: 'Mark answered' }).click();
-      const answer = added.getByRole('form', { name: 'Answer for Wisdom for the move' });
+      const added = prayer.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Wisdom for the move' }) });
+      await added.getByRole('button', { name: 'Actions for Wisdom for the move' }).click();
+      const prayerMenu = page.getByRole('dialog', { name: 'Actions for Wisdom for the move' });
+      await prayerMenu.getByRole('button', { name: 'Mark answered' }).click();
+      const answer = prayerMenu.getByRole('form', { name: 'Answer for Wisdom for the move' });
       assert.equal(await answer.getByLabel('Answered on').inputValue(), '2026-12-21');
       await answer.getByLabel('How it was answered').fill('We found a home near church.');
       await answer.getByRole('button', { name: 'Mark answered' }).click();
-      await added.getByText('Answered · Dec 21, 2026').waitFor();
+      await added.getByText('Answered Dec 21, 2026', { exact: false }).waitFor();
       await filter('Answered (2)').waitFor();
+      assert.equal(await added.locator('.growth-status').textContent(), 'Answered');
       await noOverflow('Prayer cards');
-      await added.getByRole('button', { name: 'Share as testimony' }).click();
+      if (shots) await prayer.screenshot({ path: `${shots}/prayer-requests-${width}-${scheme}.png` });
+      await added.getByRole('button', { name: 'Actions for Wisdom for the move' }).click();
+      await prayerMenu.getByRole('button', { name: 'Share as testimony' }).click();
       const grace = page.getByRole('dialog', { name: 'New grace entry' });
       assert.equal(await grace.getByLabel('Title').inputValue(), 'Answered prayer: Wisdom for the move');
       assert.equal(await grace.getByLabel('Pillar').inputValue(), 'christian_life');
@@ -105,13 +137,39 @@ try {
       assert.equal(await entry.getByLabel('Applied on').inputValue(), '2026-12-21');
       await noOverflow('The learning form');
       await entry.getByRole('button', { name: 'Save entry' }).click();
-      await log.getByText('Applied · Dec 21, 2026:').waitFor();
+      await log.getByText('Applied Dec 21, 2026:').waitFor();
       assert.deepEqual(writes.at(-1)[2], { entry_type: 'course', title: 'Writing for clarity', source: '', status: 'in_progress',
         progress: 'Module 4 of 9', key_lesson: '', application: 'Rewrote the weekly update.', applied_on: '2026-12-21' });
-      await log.getByText('In progress · Module 4 of 9').waitFor();
+      const course = log.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Writing for clarity' }) });
+      await course.getByText('Course · In progress · Module 4 of 9').waitFor();
+      assert.equal(await course.locator('.growth-status').textContent(), 'Applied');
+      const chips = log.getByRole('group', { name: 'Filter learning by status' });
+      for (const name of ['All (2)', 'Planned (1)', 'In progress (0)', 'Completed (0)', 'Applied (1)']) await chips.getByRole('button', { name }).waitFor();
+      const learningArchive = log.locator('details.growth-log-archive');
+      assert.equal(await learningArchive.locator('summary').textContent(), 'Archive · 1 applied before 2026');
+      assert.equal(await learningArchive.evaluate(node => node.open), false);
       const planned = log.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Negotiation basics' }) });
-      await planned.getByText('Planned', { exact: true }).waitFor();
+      assert.equal(await planned.locator('.growth-status').textContent(), 'Planned');
       assert.equal(await planned.getByText('Not applied yet').count(), 0, 'Planned entries do not show an application status');
+      await planned.getByRole('button', { name: 'Actions for Negotiation basics' }).click();
+      const learningMenu = page.getByRole('dialog', { name: 'Actions for Negotiation basics' });
+      await learningMenu.getByRole('button', { name: 'Mark in progress' }).click();
+      await expectWrite(writes, ['PUT', '/learning-log/planned-lesson', { entry_type: 'lesson', title: 'Negotiation basics', source: '',
+        status: 'in_progress', progress: '', key_lesson: '', application: '', applied_on: null }]);
+      await planned.locator('.growth-status', { hasText: 'In progress' }).waitFor();
+      await planned.getByRole('button', { name: 'Actions for Negotiation basics' }).click();
+      await learningMenu.getByRole('button', { name: 'Mark applied' }).click();
+      const apply = learningMenu.getByRole('form', { name: 'Application for Negotiation basics' });
+      await apply.getByLabel('How I applied it').fill('Asked for the raise.');
+      await apply.getByRole('button', { name: 'Save application' }).click();
+      await planned.locator('.growth-status', { hasText: 'Applied' }).waitFor();
+      await chips.getByRole('button', { name: 'Applied (2)' }).click();
+      await chips.getByRole('button', { name: 'All (2)' }).click();
+      await page.getByRole('group', { name: 'Reflection layout' }).getByRole('button', { name: 'Grid' }).click();
+      assert.equal(await log.locator('ul.growth-log-list').first().getAttribute('data-layout'), 'grid');
+      if (shots) await log.screenshot({ path: `${shots}/learning-log-grid-${width}-${scheme}.png` });
+      await page.getByRole('group', { name: 'Reflection layout' }).getByRole('button', { name: 'List' }).click();
+      if (shots) await log.screenshot({ path: `${shots}/learning-log-${width}-${scheme}.png` });
       await log.getByLabel('Show').selectOption('book');
       await log.getByText('No books logged yet.').waitFor();
       await log.getByLabel('Show').selectOption('course');

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -7,7 +7,8 @@ import { journalApi, journalError, type JournalEntry } from '../api/journal';
 import ErrorMessage from '../components/ErrorMessage';
 import { useAuthStore } from '../context/AuthContext';
 import { plannerTasksPath, usePlannerTasks, type Task } from '../hooks/usePlannerTasks';
-import { lifeAreas } from '../utils/lifeAreas';
+import { isLifeArea, lifeAreas, type LifeArea } from '../utils/lifeAreas';
+import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import api from '../services/api';
 import { fetchHistory, isInHistoryYear } from '../utils/history';
 import { gracePillarLabel } from '../utils/graceEntries';
@@ -61,36 +62,140 @@ function Source<T>({ title, query, rows, loading, empty, source, children }: {
 function Section({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   const id = useId();
   return <section className="planner-panel planner-year-end-section" aria-labelledby={id}>
-    <h4 id={id}>{title}</h4>
+    <h4 id={id} tabIndex={-1}>{title}</h4>
     <p>{description}</p>
     {children}
   </section>;
 }
 
+const focusHints: Record<LifeArea, string> = {
+  christian_life: 'Prayer, Scripture, church', career: 'Work, promotion, skills', finance: 'Budget, savings, debt',
+  personal_development: 'Learning, books, habits', immigration: 'Cases, status, travel', health: 'Fitness, sleep, food',
+  identity: 'Character, values', hobbies: 'Music, travel, play', relationships: 'Family, friends, community',
+  service: 'Giving, volunteering', life_systems: 'Home, admin, tools',
+};
+const minFocus = 3;
+const maxFocus = 4;
+// Focus areas first, keeping each group's original order.
+const focusFirst = (goals: Task[] | undefined, focus: LifeArea[]) => goals && [
+  ...goals.filter(goal => goal.life_area && focus.includes(goal.life_area)),
+  ...goals.filter(goal => !goal.life_area || !focus.includes(goal.life_area)),
+];
+
+function useWriteup(start: string, end: string) {
+  const userId = useAuthStore(auth => auth.user?.id);
+  const id = reviewWriteupId('yearly', start);
+  const entry = useQuery({
+    queryKey: ['planner-review-writeup', userId, id],
+    queryFn: async ({ signal }) => {
+      try { return await journalApi.entry(id, signal); }
+      catch (error) {
+        if (isAxiosError(error) && error.response?.status === 404) return reviewWriteupDraft('yearly', start, end);
+        throw error;
+      }
+    },
+  });
+  return { id, entry };
+}
+
 export default function PlannerYearEndReview({ start, end }: { start: string; end: string }) {
   const year = Number(start.slice(0, 4));
   const next = year + 1;
+  const userId = useAuthStore(auth => auth.user?.id);
   const resolutions = usePlannerTasks('resolution', start);
+  const { entry } = useWriteup(start, end);
+  const focusKey = userId ? `lifeos-year-end-focus:${userId}:${year}` : null;
+  const [chosen, setChosen] = useState<LifeArea[] | null>(() => {
+    const stored = readLocalWorkspace<unknown>(focusKey, null);
+    return Array.isArray(stored) ? stored.filter(isLifeArea).slice(0, maxFocus) : null;
+  });
+  // Until areas are chosen, start from the areas that already have saved priorities.
+  const saved = entry.data && readPreparation(entry.data.content, next);
+  const focus = chosen ?? (saved ? lifeAreaEntries.map(([area]) => area)
+    .filter(area => saved.priorities[area].some(value => value.trim())).slice(0, maxFocus) : []);
+  const choose = (areas: LifeArea[]) => { setChosen(areas); writeLocalWorkspace(focusKey, areas); };
+  const steps = ['Focus areas', 'Lessons', 'Testimonies', 'Achievements', 'Unfinished goals', `${next} preparation`]
+    .slice(0, next <= 9998 ? undefined : -1);
+  const [step, setStep] = useState(0);
+  const ready = focus.length >= minFocus;
+  const body = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) return;
+    const heading = body.current?.querySelector<HTMLElement>('h4:not([hidden] h4)');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'nearest' });
+  }, [step]);
+  const go = (to: number) => { moved.current = true; setStep(to); };
+  const last = steps.length - 1;
   return <section className="planner-year-end" aria-labelledby="planner-year-end-title">
-    <header className="planner-panel planner-panel-accent">
+    <header className="planner-panel planner-panel-accent planner-year-end-header">
       <h3 id="planner-year-end-title">{year} review & {next} preparation</h3>
-      <p>Look back with evidence from {year}, then decide what comes with you into {next}. The annual prompts follow below.</p>
+      <p>Choose {minFocus}–{maxFocus} focus areas, then step through {year} with evidence and decide what comes with you into {next}. The annual prompts follow below.</p>
+      <div className="planner-year-end-progress">
+        <p id="planner-year-end-step">Step {step + 1} of {steps.length} · <strong>{steps[step]}</strong></p>
+        <progress aria-labelledby="planner-year-end-step" value={step} max={last} />
+      </div>
+      <ol className="planner-year-end-steps" aria-label="Review steps">
+        {steps.map((name, index) => <li key={name}>
+          <button type="button" aria-current={index === step ? 'step' : undefined} data-done={index < step || undefined}
+            disabled={index > 0 && !ready} onClick={() => go(index)}>
+            <span className="planner-year-end-step-number" aria-hidden="true">{index < step ? '✓' : index + 1}</span>
+            <span className="planner-year-end-step-name">{name}</span>
+          </button>
+        </li>)}
+      </ol>
     </header>
-    <Lessons year={year} />
-    <Testimonies year={year} />
-    <Achievements year={year} resolutions={resolutions} />
-    <UnfinishedGoals year={year} next={next} resolutions={resolutions} />
-    {next <= 9998 && <Preparation start={start} end={end} next={next} resolutions={resolutions} />}
+    <div ref={body} className="planner-year-end-body">
+      {step === 0 && <FocusAreas year={year} focus={focus} onChange={choose} />}
+      {step === 1 && <Lessons year={year} focus={focus} />}
+      {step === 2 && <Testimonies year={year} />}
+      {step === 3 && <Achievements year={year} focus={focus} resolutions={resolutions} />}
+      {step === 4 && <UnfinishedGoals year={year} next={next} focus={focus} resolutions={resolutions} />}
+      {/* Stays mounted so an unsaved preparation draft survives moving between steps. */}
+      <div hidden={step !== 5}><Preparation start={start} end={end} next={next} focus={focus} resolutions={resolutions} /></div>
+      <nav className="planner-year-end-nav" aria-label="Review step navigation">
+        {step > 0 && <button type="button" className="btn-secondary" onClick={() => go(step - 1)}>Back</button>}
+        {step < last && <button type="button" className="btn-primary" disabled={!ready} onClick={() => go(step + 1)}>
+          {step === 0 ? 'Continue' : `Next: ${steps[step + 1]}`}</button>}
+      </nav>
+    </div>
   </section>;
 }
 
-function Lessons({ year }: { year: number }) {
+function FocusAreas({ year, focus, onChange }: { year: number; focus: LifeArea[]; onChange: (areas: LifeArea[]) => void }) {
+  const full = focus.length >= maxFocus;
+  const more = minFocus - focus.length;
+  return <Section title="Focus areas" description={`Pick ${minFocus}–${maxFocus} areas that mattered most in ${year}. Later steps put these first; the rest stay optional.`}>
+    <fieldset className="planner-year-end-pick">
+      <legend className="visually-hidden">Focus areas for {year}</legend>
+      {lifeAreaEntries.map(([area, label]) => {
+        const checked = focus.includes(area);
+        return <label key={area}>
+          <input type="checkbox" checked={checked} disabled={!checked && full}
+            onChange={event => onChange(event.target.checked ? [...focus, area] : focus.filter(item => item !== area))} />
+          <span><strong>{label}</strong><span className="planner-goal-meta">{focusHints[area]}</span></span>
+        </label>;
+      })}
+    </fieldset>
+    <p role="status"><strong>{focus.length} of {maxFocus}</strong> selected
+      {more > 0 ? ` — choose ${more} more` : full ? ' — maximum reached' : ''}</p>
+  </Section>;
+}
+
+function Lessons({ year, focus }: { year: number; focus: LifeArea[] }) {
   const userId = useAuthStore(auth => auth.user?.id);
+  const writeup = reviewWriteupId('yearly', `${year}-01-01`);
   const query = useQuery({
     queryKey: ['learning-log', 'applied-year', year, userId],
     queryFn: ({ signal }) => api.get<LearningEntry[]>('/learning-log', { signal, params: { year } }).then(response => response.data),
   });
   return <Section title="Lessons" description={`What you learned and put into practice in ${year}.`}>
+    <div className="planner-year-end-prompts">
+      <p>For each focus area, ask: what did {year} teach me here?</p>
+      <ul className="planner-review-list">{focus.map(area => <li key={area}>{lifeAreas[area]}</li>)}</ul>
+      <Link to={`/dashboard/journal?entry=${writeup}`}>Write your lessons in the annual write-up</Link>
+    </div>
     <Source title="Lessons applied" query={query} rows={query.data} loading="Loading lessons…"
       empty={`No learning-log entries were applied in ${year}.`}
       source={<Link to="/dashboard/personal?section=learning">Open Learning log</Link>}>
@@ -140,14 +245,14 @@ function Testimonies({ year }: { year: number }) {
 
 const accomplishmentTypes = new Set(['achievement', 'recognition']);
 
-function Achievements({ year, resolutions }: { year: number; resolutions: UseQueryResult<Task[]> }) {
+function Achievements({ year, focus, resolutions }: { year: number; focus: LifeArea[]; resolutions: UseQueryResult<Task[]> }) {
   // Same cache keys and requests as useCareerImpact and careerMilestonesQuery; importing those pages
   // would split the lazy Career chunk and grow the dashboard's initial preload map.
   const impact = useQuery({ queryKey: ['impact-notes', year],
     queryFn: ({ signal }) => fetchHistory<ImpactNote>('/impact-notes', year, signal, { paginateAll: true }) });
   const milestones = useQuery({ queryKey: ['career-milestones', year],
     queryFn: ({ signal }) => fetchHistory<CareerMilestone>('/career-milestones', year, signal, { paginateAll: true }) });
-  const completed = resolutions.data?.filter(goal => localYear(goal.completed_at) === year);
+  const completed = focusFirst(resolutions.data?.filter(goal => localYear(goal.completed_at) === year), focus);
   const accomplishments = impact.data?.filter(note => accomplishmentTypes.has(note.impact_type ?? '')
     && isInHistoryYear(year, note.date_achieved));
   const careerMilestones = milestones.data?.filter(row => isInHistoryYear(year, row.achieved_date));
@@ -180,9 +285,9 @@ function Achievements({ year, resolutions }: { year: number; resolutions: UseQue
   </Section>;
 }
 
-function UnfinishedGoals({ year, next, resolutions }: { year: number; next: number; resolutions: UseQueryResult<Task[]> }) {
-  const unfinished = resolutions.data?.filter(goal => goal.goal_year === year && !goal.completed_at);
-  return <Section title="Unfinished goals" description={`Decide what to do with ${year} goals that did not finish: carry, revise, or release them.`}>
+function UnfinishedGoals({ year, next, focus, resolutions }: { year: number; next: number; focus: LifeArea[]; resolutions: UseQueryResult<Task[]> }) {
+  const unfinished = focusFirst(resolutions.data?.filter(goal => goal.goal_year === year && !goal.completed_at), focus);
+  return <Section title="Unfinished goals" description={`Decide what happens to each ${year} goal that did not finish: carry it into ${next}, rework it, or let it go.`}>
     <Source title={`${year} goals not completed`} query={resolutions} rows={unfinished} loading="Loading goals…"
       empty={`Every Planner goal for ${year} is complete, or none were set.`} source={<Link to={goalsLink(year)}>Open My goals</Link>}>
       {rows => rows.map(goal => <UnfinishedGoal key={goal.id} goal={goal} year={year} next={next} resolutions={resolutions} />)}
@@ -215,42 +320,33 @@ function UnfinishedGoal({ goal, year, next, resolutions }: { goal: Task; year: n
     <div className="planner-add-actions" role="group" aria-label={`Decide on ${goal.title}`}>
       <button type="button" className="btn-secondary" disabled={carried || busy} onClick={() => once.start(() => carry.mutate())}>
         {carried ? `Carried into ${next}` : carry.isPending ? 'Carrying…' : `Carry into ${next}`}</button>
-      <Link className="btn-secondary" to={goalsLink(year, goal.id)}>Revise</Link>
+      <Link className="btn-secondary" to={goalsLink(year, goal.id)}>Rework</Link>
       {goal.goal_status !== 'released' && <button type="button" className="btn-secondary" disabled={busy}
-        onClick={() => release.mutate()}>{release.isPending ? 'Releasing…' : 'Release'}</button>}
+        onClick={() => release.mutate()}>{release.isPending ? 'Letting go…' : 'Let go'}</button>}
     </div>
     {carry.isError && <p role="alert">Could not carry this goal into {next}. Try again.</p>}
-    {release.isError && <p role="alert">Could not release this goal. Try again.</p>}
+    {release.isError && <p role="alert">Could not let this goal go. Try again.</p>}
   </li>;
 }
 
-function Preparation({ start, end, next, resolutions }: { start: string; end: string; next: number; resolutions: UseQueryResult<Task[]> }) {
-  const userId = useAuthStore(auth => auth.user?.id);
-  const id = reviewWriteupId('yearly', start);
+function Preparation({ start, end, next, focus, resolutions }: {
+  start: string; end: string; next: number; focus: LifeArea[]; resolutions: UseQueryResult<Task[]>;
+}) {
+  const { id, entry } = useWriteup(start, end);
   const [notice, setNotice] = useState(false);
-  const entry = useQuery({
-    queryKey: ['planner-review-writeup', userId, id],
-    queryFn: async ({ signal }) => {
-      try { return await journalApi.entry(id, signal); }
-      catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) return reviewWriteupDraft('yearly', start, end);
-        throw error;
-      }
-    },
-  });
   return <Section title={`${next} preparation`}
-    description={`Choose one theme for ${next} and up to ${prioritySlots} priorities per life area. This saves to the annual review write-up in Journal.`}>
+    description={`Choose one theme for ${next} and up to ${prioritySlots} priorities for each focus area. This saves to the annual review write-up in Journal.`}>
     {entry.isPending && <p role="status">Loading {next} preparation…</p>}
     {entry.isError && <ErrorMessage message={`Could not load your ${next} preparation.`} retryLabel={`Retry ${next} preparation`}
       retrying={entry.isFetching} onRetry={() => void entry.refetch()} />}
     {entry.isSuccess && <PreparationForm key={`${entry.data.revision}:${entry.data.updated_at}`} entry={entry.data}
-      id={id} start={start} end={end} next={next} resolutions={resolutions} onSaved={setNotice} />}
+      id={id} start={start} end={end} next={next} focus={focus} resolutions={resolutions} onSaved={setNotice} />}
     {notice && <p role="status">Saved under “{preparationHeading(next)}” in the annual review write-up.</p>}
   </Section>;
 }
 
-function PreparationForm({ entry, id, start, end, next, resolutions, onSaved }: {
-  entry: JournalEntry; id: string; start: string; end: string; next: number; resolutions: UseQueryResult<Task[]>;
+function PreparationForm({ entry, id, start, end, next, focus, resolutions, onSaved }: {
+  entry: JournalEntry; id: string; start: string; end: string; next: number; focus: LifeArea[]; resolutions: UseQueryResult<Task[]>;
   onSaved: (saved: boolean) => void;
 }) {
   const userId = useAuthStore(auth => auth.user?.id);
@@ -258,6 +354,11 @@ function PreparationForm({ entry, id, start, end, next, resolutions, onSaved }: 
   const formId = useId();
   const saved = readPreparation(entry.content, next);
   const [draft, setDraft] = useState<YearPreparation>(() => saved ?? emptyPreparation());
+  const [allAreas, setAllAreas] = useState(false);
+  // Saved or drafted priorities always stay visible, even for an area that is no longer a focus area.
+  const keptAreas = lifeAreaEntries.filter(([area]) => focus.includes(area)
+    || saved?.priorities[area].some(value => value.trim()) || draft.priorities[area].some(value => value.trim()));
+  const shownAreas = allAreas ? lifeAreaEntries : keptAreas;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ?? emptyPreparation());
   const save = useMutation({
     mutationFn: async (value: YearPreparation) => {
@@ -318,12 +419,16 @@ function PreparationForm({ entry, id, start, end, next, resolutions, onSaved }: 
       <input id={`${formId}-theme`} value={draft.theme} maxLength={200} placeholder="e.g. Rooted and steady"
         onChange={event => edit(current => ({ ...current, theme: event.target.value }))} />
       <div className="planner-year-end-areas">
-        {lifeAreaEntries.map(([area, label]) => <fieldset key={area}>
+        {shownAreas.map(([area, label]) => <fieldset key={area} data-focus={focus.includes(area) || undefined}>
           <legend>{label}</legend>
           {draft.priorities[area].map((value, index) => <input key={index} value={value} maxLength={160}
-            aria-label={`${label} priority ${index + 1}`} onChange={event => setPriority(area, index, event.target.value)} />)}
+            aria-label={`${label} priority ${index + 1}`} placeholder={`Priority ${index + 1}${index ? ' (optional)' : ''}`}
+            onChange={event => setPriority(area, index, event.target.value)} />)}
         </fieldset>)}
       </div>
+      {keptAreas.length < lifeAreaEntries.length && <button type="button" className="btn-secondary planner-year-end-all"
+        aria-expanded={allAreas} onClick={() => setAllAreas(value => !value)}>
+        {allAreas ? 'Show focus areas only' : `Show all ${lifeAreaEntries.length} life areas`}</button>}
       <div className="planner-add-actions">
         <button type="submit" className="btn-primary" disabled={save.isPending || !dirty}>
           {save.isPending ? 'Saving…' : `Save ${next} preparation`}</button>

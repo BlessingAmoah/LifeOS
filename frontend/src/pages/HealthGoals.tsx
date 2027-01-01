@@ -4,6 +4,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import { isAxiosError } from 'axios';
+import CardActions from '../components/CardActions';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import HealthAction, { HealthActionIcon } from '../components/HealthAction';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components/DraftNavigationGuard';
@@ -295,13 +296,17 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
       </time></p>}
     </details>}
     <div className="health-card-actions">
-      <HealthAction id={actionId(goal.id)} icon="edit" label={`Edit ${goal.title}`} disabled={busy} onClick={() => onEdit('edit')} />
       {goal.metric ? <Link to="/dashboard/health?view=today#log-today" className="btn-secondary health-icon-action"
         aria-label={`Update ${goal.title} from daily log`} title={`Update ${goal.title} from daily log`}>
         <HealthActionIcon icon="progress" />
       </Link> : <HealthAction id={`${actionId(goal.id)}-progress`} icon="progress" label={`Update progress for ${goal.title}`}
         disabled={busy} onClick={() => onEdit('progress')} />}
-      <HealthAction icon="delete" label={`Delete ${goal.title}`} className="btn-danger" disabled={busy} onClick={onRemove} />
+      <CardActions name={goal.title} triggerId={actionId(goal.id)} triggerClassName="health-icon-action">{close => <>
+        <button type="button" className="btn-secondary" aria-label={`Edit ${goal.title}`} disabled={busy}
+          onClick={() => { close(); onEdit('edit'); }}><HealthActionIcon icon="edit" /> Edit</button>
+        <button type="button" className="btn-danger" aria-label={`Delete ${goal.title}`} disabled={busy}
+          onClick={() => { close(); onRemove(); }}><HealthActionIcon icon="delete" /> Delete</button>
+      </>}</CardActions>
     </div>
   </li>;
 }

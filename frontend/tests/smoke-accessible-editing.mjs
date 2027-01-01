@@ -566,8 +566,10 @@ try {
     const goalLayout = goals.getByRole('group', { name: 'Goal layout' });
     const goalStatus = goals.getByRole('group', { name: 'Goal status' });
     const updateWalk = goals.getByRole('button', { name: 'Update progress for Walk regularly', exact: true });
-    const editWalk = goals.getByRole('button', { name: 'Edit Walk regularly', exact: true });
-    const deleteWalk = goals.getByRole('button', { name: 'Delete Walk regularly', exact: true });
+    const walkActions = goals.getByRole('button', { name: 'Actions for Walk regularly', exact: true });
+    const walkMenu = page.getByRole('dialog', { name: 'Actions for Walk regularly' });
+    const editWalk = walkMenu.getByRole('button', { name: 'Edit Walk regularly', exact: true });
+    const deleteWalk = walkMenu.getByRole('button', { name: 'Delete Walk regularly', exact: true });
     await goals.getByRole('heading', { name: 'Walk regularly' }).waitFor();
     await goalLayout.getByRole('button', { name: 'List', pressed: true }).waitFor();
     await goals.getByRole('listitem').filter({ hasText: 'Walk regularly' }).getByText('40%', { exact: true }).waitFor();
@@ -604,16 +606,19 @@ try {
     await updateWalk.and(page.locator(':focus')).waitFor();
     assert.deepEqual(goalWrites, [{ current_value: 5 }, { current_value: 5 }]);
     assert.equal(healthGoals.find(goal => goal.id === 'walk').status, 'active');
+    await walkActions.click();
     await editWalk.click();
     const goalEdit = goals.getByRole('form', { name: 'Edit health goal' });
     await goalEdit.getByLabel('Status', { exact: true }).selectOption('completed');
     await goalEdit.getByRole('button', { name: 'Save goal', exact: true }).click();
     await goalStatus.getByRole('button', { name: 'Completed (1)', exact: true }).click();
     assert.deepEqual(goalWrites.at(-1), { status: 'completed' });
+    await walkActions.click();
     await deleteWalk.click();
     const deleteGoal = page.getByRole('alertdialog', { name: /Delete “Walk regularly”/ });
     await deleteGoal.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await deleteWalk.and(page.locator(':focus')).waitFor();
+    await walkActions.and(page.locator(':focus')).waitFor();
+    await walkActions.click();
     await deleteWalk.click();
     await deleteGoal.getByRole('button', { name: 'Delete goal' }).click();
     await goals.getByText('No completed goals.', { exact: true }).waitFor();
@@ -867,7 +872,10 @@ try {
     await addWater('weekly', '14');
     await addWater('yearly', '730');
     await noOverflow();
-    const goalAction = (name, action) => goalItem(name).getByRole('button', { name: `${action} ${name}`, exact: true }).click();
+    const goalAction = async (name, action) => {
+      await goalItem(name).getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
+      await page.getByRole('dialog', { name: `Actions for ${name}` }).getByRole('button', { name: `${action} ${name}`, exact: true }).click();
+    };
     await goalAction('Weekly water intake', 'Edit');
     await goals.getByLabel('Target (L)').fill('15');
     await goals.getByRole('button', { name: 'Save goal', exact: true }).click();

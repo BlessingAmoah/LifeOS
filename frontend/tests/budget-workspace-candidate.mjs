@@ -178,8 +178,10 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await year();
     const annual = page.getByRole('region', { name: 'Savings by month' });
     await annual.getByRole('columnheader', { name: 'Dec', exact: true }).waitFor();
-    assert.deepEqual((await annual.getByRole('row', { name: /Fixture reserve/ }).getByRole('cell').allInnerTexts()).slice(0, -1),
-      ['Fixture bank', '—', '—', '—', '—', '$100.25', '$0.00', '—', '—', '—', '—', '—', '—', '$100.25']);
+    const reserveAnnual = annual.getByRole('row', { name: /Fixture reserve/ });
+    assert.equal(await reserveAnnual.getByRole('rowheader').innerText(), 'Fixture reserve\nFixture bank');
+    assert.deepEqual((await reserveAnnual.getByRole('cell').allInnerTexts()).slice(0, -1),
+      ['—', '—', '—', '—', '$100.25\n2 entries', '$0.00', '—', '—', '—', '—', '—', '—', '$100.25']);
     await page.getByText('$80.25', { exact: true }).waitFor();
     await switches.getByRole('button', { name: 'Monthly' }).click();
     await page.getByRole('button', { name: '+ Add rows', exact: true }).click();
@@ -431,6 +433,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
       kind: 'income', category: 'Bonus', name: 'Stale rename',
     })).status, 409);
 
+    await page.setViewportSize({ width: 1280, height: 900 });
     await openTab('Savings');
     await year();
     const reserve = annual.getByRole('row', { name: /Fixture reserve/ });
@@ -460,7 +463,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await bankActions.getByRole('button', { name: 'Edit bank / account' }).click();
     await bankActions.getByLabel('Bank / account (optional)').fill('Updated fixture bank');
     await bankActions.getByRole('button', { name: 'Save bank / account' }).click();
-    await reserveRow.getByRole('cell', { name: 'Updated fixture bank', exact: true }).waitFor();
+    await reserveRow.getByRole('rowheader').getByText('Updated fixture bank', { exact: true }).waitFor();
     assert.equal(await reserveRow.count(), 1);
     const history = rows => rows.map(({ id, date, amount, kind, account }) => ({ id, date, amount, kind, account }));
     assert.deepEqual(history((await request(savingsRange)).data), history(previousEntries.map(row => ({ ...row, account: 'Updated fixture bank' }))));
@@ -471,15 +474,20 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await unassignedActions.getByRole('button', { name: 'Edit bank / account' }).click();
     await unassignedActions.getByLabel('Bank / account (optional)').fill('First fixture bank');
     await unassignedActions.getByRole('button', { name: 'Save bank / account' }).click();
-    await unassignedRow.getByRole('cell', { name: 'First fixture bank', exact: true }).waitFor();
+    await unassignedRow.getByRole('rowheader').getByText('First fixture bank', { exact: true }).waitFor();
     const savedSavingsRows = (await request(`${workspace}/rows/savings`)).data;
     assert.deepEqual(savedSavingsRows.filter(row => row.category === 'Fixture no bank').map(row => row.account), ['First fixture bank']);
-    await unassignedRow.getByRole('button', { name: /Add contribution for Fixture no bank/ }).click();
+    await unassignedRow.getByRole('button', { name: /^Fixture no bank \(First fixture bank\), January 2026:/ }).click();
+    const unassignedJanuary = page.getByRole('dialog', { name: 'Fixture no bank (First fixture bank) · January 2026' });
+    await unassignedJanuary.getByText('No contributions or withdrawals this month.').waitFor();
+    await unassignedJanuary.getByRole('button', { name: 'Add contribution for Fixture no bank (First fixture bank) in January 2026' }).click();
     const contribution = page.getByRole('dialog', { name: 'Add contribution for Fixture no bank' });
+    assert.equal(await contribution.getByLabel('Date').inputValue(), '2026-01-01');
     const currentBank = contribution.getByLabel('Bank / account (optional)');
     assert.equal(await currentBank.inputValue(), 'First fixture bank');
     assert.equal(await currentBank.isEditable(), false);
     await contribution.getByRole('button', { name: 'Close details' }).click();
+    await unassignedJanuary.getByRole('button', { name: 'Close', exact: true }).click();
 
     await request(`${workspace}/rows/savings`, 'POST', { rows: [{ category: 'Renamed reserve', account: 'Occupied bank' }] });
     assert.equal((await request(`${workspace}/row-name`, 'PUT', {
@@ -517,23 +525,25 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
       await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=${tracker}&report_from=2026-01-01&report_to=2026-12-31`);
       await page.getByRole('button', { name: `Open ${title} tracker to manage contributions` }).click();
       const section = page.getByRole('region', { name: `${title} tracker` });
-      const table = section.getByRole('region', { name: `${title} by month` });
-      const summary = table.getByRole('row', { name: new RegExp(category) });
-      const label = `Actions for ${category} (Fixture bank)`;
-      const trigger = summary.getByRole('button', { name: label, exact: true });
-      const menu = page.getByRole('dialog', { name: label, exact: true });
+      const rowName = `${category} (Fixture bank)`;
+      const trigger = section.getByRole('button', { name: `Actions for ${rowName}`, exact: true });
       await trigger.waitFor();
-      const [actionBounds, tableBounds] = await Promise.all([trigger.boundingBox(), table.boundingBox()]);
-      assert.ok(actionBounds.x >= tableBounds.x && actionBounds.x + actionBounds.width <= tableBounds.x + tableBounds.width,
-        'The row action icon must be reachable without scrolling the annual table horizontally');
+      const actionBounds = await trigger.boundingBox();
+      assert.ok(actionBounds.x >= 0 && actionBounds.x + actionBounds.width <= width,
+        'The row action icon must be reachable without scrolling the annual view horizontally');
       assert.equal(await section.getByRole('button', { name: 'Manage records', exact: true }).count(), 0);
-      const openRecord = async id => {
-        await trigger.click();
-        assert.ok(await menu.getByRole('button', { name: 'Edit record', exact: true }).isDisabled());
-        await menu.getByLabel('Contribution or withdrawal').selectOption(id);
-      };
+      await trigger.click();
+      const rowMenu = page.getByRole('dialog', { name: `Actions for ${rowName}`, exact: true });
+      assert.equal(await rowMenu.getByLabel('Contribution or withdrawal').count(), 0, 'Records are no longer picked from an ISO-dated list');
+      await rowMenu.getByRole('button', { name: 'Close details' }).click();
+      const monthCell = month => section.getByRole('button', { name: new RegExp(`^${category} \\(Fixture bank\\), ${month} 2026:`) });
+      await monthCell('May').click();
+      const may = page.getByRole('dialog', { name: `${rowName} · May 2026` });
+      await may.getByText('May 19, 2026', { exact: true }).waitFor();
+      const recordName = `Contribution on May 19, 2026 for ${rowName}`;
+      const menu = page.getByRole('dialog', { name: `Actions for ${recordName}`, exact: true });
       for (const [amount, corrected] of [['40.50', '40.50'], ['0', '0.00']]) {
-        await openRecord(added.id);
+        await may.getByRole('button', { name: `Actions for ${recordName}`, exact: true }).click();
         await menu.getByRole('button', { name: 'Edit contribution', exact: true }).click();
         if (amount === '0') await menu.getByRole('button', { name: 'Set to zero', exact: true }).click();
         else await menu.getByLabel('Amount (USD)').fill(amount);
@@ -542,18 +552,23 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
         await menu.waitFor({ state: 'hidden' });
         assert.equal((await entry()).amount, corrected);
       }
-      await summary.getByText('$0.00', { exact: true }).first().waitFor();
-
-      await openRecord(added.id);
+      await may.getByText('Contributed $0.00', { exact: true }).waitFor();
+      await may.getByRole('button', { name: `Actions for ${recordName}`, exact: true }).click();
       await menu.getByRole('button', { name: 'Delete contribution', exact: true }).click();
-      const confirm = page.getByRole('alertdialog', { name: `Delete contribution for ${category} (Fixture bank)?` });
+      const confirm = page.getByRole('alertdialog', { name: `Delete ${recordName}?` });
       await confirm.getByRole('button', { name: 'Delete contribution', exact: true }).click();
-      await menu.getByRole('button', { name: 'Edit withdrawal', exact: true }).waitFor();
+      await may.getByText('No contributions or withdrawals this month.').waitFor();
       assert.equal(await entry(), undefined);
       assert.equal((await request(range)).data.find(row => row.id === withdrawal.id).amount, '5.00');
-      await menu.getByRole('button', { name: 'Close details' }).click();
-      await summary.getByRole('cell', { name: '—', exact: true }).last().waitFor();
-      assert.equal(await summary.getByText('$0.00', { exact: true }).count(), 0);
+      await may.getByRole('button', { name: 'Close', exact: true }).click();
+      await section.getByRole('button', { name: `${rowName}, May 2026: no contributions`, exact: true }).waitFor();
+      await monthCell('June').click();
+      const june = page.getByRole('dialog', { name: `${rowName} · June 2026` });
+      await june.getByRole('button', { name: `Actions for Withdrawal on Jun 2, 2026 for ${rowName}`, exact: true }).click();
+      await page.getByRole('dialog', { name: `Actions for Withdrawal on Jun 2, 2026 for ${rowName}` })
+        .getByRole('button', { name: 'Edit withdrawal', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await june.getByRole('button', { name: 'Close', exact: true }).click();
     }
 
     const roll = page.getByRole('dialog', { name: 'Roll forward planned amounts' });

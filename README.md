@@ -35,7 +35,7 @@ table** to add editable cells with a header row. Select a cell to add or remove
 rows and columns; wide tables scroll inside the editor. Use **All
 entries** to search across folders, or choose a folder to search it alone.
 Change **Move to** to organize an entry, and use **Trash** to restore or
-permanently delete it. Empty a folder before deleting it; entries already
+permanently delete it from the entry's ⋯ options menu. Empty a folder before deleting it; entries already
 in Trash restore to **Unfiled** if their original folder has been removed.
 
 The editor autosaves to the signed-in account. If saving fails, keep the
@@ -116,9 +116,9 @@ transaction form. **Save expense to Transactions** posts the expense, links the
 draft, and opens Transactions. **Save draft corrections** does not post an expense.
 Each check processes up to ten candidate
 discovery messages. If the optional `LifeOS Receipts` label exists at connection,
-a separate bounded search still checks new labeled messages. **Pause** blocks
-both scheduled and manual sync until resumed.
-**Disconnect** removes the stored credential and requests Google revocation
+a separate bounded search still checks new labeled messages. **Pause** (in the
+mailbox's ⋯ actions menu) blocks both scheduled and manual sync until resumed.
+**Disconnect**, also in that menu, removes the stored credential and requests Google revocation
 but leaves drafts intact; **Delete Gmail drafts** removes Gmail drafts without
 changing transactions or manual drafts. LifeOS stores message and normalized
 body fingerprints so an exact receipt appearing in multiple connected inboxes
@@ -189,6 +189,13 @@ Targets for each period are independent: setting a yearly or quarterly
 target does not edit or distribute monthly plans. Open **Monthly breakdown**
 in a quarter or year to see monthly plans and actuals separately. Averages
 skip blanks, include recorded zeros, and show how many months contributed.
+
+On the budget **Savings** and **Investments** tabs, the yearly view shows all
+12 months for each target (a 4×3 month grid on phones). Select a month to see
+its contributions and withdrawals in a popover (a drawer on phones), and edit
+or delete each record from its **⋯** menu. **Contributions by target** lists
+each target's records with readable dates. **Roll forward** is available on
+both the **Targets** and **Contributions** views. Totals are unchanged.
 
 Actuals use recorded income and expense transactions for the selected period
 and currency, including categorized refunds. Monthly manual actuals fill gaps
@@ -282,6 +289,12 @@ grace log without daily tracking, streaks, or reading progress bars.
 Choose a section to open its editor. Switching sections keeps unsaved edits
 on the page, and **Save reflections** saves the edits for that pillar together.
 
+**Prayer requests** (Christian life) and **Learning log** (Personal growth)
+appear near the top of their pages. They have status chips (Praying or Answered;
+Planned, In progress, Completed, or Applied), keep secondary actions in each
+card's **⋯** menu, and follow the List/Grid layout toggle. Requests answered and
+lessons applied in earlier years are in a collapsed **Archive** at the bottom.
+
 Reflections are saved per user and pillar through
 `/api/stewardship/growth/:pillar`. Apply migration
 `031_add_growth_content.sql` before deploying these pages. This migration creates
@@ -359,8 +372,8 @@ The balance observation date and the manual card details' last edit date are sho
 separately. Changing account type clears these card details without deleting balance
 history. After applying `048_add_credit_card_reminders.sql`, Finance Overview
 automatically lists active credit cards with a recorded due date, sorted by
-date. No opt-in is needed. Dismissal applies to the
-displayed date only. Dates are compared using UTC; a passed date doesn't
+date. No opt-in is needed. **Dismiss** is in the reminder's ⋯ actions menu;
+dismissal applies to the displayed date only. Dates are compared using UTC; a passed date doesn't
 mean a payment was missed. LifeOS does not email reminders, schedule payments,
 or change issuer autopay.
 After applying `049_add_credit_card_reminder_paid_date.sql`, use **Mark as paid**
@@ -889,9 +902,13 @@ Add goals from **Planner → My goals** or from the Planner Add menu. Each goal 
 be marked In progress, Partial, Completed, Not completed, or Released; Not
 completed goals appear under Needs attention, while goals released in the
 year-end review move to a collapsed Released group. Apply
-`126_add_released_goal_status.sql` before release. **Employment → More → Promotion** tracks current
+`126_add_released_goal_status.sql` before release. **Employment → Promotion** (its own tab) tracks current
 and expected level, competencies, engineering impact, feedback, accomplishments,
-and compensation by review cycle. The current package shows base salary plus
+and compensation by review cycle. The plan summary shows current → expected
+level, the target date with days left, evidence in the window, and a readiness
+bar. Competencies are read-only rows with level, evidence count (one piece per
+line), and status; edit or delete them from each row's ⋯ menu, which opens an
+edit drawer. The current package shows base salary plus
 cash bonus as one cycle total and lists the stock award separately, because
 stock grants vest over several years.
 
@@ -899,6 +916,25 @@ The **Year** filter on My goals uses a goal's set year, or else the year of its
 target date. Goals without either, and unfinished goals whose target date was in
 an earlier year, appear under the current year. Released goals stay in their own
 year.
+
+My goals lists each goal as a compact row with a status chip (On track, Past
+target, Partial, Not completed, Completed, Released, or Paused) and a Q1–Q4
+milestone strip. Select a quarter to open a milestone drawer where you can add,
+edit, clear, or set the status of each quarter's milestone. The status chips
+above the list filter by status. The collapsible **Life areas** summary shows a
+chip for each life area that has goals; empty areas stay hidden until you select
+**Show empty areas**. Goal status, Release, Edit plan, and Open links are in each
+row's ⋯ menu. Completed goals have their own visible section.
+
+The yearly Planner review starts with a **year-end review** stepper. You first
+pick 3–4 focus areas, which are remembered on this device. You then step through
+Lessons, Testimonies, Achievements, Unfinished goals, and next-year preparation.
+Lessons lists your focus areas as prompts, and Achievements and Unfinished goals
+put them first. For each unfinished goal you can
+**Carry** it into next year, **Rework** it in My goals, or **Let go**, which sets
+it to Released. The preparation step shows your focus areas and any area that
+already has saved priorities; **Show all 11 life areas** reveals the rest.
+Preparation still saves to the annual review write-up in Journal.
 
 Apply migration `119_add_goal_status_and_promotion_tracker.sql` before deploying
 the backend. The migration only adds a column and new tables, so the current
@@ -1542,7 +1578,7 @@ Use **Search this folder** to find files, text documents, or subfolders by name.
 - `POST /api/folders` - Create folder
 - `DELETE /api/folders/:id` - Delete folder
 
-**Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. In **Status Timeline**, mark the status you currently hold as `Active` and enter its effective start and end dates. While it is active, its end date appears automatically in **Deadlines** from 60 calendar days before expiration through the expiration date itself. Filing dates and other reminders still need to be added manually. **Overview** separates current statuses from pending cases, and **Appointments** tracks interviews, biometrics, and other visits separately without creating reminders. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments.
+**Immigration** opens on **Deadlines**, with overdue items flagged separately, upcoming dates ordered soonest first, and completed items collapsed. In **Status Timeline**, mark the status you currently hold as `Active` and enter its effective start and end dates. While it is active, its end date appears automatically in **Deadlines** from 60 calendar days before expiration through the expiration date itself. Filing dates and other reminders still need to be added manually. **Overview** separates current statuses from pending cases, and **Appointments** tracks interviews, biometrics, and other visits separately without creating reminders. Use **Document Checklist** to track requirements and **Uploaded Files** to manage attachments. Start a STEM OPT, H-1B, or green card path from a case card's **Start a path** drawer. The path checklist then shows directly on the case card with an "N of M steps" progress bar and the next open step highlighted with a single **Mark done** button; each step's ⋯ menu holds its details and Edit, Skip, Restore, Reopen, and Delete. Case focus repeats the progress. Dated open steps stay in **Deadlines**, and each path shows its own planning disclaimer.
 
 **Quarterly Audit** shows the period and completion count together and opens the first saved unfinished pillar, or the first unstarted one. Use **Save progress** to resume after leaving and **Mark pillar complete** to record completion. Once you save a commitment, **Saved next steps** appears below the editor so you can review commitments across pillars. A pillar-specific audit links back to that pillar. From 2027, **Hobbies & lifestyle**, **Relationships & community**, **Service & giving**, and **Life systems** are built-in pillars alongside the original seven (apply migration `125_add_life_area_audit_pillars.sql` before deploying the backend). Earlier audits keep the original seven, and a custom pillar with one of those names in a 2027-or-later audit takes the built-in pillar's place.
 

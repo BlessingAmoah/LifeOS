@@ -816,7 +816,7 @@ try {
     await billToday.click();
     await page.waitForURL('**/dashboard/finance?view=bills&schedule=today');
     const bills = page.getByRole('region', { name: 'Confirmed bills' });
-    await bills.locator('[data-highlighted="true"]:focus').getByText('Internet bill today').waitFor();
+    await bills.locator('[data-highlighted="true"]:focus').getByText('Internet bill today', { exact: true }).waitFor();
     await bills.locator('[data-highlighted="true"]').getByRole('button', { name: 'Mark paid' }).waitFor();
 
     await page.goto(`${origin}/dashboard/finance`);
@@ -828,7 +828,7 @@ try {
     await soon.getByRole('link', { name: /Open Card payment in ten days/ }).click();
     await page.waitForURL('**/dashboard/finance?reminder=card-later');
     await page.getByRole('region', { name: 'Upcoming payments' }).locator('[data-highlighted="true"]:focus')
-      .getByText('Card payment in ten days').waitFor();
+      .getByText('Card payment in ten days', { exact: true }).waitFor();
     await page.getByRole('link', { name: 'Back to upcoming reminders' }).click();
     await reminders.getByRole('heading', { name: 'Upcoming & overdue' }).and(page.locator(':focus')).waitFor();
     assert.equal(await reminders.getByText(/Outside the reminder window|Already paid today|Pending bill today/).count(), 0);
@@ -860,7 +860,7 @@ try {
     await soon.getByRole('link', { name: /Open Transfer in fourteen days/ }).click();
     await page.waitForURL('**/dashboard/finance?view=scheduled-payments&schedule=transfer');
     await page.getByRole('region', { name: 'Confirmed scheduled payments and transfers' })
-      .locator('[data-highlighted="true"]:focus').getByText('Transfer in fourteen days').waitFor();
+      .locator('[data-highlighted="true"]:focus').getByText('Transfer in fourteen days', { exact: true }).waitFor();
     payments = [];
     schedules = [];
     receiptDrafts = [];
@@ -877,7 +877,8 @@ try {
     };
     await assertRenewal('2026-12-21');
     await renewal.click();
-    await page.getByRole('button', { name: 'Edit or renew' }).click();
+    await page.getByRole('button', { name: 'Actions for Residence card', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Actions for Residence card' }).getByRole('button', { name: 'Edit or renew' }).click();
     await page.getByLabel('Expiry date', { exact: true }).fill('2026-12-30');
     await page.getByRole('button', { name: 'Update document', exact: true }).click();
     await page.getByText('Expires: Dec 30, 2026', { exact: true }).waitFor();
@@ -956,12 +957,12 @@ try {
     await customStatus.fill('Pending attorney review');
     await page.getByRole('button', { name: 'Save status' }).click();
     await statusPending.getByText('Status: Pending attorney review', { exact: true }).waitFor();
-    const pendingDetailsButton = statusPending.getByRole('button', { name: 'Details: Example renewal' });
-    await pendingDetailsButton.click();
-    await page.getByRole('dialog', { name: 'Example renewal' }).getByRole('button', { name: 'Edit status' }).click();
+    const pendingActionsButton = statusPending.getByRole('button', { name: 'Actions for Example renewal', exact: true });
+    await pendingActionsButton.click();
+    await page.getByRole('dialog', { name: 'Actions for Example renewal' }).getByRole('button', { name: 'Edit status' }).click();
     assert.equal(await customStatus.inputValue(), 'Pending attorney review');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await pendingDetailsButton.and(page.locator(':focus')).waitFor();
+    await pendingActionsButton.and(page.locator(':focus')).waitFor();
 
     statuses.push({ id: 'historic', case_type: 'Previous status', current_status: 'Expired',
       start_date: '2024-01-01', end_date: '2024-07-01', notes: 'Previous private timeline notes.' });
@@ -1005,15 +1006,20 @@ try {
     await historicDetails.click();
     const historicDialog = page.getByRole('dialog', { name: 'Previous status' });
     await historicDialog.getByText('Previous private timeline notes.').waitFor();
-    await historicDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.keyboard.press('Escape');
+    const historicActions = statusRecords.getByRole('button', { name: 'Actions for Previous status', exact: true });
+    const historicMenu = page.getByRole('dialog', { name: 'Actions for Previous status' });
+    await historicActions.click();
+    await historicMenu.getByRole('button', { name: 'Delete', exact: true }).click();
     const deleteStatus = page.getByRole('alertdialog', { name: 'Delete status entry "Previous status"?' });
     await deleteStatus.getByRole('button', { name: 'Cancel' }).click();
-    await historicDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await historicMenu.getByRole('button', { name: 'Delete', exact: true }).click();
     await deleteStatus.getByRole('button', { name: 'Delete status entry' }).click();
     await statusRecords.getByText('This status record is no longer available.').waitFor();
 
-    const expiryEditor = statusCurrent.getByRole('button', { name: 'Edit expiry date: Example', exact: true });
+    const expiryEditor = statusCurrent.getByRole('button', { name: 'Actions for Example', exact: true });
     await expiryEditor.click();
+    await page.getByRole('dialog', { name: 'Actions for Example', exact: true }).getByRole('button', { name: 'Edit expiry date', exact: true }).click();
     const expiryDialog = page.getByRole('dialog', { name: 'Edit Example', exact: true });
     const expiryInput = expiryDialog.getByLabel('End date');
     await expiryInput.and(page.locator(':focus')).waitFor();
@@ -1286,38 +1292,60 @@ try {
           follow_up: 'Also due if you leave the employer early. Confirm the exact date with your DSO.', critical: false },
       ],
     } }]);
-    const stemSteps = paths.getByRole('region', { name: 'STEM OPT extension steps', exact: true });
-    const i765 = stemSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
-    await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
-    await i765.getByText('Critical', { exact: false }).waitFor();
-    assert.equal(await stemSteps.getByRole('listitem').count(), 6);
+    const drawerSteps = paths.getByRole('list', { name: 'STEM OPT extension steps', exact: true });
+    const drawerI765 = drawerSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
+    await drawerI765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
+    await drawerI765.getByText('Critical', { exact: false }).waitFor();
+    assert.equal(await drawerSteps.getByRole('listitem').count(), 6);
     assert.equal(await pathChoice.locator('option', { hasText: 'STEM OPT extension (already started)' }).count(), 1);
     await paths.getByRole('button', { name: 'Start STEM OPT extension path', exact: true }).click();
     await paths.getByText('This case already has the STEM OPT extension path. Edit its steps above instead of starting it again.').waitFor();
     assert.equal(pathRequests.length, 1, 'Starting the same path twice must not send another request');
     assert.equal(pathSteps.length, 6);
     assert.equal(deadlines.length, 4);
+    await page.keyboard.press('Escape');
+    await paths.waitFor({ state: 'hidden' });
 
+    // The checklist is open directly on the case card, with one "Mark done" for the next step.
+    const stemPath = exampleCase.getByRole('region', { name: 'STEM OPT extension path', exact: true });
+    const stemSteps = stemPath.getByRole('list', { name: 'STEM OPT extension steps', exact: true });
+    const i765 = stemSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
+    const pathStatus = exampleCase.getByRole('status');
+    const stepAction = async (title, action) => {
+      await stemSteps.getByRole('button', { name: `Actions for ${title}`, exact: true }).click();
+      await page.getByRole('dialog', { name: `Actions for ${title}`, exact: true }).getByRole('button', { name: action, exact: true }).click();
+    };
+    await stemPath.getByText('0 of 6 steps', { exact: true }).waitFor();
+    await exampleCase.getByRole('note').getByText('Planning template, not legal advice — confirm with your DSO.', { exact: true }).waitFor();
+    await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
+    assert.equal(await stemSteps.getByRole('listitem').count(), 6);
+    assert.equal(await stemPath.getByRole('button', { name: /^Mark done/ }).count(), 1, 'Only the next step has a visible Mark done button');
     pathRequests.length = 0;
-    await stemSteps.getByRole('button', { name: 'Mark complete: Request DSO recommendation and new I-20 for STEM OPT', exact: true }).click();
-    await paths.getByRole('status').getByText('Step completed.').waitFor();
+    await stemPath.getByRole('button', { name: 'Mark done: Request DSO recommendation and new I-20 for STEM OPT', exact: true }).click();
+    await pathStatus.getByText('Step completed.').waitFor();
     await stemSteps.getByText(/Completed Dec 21, 2026/).waitFor();
-    await stemSteps.getByRole('button', { name: 'Edit Save the I-797C receipt notice and check the 180-day automatic extension', exact: true }).click();
-    const editStep = stemSteps.getByRole('form', { name: 'Edit step 4' });
+    await stemPath.getByText('1 of 6 steps', { exact: true }).waitFor();
+    await stemPath.getByRole('button', { name: 'Mark done: Complete and sign Form I-983 training plan with your employer', exact: true })
+      .and(page.locator(':focus')).waitFor();
+    await stepAction('Save the I-797C receipt notice and check the 180-day automatic extension', 'Edit step');
+    const editStep = page.getByRole('form', { name: 'Edit step 4' });
     await editStep.getByLabel('Step title', { exact: true }).fill('Save the I-797C receipt notice');
     await editStep.getByLabel('Due date (optional)', { exact: true }).fill('2027-02-20');
     await editStep.getByLabel('Follow-up note', { exact: true }).fill('Ask the DSO about the automatic extension.');
-    assert.ok(await paths.evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'Path step editor overflows at 320px');
+    assert.ok(await editStep.evaluate(form => form.scrollWidth <= form.clientWidth), 'Path step editor overflows at 320px');
     await editStep.getByRole('button', { name: 'Save step', exact: true }).click();
-    await paths.getByRole('status').getByText('Step saved.').waitFor();
+    await pathStatus.getByText('Step saved.').waitFor();
+    await stemSteps.getByRole('button', { name: 'Actions for Save the I-797C receipt notice', exact: true }).and(page.locator(':focus')).waitFor();
     await stemSteps.getByRole('listitem').filter({ hasText: 'Save the I-797C receipt notice' }).getByText(/Due Feb 20, 2027/).waitFor();
-    await stemSteps.getByRole('button', { name: 'Skip Submit final I-983 evaluation to your DSO', exact: true }).click();
+    await stepAction('Submit final I-983 evaluation to your DSO', 'Skip step');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Skip step', exact: true }).click();
-    await paths.getByRole('status').getByText('Step skipped.').waitFor();
-    await stemSteps.getByRole('button', { name: 'Restore Submit final I-983 evaluation to your DSO', exact: true }).waitFor();
-    await stemSteps.getByRole('button', { name: 'Delete Submit 12-month I-983 self-evaluation to your DSO', exact: true }).click();
+    await pathStatus.getByText('Step skipped.').waitFor();
+    await stemSteps.getByRole('button', { name: 'Actions for Submit final I-983 evaluation to your DSO', exact: true }).click();
+    await page.getByRole('button', { name: 'Restore step', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await stepAction('Submit 12-month I-983 self-evaluation to your DSO', 'Delete step');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete step', exact: true }).click();
-    await paths.getByRole('status').getByText('Step deleted. Its reminder was removed from the deadline queue.').waitFor();
+    await pathStatus.getByText('Step deleted. Its reminder was removed from the deadline queue.').waitFor();
     assert.equal(await stemSteps.getByRole('listitem').count(), 5);
     assert.deepEqual(pathRequests, [
       { method: 'PUT', path: '/immigration-paths/steps/path-dso_recommendation', body: { status: 'completed', completed_date: '2026-12-21' } },
@@ -1330,17 +1358,17 @@ try {
     assert.deepEqual(deadlines.map(deadline => [deadline.title, deadline.deadline_calendar_date]), [
       ['File Form I-765 for the STEM OPT extension', '2027-03-31'], ['Save the I-797C receipt notice', '2027-02-20'],
     ]);
-    await stemSteps.getByRole('button', { name: 'Mark complete: File Form I-765 for the STEM OPT extension', exact: true }).click();
-    await paths.getByRole('status').getByText('Step completed.').waitFor();
+    await stepAction('File Form I-765 for the STEM OPT extension', 'Mark done');
+    await pathStatus.getByText('Step completed.').waitFor();
     await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026$/).waitFor();
     assert.equal(await i765.getByText(/In deadline queue/).count(), 0, 'Completed steps are not described as in the deadline queue');
-    await stemSteps.getByRole('button', { name: 'Reopen File Form I-765 for the STEM OPT extension', exact: true }).click();
-    await paths.getByRole('status').getByText('Step reopened.').waitFor();
+    await stepAction('File Form I-765 for the STEM OPT extension', 'Reopen step');
+    await pathStatus.getByText('Step reopened.').waitFor();
     await i765.getByText(/· In deadline queue$/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Path checklist overflows the page at 320px');
-    await page.keyboard.press('Escape');
-    await exampleCase.getByText('STEM OPT extension path: 1 of 5 steps done · 1 skipped', { exact: true }).waitFor();
-    await exampleCase.getByRole('button', { name: 'Path checklist: Example', exact: true }).waitFor();
+    await stemPath.getByText('1 of 5 steps · 1 skipped', { exact: true }).waitFor();
+    await exampleCase.getByRole('button', { name: 'Manage paths: Example', exact: true }).waitFor();
+    await page.getByRole('list', { name: 'Path progress' }).getByText('STEM OPT extension path · 1 of 5 steps · 1 skipped', { exact: true }).waitFor();
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     await page.getByRole('heading', { name: 'File Form I-765 for the STEM OPT extension', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Save the I-797C receipt notice', exact: true }).waitFor();

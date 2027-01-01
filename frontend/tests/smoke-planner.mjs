@@ -1072,7 +1072,7 @@ try {
       title: 'Finish the photo album', notes: 'Select the best photos from each trip', period: 'resolution', date: '2026-12-28',
       life_area: 'relationships', goal_year: 2026, annual_target: 'Print one album',
     });
-    const albumCard = goals.locator('.planner-goal-card').filter({ hasText: 'Finish the photo album' });
+    const albumCard = goals.locator('.planner-goal-row').filter({ hasText: 'Finish the photo album' });
     await albumCard.locator('.planner-goal-area').filter({ hasText: /^Relationships & Community$/ }).waitFor();
     await albumCard.getByText('Annual target: Print one album', { exact: true }).waitFor();
     await page.reload();
@@ -1100,38 +1100,65 @@ try {
     });
 
     const reunion = resolutions.find(item => item.title === 'Organize a family reunion');
-    const reunionCard = goals.locator('.planner-goal-card').filter({ hasText: 'Organize a family reunion' });
-    const reunionStatus = reunionCard.getByRole('combobox', { name: 'Status for Organize a family reunion', exact: true });
+    const reunionCard = goals.locator('.planner-goal-row').filter({ hasText: 'Organize a family reunion' });
+    const reunionMenu = page.getByRole('dialog', { name: 'Actions for Organize a family reunion', exact: true });
+    const reunionStatus = reunionMenu.getByRole('combobox', { name: 'Status for Organize a family reunion', exact: true });
+    const openReunionMenu = async () => {
+      await reunionCard.getByRole('button', { name: 'Actions for Organize a family reunion', exact: true }).click();
+      await reunionStatus.waitFor();
+    };
     const reunionGroup = () => reunionCard.evaluate(card => card.closest('section, details').querySelector('h3, summary').textContent);
     const setReunion = async (label, outcome, group) => {
+      await openReunionMenu();
       await reunionStatus.selectOption({ label });
       await reunionCard.and(goals.locator(`[data-outcome="${outcome}"]`)).waitFor({ state: 'attached' });
+      await reunionMenu.waitFor({ state: 'hidden' });
       assert.deepEqual(goalStatusChanges.at(-1), [reunion.id, outcome]);
       assert.match(await reunionGroup(), group);
     };
+    await openReunionMenu();
     assert.equal(await reunionStatus.inputValue(), 'in_progress');
+    await reunionMenu.getByRole('button', { name: 'Close details' }).click();
+    assert.equal(await reunionCard.locator('.planner-goal-chip').textContent(), 'On track');
     await setReunion('Partial', 'partial', /^Active goals \(/);
-    assert.equal(await reunionCard.locator('.planner-goal-badge').textContent(), 'Partial');
+    assert.equal(await reunionCard.locator('.planner-goal-chip').textContent(), 'Partial');
+    const statusChips = goals.getByRole('group', { name: 'Goal status', exact: true });
+    assert.deepEqual(await statusChips.getByRole('button').allTextContents(), ['All (2)', 'On track (1)', 'Partial (1)']);
+    await statusChips.getByRole('button', { name: 'Partial (1)' }).click();
+    assert.equal(await goals.locator('.planner-goal-row').count(), 1, 'A status chip filters the goal list');
+    await statusChips.getByRole('button', { name: 'All (2)' }).click();
     const summary = goals.getByRole('region', { name: 'Life areas in 2026', exact: true });
-    const summaryRow = name => summary.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
-    const summaryCells = async name => summaryRow(name).getByRole('cell').allTextContents();
-    assert.deepEqual(await summaryCells('No life area'), ['1', '0', '—'], 'A partial goal is not on track');
+    const areaChip = name => summary.getByRole('button', { name, exact: true });
+    assert.equal(await summary.locator('details').evaluate(details => details.open), page.viewportSize().width >= 768, 'Life areas start collapsed on phones');
+    const expandAreas = async () => {
+      if (!await summary.locator('details').evaluate(details => details.open)) await summary.getByText('Life areas in 2026').click();
+    };
+    await expandAreas();
+    await areaChip('No life area 1 goal, 0 on track').waitFor();
     await setReunion('Released', 'released', /^Released \(/);
-    assert.equal(await reunionCard.locator('.planner-goal-badge').textContent(), 'Released');
+    assert.equal(await reunionCard.locator('.planner-goal-chip').textContent(), 'Released');
     assert.equal(await goals.getByRole('heading', { name: /^Needs attention/ }).count(), 0, 'A released goal does not need attention');
     await goals.locator('summary').filter({ hasText: /^Released \(/ }).click();
     await setReunion('Not completed', 'not_completed', /^Needs attention \(/);
     await page.reload();
-    await reunionStatus.waitFor();
+    await openReunionMenu();
     assert.equal(await reunionStatus.inputValue(), 'not_completed', 'A saved goal status survives reload');
+    assert.equal(await reunionMenu.getByRole('button', { name: 'Release goal' }).count(), 1);
     assert.match(await reunionGroup(), /^Needs attention \(/);
+    await reunionMenu.getByRole('button', { name: 'Close details' }).click();
 
     await reunionCard.locator('.planner-goal-area').filter({ hasText: /^No life area$/ }).waitFor();
-    assert.equal(await summary.getByRole('rowheader').count(), 12, 'Every life area plus unassigned goals has a summary row');
-    assert.deepEqual(await summaryCells('No life area'), ['1', '0', '—']);
-    const assignArea = reunionCard.getByRole('button', { name: 'Edit plan for Organize a family reunion', exact: true });
+    assert.equal(await summary.locator('.planner-goal-area-chip').count(), 2, 'Only life areas with goals show chips');
+    await expandAreas();
+    await summary.getByRole('button', { name: 'Show 10 empty areas' }).click();
+    assert.equal(await summary.locator('.planner-goal-area-chip').count(), 12, 'Every life area plus unassigned goals can be shown');
+    await summary.getByRole('button', { name: 'Hide empty areas' }).click();
+    await areaChip('No life area 1 goal, 0 on track').waitFor();
+    await openReunionMenu();
+    const assignArea = reunionMenu.getByRole('button', { name: 'Edit plan for Organize a family reunion', exact: true });
     assert.equal(await assignArea.textContent(), 'Assign life area');
     await assignArea.click();
+    await reunionMenu.waitFor({ state: 'hidden' });
     const reunionPlan = reunionCard.getByRole('form', { name: 'Plan for Organize a family reunion' });
     assert.equal(await reunionPlan.getByRole('spinbutton', { name: 'Year' }).inputValue(), '2026');
     await reunionPlan.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Relationships & Community' });
@@ -1140,49 +1167,57 @@ try {
     await reunionCard.getByText('Annual target: Gather 20 relatives', { exact: true }).waitFor();
     assert.deepEqual(goalPlanChanges, [[reunion.id, { life_area: 'relationships', goal_year: 2026, annual_target: 'Gather 20 relatives' }]]);
     assert.equal(await reunionCard.locator('.planner-goal-area').textContent(), 'Relationships & Community');
-    assert.equal(await summary.getByRole('rowheader', { name: 'No life area', exact: true }).count(), 0);
+    assert.equal(await areaChip('No life area 1 goal, 0 on track').count(), 0);
 
     const milestones = reunionCard.getByRole('list', { name: 'Quarterly milestones for Organize a family reunion' });
-    assert.deepEqual(await milestones.getByRole('listitem').evaluateAll(items => items.map(item =>
-      [item.querySelector('.planner-goal-quarter-label').textContent, item.dataset.current ?? null])),
-    [['Q1', null], ['Q2', null], ['Q3', null], ['Q4 (this quarter)', 'true']]);
-    const milestoneInput = quarter => milestones.getByRole('textbox', { name: `Q${quarter} milestone for Organize a family reunion` });
-    await milestones.getByRole('button', { name: 'Add Q4 milestone for Organize a family reunion' }).click();
+    const quarterButton = quarter => milestones.getByRole('button', { name: new RegExp(`^Q${quarter} milestone for Organize a family reunion: `) });
+    assert.deepEqual(await milestones.getByRole('button').evaluateAll(items => items.map(item => [item.getAttribute('aria-label'), item.dataset.current ?? null])), [
+      ['Q1 milestone for Organize a family reunion: not set', null], ['Q2 milestone for Organize a family reunion: not set', null],
+      ['Q3 milestone for Organize a family reunion: not set', null], ['Q4 milestone for Organize a family reunion: not set (this quarter)', 'true']]);
+    const drawer = page.getByRole('dialog', { name: 'Organize a family reunion', exact: true });
+    const milestoneInput = quarter => drawer.getByRole('textbox', { name: `Q${quarter} milestone for Organize a family reunion` });
+    await quarterButton(4).click();
+    await drawer.getByText('Relationships & Community · 2026', { exact: true }).waitFor();
+    assert.equal(await drawer.getByRole('group', { name: 'Quarter' }).getByRole('button', { name: 'Q4 (this quarter)' }).getAttribute('aria-pressed'), 'true');
+    await drawer.getByRole('button', { name: 'Add Q4 milestone for Organize a family reunion' }).click();
     await milestoneInput(4).and(page.locator(':focus')).waitFor();
     await milestoneInput(4).fill('  Book the venue ');
-    await milestones.getByRole('button', { name: 'Save Q4 milestone for Organize a family reunion' }).click();
-    const q4Status = milestones.getByRole('combobox', { name: 'Q4 milestone status for Organize a family reunion' });
+    await drawer.getByRole('button', { name: 'Save Q4 milestone for Organize a family reunion' }).click();
+    const q4Status = drawer.getByRole('combobox', { name: 'Q4 milestone status for Organize a family reunion' });
     await q4Status.waitFor();
     assert.deepEqual(milestoneRequests.at(-1), ['PUT', reunion.id, '4', { title: 'Book the venue' }]);
     assert.equal(await q4Status.inputValue(), 'in_progress');
     await q4Status.selectOption({ label: 'Completed' });
     await milestones.locator('[data-milestone="completed"]').waitFor();
     assert.deepEqual(milestoneRequests.at(-1), ['PATCH', reunion.id, '4', 'status', { status: 'completed' }]);
-    await milestones.getByRole('button', { name: 'Edit Q4 milestone for Organize a family reunion' }).click();
+    await drawer.getByRole('button', { name: 'Edit Q4 milestone for Organize a family reunion' }).click();
     assert.equal(await milestoneInput(4).inputValue(), 'Book the venue');
     await milestoneInput(4).fill('Book the park venue');
-    await milestones.getByRole('button', { name: 'Save Q4 milestone for Organize a family reunion' }).click();
-    await milestones.getByText('Book the park venue', { exact: true }).waitFor();
+    await drawer.getByRole('button', { name: 'Save Q4 milestone for Organize a family reunion' }).click();
+    await drawer.getByText('Book the park venue', { exact: true }).waitFor();
     assert.deepEqual(milestoneRequests.at(-1), ['PUT', reunion.id, '4', { title: 'Book the park venue' }]);
     assert.equal(await q4Status.inputValue(), 'completed', 'Renaming a milestone keeps its status');
-    await milestones.getByRole('button', { name: 'Add Q1 milestone for Organize a family reunion' }).click();
+    await drawer.getByRole('group', { name: 'Quarter' }).getByRole('button', { name: 'Q1', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Add Q1 milestone for Organize a family reunion' }).click();
     await milestoneInput(1).fill('Send invitations');
-    await milestones.getByRole('button', { name: 'Save Q1 milestone for Organize a family reunion' }).click();
-    await milestones.getByText('Send invitations', { exact: true }).waitFor();
-    await milestones.getByRole('button', { name: 'Edit Q1 milestone for Organize a family reunion' }).click();
-    await milestones.getByRole('button', { name: 'Clear Q1 milestone for Organize a family reunion' }).click();
-    await milestones.getByRole('button', { name: 'Add Q1 milestone for Organize a family reunion' }).waitFor();
+    await drawer.getByRole('button', { name: 'Save Q1 milestone for Organize a family reunion' }).click();
+    await drawer.getByText('Send invitations', { exact: true }).waitFor();
+    await quarterButton(1).and(page.getByRole('button', { name: /Send invitations, In progress$/ })).waitFor({ state: 'attached' });
+    await drawer.getByRole('button', { name: 'Edit Q1 milestone for Organize a family reunion' }).click();
+    await drawer.getByRole('button', { name: 'Clear Q1 milestone for Organize a family reunion' }).click();
+    await drawer.getByRole('button', { name: 'Add Q1 milestone for Organize a family reunion' }).waitFor();
     assert.deepEqual(milestoneRequests.slice(-2), [['PUT', reunion.id, '1', { title: 'Send invitations' }], ['DELETE', reunion.id, '1', null]]);
     assert.equal(milestoneRequests.length, 5);
-    assert.deepEqual(await summaryCells('Relationships & Community'), ['2', '1', 'Book the park venue (Completed)'],
-      'Summary counts both goals, excludes the not-completed goal from on track, and shows this quarter\'s milestone');
-    assert.deepEqual(await summaryCells('Health & Wellness'), ['0', '0', '—']);
+    await drawer.getByRole('button', { name: 'Close details' }).click();
+    await drawer.waitFor({ state: 'hidden' });
+    await areaChip('Relationships & Community 2 goals, 1 on track').waitFor();
 
     await page.reload();
-    await milestones.getByText('Book the park venue', { exact: true }).waitFor();
-    await summaryRow('Relationships & Community').getByRole('button').click();
+    await quarterButton(4).and(page.getByRole('button', { name: /Book the park venue, Completed \(this quarter\)$/ })).waitFor();
+    await expandAreas();
+    await areaChip('Relationships & Community 2 goals, 1 on track').click();
     assert.equal(await lifeAreaFilter.inputValue(), 'relationships');
-    assert.equal(await goals.locator('.planner-goal-card').count(), 2);
+    assert.equal(await goals.locator('.planner-goal-row').count(), 2);
     await lifeAreaFilter.selectOption({ label: 'Hobbies & Lifestyle' });
     await goals.getByText('No goals match these filters.', { exact: true }).waitFor();
     await lifeAreaFilter.selectOption('');
@@ -1194,7 +1229,7 @@ try {
     await goals.getByRole('button', { name: 'Clear filters', exact: true }).click();
     assert.equal(await yearFilter.inputValue(), '2026');
     await page.setViewportSize({ width: 320, height: 844 });
-    await reunionStatus.scrollIntoViewIfNeeded();
+    await reunionCard.scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), 'My goals fits a 320px screen');
     assert.ok(await goals.evaluate(section => section.scrollWidth <= section.clientWidth));
     await page.setViewportSize({ width: 1280, height: 844 });

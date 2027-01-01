@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import api from '../services/api';
+import CardActions from '../components/CardActions';
 import ConfirmButton from '../components/ConfirmButton';
 import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
@@ -17,7 +18,7 @@ type Filter = 'praying' | 'answered' | 'all';
 export const prayerRequestsKey = ['prayer-requests'] as const;
 const blankPrayer: PrayerDraft = { title: '', for_whom: '', scripture: '', notes: '' };
 const showDate = (value: string) => format(parseISO(value), 'PP');
-const filterLabels: Record<Filter, string> = { praying: 'Praying', answered: 'Answered', all: 'All' };
+const filterLabels: Record<Filter, string> = { all: 'All', praying: 'Praying', answered: 'Answered' };
 
 function PrayerForm({ prayer, onDone }: { prayer?: Prayer; onDone: () => void }) {
   const client = useQueryClient();
@@ -82,12 +83,13 @@ function AnswerForm({ prayer, onDone }: { prayer: Prayer; onDone: () => void }) 
   </form>;
 }
 
-function PrayerCard({ prayer }: { prayer: Prayer }) {
+function PrayerActions({ prayer, close }: { prayer: Prayer; close: () => void }) {
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'view' | 'edit' | 'answer'>('view');
+  const [mode, setMode] = useState<'menu' | 'edit' | 'answer'>('menu');
   const refresh = () => client.invalidateQueries({ queryKey: prayerRequestsKey });
-  const reopen = useMutation({ mutationFn: () => api.post(`/prayer-requests/${prayer.id}/reopen`), onSuccess: refresh });
+  const reopen = useMutation({ mutationFn: () => api.post(`/prayer-requests/${prayer.id}/reopen`),
+    onSuccess: async () => { await refresh(); close(); } });
   const remove = useMutation({ mutationFn: () => api.delete(`/prayer-requests/${prayer.id}`), onSuccess: refresh });
   const busy = reopen.isPending || remove.isPending;
   const share = () => navigate('/dashboard/evidence-of-grace?pillar=christian_life#new-entry', { state: {
@@ -97,43 +99,56 @@ function PrayerCard({ prayer }: { prayer: Prayer }) {
       testimony: [`Praying since ${showDate(prayer.started_on)}${prayer.for_whom ? ` for ${prayer.for_whom}` : ''}.`,
         prayer.scripture && `Scripture: ${prayer.scripture}`].filter(Boolean).join(' ') },
   } });
-  return <li className="growth-card growth-log-item" data-state={prayer.answered_on ? 'answered' : 'praying'}>
-    <h3>{prayer.title}</h3>
-    <p className="reflection-hint">{prayer.answered_on ? `Answered · ${showDate(prayer.answered_on)}` : `Praying · since ${showDate(prayer.started_on)}`}</p>
-    {mode === 'edit' ? <PrayerForm prayer={prayer} onDone={() => setMode('view')} /> : <>
-      {prayer.for_whom && <p><strong>For:</strong> {prayer.for_whom}</p>}
-      {prayer.scripture && <p><strong>Scripture:</strong> {prayer.scripture}</p>}
+  if (mode === 'edit') return <PrayerForm prayer={prayer} onDone={close} />;
+  if (mode === 'answer') return <AnswerForm prayer={prayer} onDone={close} />;
+  return <>
+    <button type="button" className="btn-secondary" disabled={busy} onClick={() => setMode('edit')}>Edit prayer request</button>
+    <button type="button" className={prayer.answered_on ? 'btn-secondary' : 'btn-primary'} disabled={busy}
+      onClick={() => setMode('answer')}>{prayer.answered_on ? 'Edit answer' : 'Mark answered'}</button>
+    {prayer.answered_on && (prayer.testimony_entry_id
+      ? <Link className="btn-secondary" to="/dashboard/evidence-of-grace?pillar=christian_life" onClick={close}>View testimony</Link>
+      : <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); share(); }}>Share as testimony</button>)}
+    {prayer.answered_on && <button type="button" className="btn-secondary" disabled={busy} onClick={() => reopen.mutate()}>Mark as praying</button>}
+    <ConfirmButton className="btn-secondary" disabled={busy} confirmationTitle={`Delete ${prayer.title}?`}
+      consequence="This removes the prayer request and its answer. A shared Grace Log testimony stays in the Grace Log."
+      confirmLabel="Delete prayer request" onConfirm={() => remove.mutate()}>Delete</ConfirmButton>
+    {(reopen.isError || remove.isError) && <ErrorMessage message="Could not update this prayer request. Try again." />}
+  </>;
+}
+
+function PrayerCard({ prayer }: { prayer: Prayer }) {
+  const state = prayer.answered_on ? 'answered' : 'praying';
+  return <li className="growth-log-item" data-state={state}>
+    <div className="growth-log-main">
+      <h3>{prayer.title}</h3>
+      <p className="growth-log-meta">{prayer.for_whom && `For ${prayer.for_whom} · `}Since {showDate(prayer.started_on)}
+        {prayer.answered_on && ` · Answered ${showDate(prayer.answered_on)}`}</p>
+      {prayer.scripture && <p className="growth-log-meta">Scripture: {prayer.scripture}</p>}
       {prayer.notes && <p className="growth-log-text">{prayer.notes}</p>}
-      {prayer.answered_on && prayer.answer && mode !== 'answer' && <p className="growth-log-text"><strong>How it was answered:</strong> {prayer.answer}</p>}
-      {mode === 'answer' ? <AnswerForm prayer={prayer} onDone={() => setMode('view')} /> : <div className="growth-actions">
-        <button type="button" className="btn-secondary" disabled={busy} onClick={() => setMode('edit')}>Edit</button>
-        <button type="button" className={prayer.answered_on ? 'btn-secondary' : 'btn-primary'} disabled={busy}
-          onClick={() => setMode('answer')}>{prayer.answered_on ? 'Edit answer' : 'Mark answered'}</button>
-        {prayer.answered_on && <button type="button" className="btn-secondary" disabled={busy} onClick={() => reopen.mutate()}>Reopen</button>}
-        {prayer.answered_on && (prayer.testimony_entry_id
-          ? <Link className="btn-secondary" to="/dashboard/evidence-of-grace?pillar=christian_life">View testimony</Link>
-          : <button type="button" className="btn-secondary" disabled={busy} onClick={share}>Share as testimony</button>)}
-        <ConfirmButton className="btn-secondary" disabled={busy} confirmationTitle={`Delete ${prayer.title}?`}
-          consequence="This removes the prayer request and its answer. A shared Grace Log testimony stays in the Grace Log."
-          confirmLabel="Delete prayer request" onConfirm={() => remove.mutate()}>Delete</ConfirmButton>
-      </div>}
-      {(reopen.isError || remove.isError) && <ErrorMessage message="Could not update this prayer request. Try again." />}
-    </>}
+      {prayer.answered_on && prayer.answer && <p className="growth-log-text"><strong>How it was answered:</strong> {prayer.answer}</p>}
+      {prayer.testimony_entry_id && <p className="growth-log-meta">Shared as a testimony in the Grace Log</p>}
+    </div>
+    <span className="growth-status" data-status={state}>{filterLabels[state]}</span>
+    <CardActions name={prayer.title}>{close => <PrayerActions prayer={prayer} close={close} />}</CardActions>
   </li>;
 }
 
-export default function PrayerRequests() {
-  const [filter, setFilter] = useState<Filter>('praying');
+export default function PrayerRequests({ layout = 'list' }: { layout?: 'list' | 'grid' }) {
+  const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
+  const year = useLocalCalendarDate().slice(0, 4);
   const query = useQuery({ queryKey: prayerRequestsKey,
     queryFn: ({ signal }) => api.get<Prayer[]>('/prayer-requests', { signal }).then(response => response.data) });
-  const prayers = query.data ?? [];
+  const all = query.data ?? [];
+  const archived = all.filter(prayer => prayer.answered_on && prayer.answered_on.slice(0, 4) < year);
+  const prayers = all.filter(prayer => !archived.includes(prayer));
   const counts: Record<Filter, number> = { praying: prayers.filter(prayer => !prayer.answered_on).length,
     answered: prayers.filter(prayer => prayer.answered_on).length, all: prayers.length };
   const shown = prayers.filter(prayer => filter === 'all' || (filter === 'answered') === Boolean(prayer.answered_on));
+  const archiveYears = [...new Set(archived.map(prayer => prayer.answered_on!.slice(0, 4)))].sort().reverse();
   return <section className="reflection-panel growth-log" aria-labelledby="faith-prayer">
     <div className="reflection-toolbar">
-      <div><h2 id="faith-prayer">Prayer</h2>
+      <div><h2 id="faith-prayer">Prayer requests</h2>
         <p className="reflection-hint">Keep the requests you are carrying and remember how God answered.</p></div>
       {!adding && <button type="button" className="btn-primary" onClick={() => setAdding(true)}>Add prayer request</button>}
     </div>
@@ -145,9 +160,18 @@ export default function PrayerRequests() {
     </div>
     {query.isPending && <p role="status">Loading prayer requests…</p>}
     {query.isError && <ErrorMessage message="Could not load prayer requests." onRetry={() => void query.refetch()} />}
-    {query.data && (shown.length ? <ul className="growth-log-list" role="list">
+    {query.data && (shown.length ? <ul className="growth-log-list" data-layout={layout} role="list">
       {shown.map(prayer => <PrayerCard key={prayer.id} prayer={prayer} />)}
-    </ul> : <p className="reflection-hint">{filter === 'answered' ? 'No answered prayers yet.'
+    </ul> : <p className="reflection-hint">{filter === 'answered' ? `No prayers answered in ${year} yet.`
       : filter === 'praying' ? 'No open prayer requests.' : 'No prayer requests yet.'}</p>)}
+    {archived.length > 0 && <details className="growth-log-archive">
+      <summary>Archive · {archived.length} answered before {year}</summary>
+      {archiveYears.map(archiveYear => <section key={archiveYear} aria-labelledby={`prayer-archive-${archiveYear}`}>
+        <h3 id={`prayer-archive-${archiveYear}`}>{archiveYear}</h3>
+        <ul className="growth-log-list" data-layout={layout} role="list">
+          {archived.filter(prayer => prayer.answered_on!.startsWith(archiveYear)).map(prayer => <PrayerCard key={prayer.id} prayer={prayer} />)}
+        </ul>
+      </section>)}
+    </details>}
   </section>;
 }

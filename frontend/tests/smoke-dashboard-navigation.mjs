@@ -566,11 +566,11 @@ try {
     const attention = goals.getByRole('region', { name: 'Needs attention (2)' });
     await attention.getByRole('link', { name: 'Renew certification' }).waitFor();
     await attention.getByRole('link', { name: 'Publish portfolio' }).waitFor();
-    assert.equal(await goals.locator('.planner-goal-card', { hasText: 'Paid off car' }).count(), 0, 'A goal completed in an earlier year stays in that year');
+    assert.equal(await goals.locator('.planner-goal-row', { hasText: 'Paid off car' }).count(), 0, 'A goal completed in an earlier year stays in that year');
     const goalYear = goals.getByRole('combobox', { name: 'Year', exact: true });
     await goalYear.selectOption('2025');
-    await goals.locator('summary').filter({ hasText: /^Completed \(1\)$/ }).waitFor();
-    assert.equal(await goals.locator('.planner-goal-card', { hasText: 'Paid off car' }).count(), 1);
+    await goals.getByRole('region', { name: 'Completed (1)', exact: true }).waitFor();
+    assert.equal(await goals.locator('.planner-goal-row', { hasText: 'Paid off car' }).count(), 1);
     assert.equal(await goals.getByRole('link', { name: 'Publish portfolio' }).count(), 1);
     assert.equal(await goals.getByText('Strength sessions').count(), 0, 'Undated goals appear only in the current year');
     assert.equal(await goals.getByText('Renew certification').count(), 0);
@@ -579,15 +579,14 @@ try {
     await goalYear.selectOption('2026');
     await goalStatus.getByRole('button', { name: 'Paused (1)' }).click();
     await goals.getByRole('region', { name: 'Paused (1)' }).getByRole('link', { name: 'Stretch break' }).waitFor();
-    const healthSummary = goals.getByRole('region', { name: 'Life areas in 2026' }).getByRole('row')
-      .filter({ has: page.getByRole('rowheader', { name: 'Health & Wellness', exact: true }) });
-    assert.deepEqual(await healthSummary.getByRole('cell').allTextContents(), ['3', '2', '—'], 'A paused goal is not on track');
+    assert.equal(await goals.getByRole('region', { name: 'Life areas in 2026' })
+      .getByRole('button', { name: 'Health & Wellness 3 goals, 2 on track', exact: true, includeHidden: true }).count(), 1, 'A paused goal is not on track');
     await goals.getByRole('button', { name: 'Clear filters' }).click();
     await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Health & Wellness' });
     await goals.getByRole('listitem').filter({ hasText: 'Monthly walks' }).getByText('No progress logged').waitFor();
     await goalSearch.fill('strength');
     assert.equal(await goals.getByRole('link').count(), 1);
-    const strength = goals.locator('.planner-goal-card').filter({ hasText: 'Strength sessions' });
+    const strength = goals.locator('.planner-goal-row').filter({ hasText: 'Strength sessions' });
     await strength.getByText('Dec 21 – Dec 27', { exact: true }).waitFor();
     assert.equal(await strength.getByRole('progressbar').getAttribute('value'), '2');
     assert.equal(await strength.getByRole('link', { name: 'Strength sessions', exact: true }).getAttribute('href'),
@@ -597,13 +596,13 @@ try {
     await goals.getByText('No goals match these filters.').waitFor();
     await goals.getByRole('button', { name: 'Clear filters' }).click();
     await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Finance & Wealth Building' });
-    assert.equal(await goals.getByRole('link').count(), 2);
-    assert.deepEqual(await goals.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href'))), [
+    const financeLinks = goals.getByRole('region', { name: 'Active goals (2)' }).getByRole('link');
+    assert.equal(await goals.getByRole('link').count(), 3, 'Completed goals stay visible in their own section');
+    assert.deepEqual(await financeLinks.evaluateAll(links => links.map(link => link.getAttribute('href'))), [
       `/dashboard/finance?view=goals&goal=${savings}&goalType=savings`, `/dashboard/finance?view=goals&goal=${savings}&goalType=plan`,
     ]);
     assert.equal(await goals.getByText('Cancelled plan').count(), 0);
-    await goals.locator('summary').filter({ hasText: /^Completed \(1\)$/ }).click();
-    await goals.getByRole('link', { name: 'Completed plan' }).waitFor();
+    await goals.getByRole('region', { name: 'Completed (1)', exact: true }).getByRole('link', { name: 'Completed plan' }).waitFor();
     const activeFinance = goals.getByRole('region', { name: 'Active goals (2)' });
     const firstTwoRows = () => activeFinance.getByRole('listitem').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
     for (const width of [320, 390, 1280]) {

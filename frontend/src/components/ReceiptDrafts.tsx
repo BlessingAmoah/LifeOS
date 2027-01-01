@@ -499,8 +499,9 @@ export default function ReceiptDrafts({ onClose, connectionResult, connectionErr
         disabled={busy} onClick={() => setId(draft.id)}>{draft.transaction_id || draft.archived_at || draft.reminder_added_at ? 'View' : 'Review'}</button>
       {draftGroup(draft) === 'high' && canAddExpense(draft) && <button type="button" className="btn-primary"
         aria-label={`Add expense: ${draft.merchant}`} disabled={busy} onClick={() => onReviewExpense(expenseDraft(draft))}>Add expense</button>}
-      {view !== 'receipts' && <button type="button" className="btn-secondary" disabled={busy}
-        onClick={() => { undoArchive.reset(); archive.mutate([draft.id]); }}>Remove draft</button>}
+      {view !== 'receipts' && <CardActions name={`receipt: ${draft.merchant || 'Unknown merchant'}`}>{close =>
+        <button type="button" className="btn-secondary" disabled={busy}
+          onClick={() => { close(); undoArchive.reset(); archive.mutate([draft.id]); }}>Remove draft</button>}</CardActions>}
     </div>
   </li>)}</ul>;
   return <section className="finance-panel finance-panel-compact receipt-workspace" aria-labelledby="receipt-drafts-title">

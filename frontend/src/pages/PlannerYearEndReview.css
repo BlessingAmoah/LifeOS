@@ -13,3 +13,72 @@
 .planner-year-end-areas legend { padding: 0 .25rem; font-weight: 600; overflow-wrap: anywhere; }
 .planner-year-end-create { display: grid; gap: .35rem; justify-items: start; }
 .planner-year-end-create button { min-height: 44px; }
+.planner-year-end-header { display: grid; gap: .5rem; }
+.planner-year-end-header :is(h3, p) { margin: 0; }
+.planner-year-end-progress { display: grid; gap: .3rem; }
+.planner-year-end-progress progress { width: 100%; height: .55rem; accent-color: var(--primary); }
+.planner-year-end-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; }
+.planner-year-end-steps li { flex: 1 0 auto; }
+.planner-year-end-steps button {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  min-height: 44px;
+  padding: .2rem .7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .45rem;
+  background: var(--surface);
+  color: var(--text-light);
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.planner-year-end-step-number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--muted-bg);
+  color: var(--text);
+  font-size: .78rem;
+}
+.planner-year-end-steps button[data-done] .planner-year-end-step-number { border-color: transparent; background: var(--positive-bg); color: var(--positive); }
+.planner-year-end-steps button[aria-current="step"] { border: 2px solid var(--link); color: var(--text); }
+.planner-year-end-steps button[aria-current="step"] .planner-year-end-step-number { border-color: transparent; background: var(--link); color: var(--surface); }
+.planner-year-end-steps button:disabled { opacity: .6; cursor: not-allowed; }
+.planner-year-end-body { display: grid; gap: .8rem; min-width: 0; }
+.planner-year-end-section h4:focus { outline: none; }
+.planner-year-end-section h4:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.planner-year-end-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+.planner-year-end-nav .btn-primary { margin-inline-start: auto; }
+.planner-year-end-nav button { min-height: 44px; }
+.planner-year-end-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .5rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.planner-year-end-pick label {
+  display: flex;
+  align-items: flex-start;
+  gap: .6rem;
+  min-height: 44px;
+  padding: .6rem .7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .6rem;
+  background: var(--surface);
+  cursor: pointer;
+}
+.planner-year-end-pick label > span { display: grid; gap: .1rem; min-width: 0; overflow-wrap: anywhere; }
+.planner-year-end-pick input { width: 1.2rem; height: 1.2rem; margin: .1rem 0 0; flex: none; }
+.planner-year-end-pick label:has(input:checked) { border-color: var(--link); background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--link); }
+.planner-year-end-pick label:has(input:disabled) { opacity: .6; cursor: not-allowed; }
+.planner-year-end-prompts { display: grid; gap: .35rem; padding-bottom: .6rem; border-bottom: 1px solid var(--border-strong); }
+.planner-year-end-prompts p, .planner-year-end-prompts ul { margin: 0; }
+.planner-year-end-areas fieldset[data-focus] { border-color: var(--link); }
+.planner-year-end-all { justify-self: start; min-height: 44px; }
+@media (max-width: 640px) {
+  .planner-year-end-steps li { flex: 1 1 0; min-width: 0; }
+  .planner-year-end-steps button { justify-content: center; padding: .2rem; }
+  .planner-year-end-step-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

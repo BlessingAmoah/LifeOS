@@ -318,7 +318,8 @@ try {
     await open(linkedFile);
     await viewer.locator(`time[datetime="${LIFEOS_SMOKE_LINKED_EXPIRY}"]`).waitFor();
     await viewer.getByRole('link', { name: 'Immigration checklist' }).click();
-    await page.getByRole('button', { name: 'Edit or renew' }).click();
+    await page.locator('.document-card[data-highlighted="true"]').getByRole('button', { name: /^Actions for / }).click();
+    await page.getByRole('dialog', { name: /^Actions for / }).getByRole('button', { name: 'Edit or renew' }).click();
     await page.getByLabel('Expiry date', { exact: true }).fill(today);
     const savedExpiry = page.waitForResponse(response => response.request().method() === 'PUT' &&
       response.url().endsWith(`/api/document-checklist/${LIFEOS_SMOKE_LINKED_CHECKLIST}`) && response.ok());

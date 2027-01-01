@@ -354,20 +354,22 @@ function JournalWorkspace({ userId }: { userId: string }) {
         </p>
       </div>
       <div className="journal-row journal-trash-actions">
-        <button type="button" className="btn-secondary journal-trash-restore" aria-label={`Restore ${title}`} disabled={busy}
-          onClick={() => void perform(async () => {
-            await journalApi.trash(item, false);
-            finishTrashAction(item, 'Entry restored.');
-          }, 'Could not restore the entry.')}>Restore</button>
-        <button type="button" className="btn-secondary journal-trash-delete" aria-label={`Delete forever: ${title}`} disabled={busy}
-          onClick={() => setConfirm({
-            title: 'Permanently delete this entry?', consequence: `“${title}” cannot be restored after permanent deletion.`,
-            label: 'Permanently delete',
-            run: async () => {
-              await journalApi.deleteEntry(item);
-              finishTrashAction(item, 'Entry permanently deleted.');
-            },
-          })}>Delete forever</button>
+        <JournalDropdown icon label={`Options for deleted entry ${title}`}>{close => <>
+          <button type="button" className="journal-trash-restore" aria-label={`Restore ${title}`} disabled={busy}
+            onClick={() => { close(); void perform(async () => {
+              await journalApi.trash(item, false);
+              finishTrashAction(item, 'Entry restored.');
+            }, 'Could not restore the entry.'); }}>Restore</button>
+          <button type="button" className="journal-trash-delete" aria-label={`Delete forever: ${title}`} disabled={busy}
+            onClick={() => { close(); setConfirm({
+              title: 'Permanently delete this entry?', consequence: `“${title}” cannot be restored after permanent deletion.`,
+              label: 'Permanently delete',
+              run: async () => {
+                await journalApi.deleteEntry(item);
+                finishTrashAction(item, 'Entry permanently deleted.');
+              },
+            }); }}>Delete forever</button>
+        </>}</JournalDropdown>
       </div>
     </li>;
   };
