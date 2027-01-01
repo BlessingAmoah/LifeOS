@@ -117,7 +117,7 @@ export default function ImmigrationCasePaths({ caseId, caseType, today }: { case
       <p><strong>{index + 1}. {step.title}</strong> · {state}{step.critical && step.status === 'open' && ' · Critical'}</p>
       {step.due_date ? <p className="deadline-meta">Due <time dateTime={step.due_date}>{label(step.due_date)}</time>
         {windowOpens && <> · Filing window opens <time dateTime={windowOpens}>{label(windowOpens)}</time></>}
-        {' '}· In deadline queue</p>
+        {step.status === 'open' && ' · In deadline queue'}</p>
         : step.status !== 'skipped' && <p className="deadline-meta">No due date set.</p>}
       {step.documents_needed && <p><span className="deadline-meta">Documents needed:</span> {step.documents_needed}</p>}
       {step.follow_up && <p><span className="deadline-meta">Follow-up:</span> {step.follow_up}</p>}
@@ -156,7 +156,8 @@ export default function ImmigrationCasePaths({ caseId, caseType, today }: { case
     <DetailPanel title={`Paths for ${caseType}`} trigger={groups.length ? 'Path checklist' : 'Start a path'}
       triggerLabel={`${groups.length ? 'Path checklist' : 'Start a path'}: ${caseType}`} onOpen={() => setNotice(undefined)}>
       {() => <div className="immigration-paths">
-        <p className="immigration-path-note" role="note">{immigrationPathDisclaimer}</p>
+        <p className="immigration-path-note" role="note">
+          {immigrationPathDisclaimer([...groups.map(group => group.key), chosen.key])}</p>
         {notice && (notice.error ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(undefined)} />
           : <p role="status">{notice.message}</p>)}
         {steps.isError && <ErrorMessage message="Could not load path steps." onRetry={() => void steps.refetch()} retrying={steps.isFetching} />}

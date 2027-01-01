@@ -182,7 +182,7 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick, goalOnly }: {
     cancel();
   }}>
     <header className="detail-panel-heading">
-      <h2 id={`${id}-title`}>{goalOnly ? 'Add a goal' : 'Add an activity'}</h2>
+      <h2 id={`${id}-title`}>{goalOnly || type === 'goal' ? 'Add a goal' : 'Add an activity'}</h2>
       <button type="button" className="btn-secondary" disabled={save.isPending} onClick={cancel}>Close</button>
     </header>
     <div className="detail-panel-content">

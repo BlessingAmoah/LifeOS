@@ -101,7 +101,7 @@ const fixtures = {
   '/visa-milestones': [{ id: 'm1', title: 'STEM-OPT', milestone_type: 'Filed', milestone_date: '2026-12-10', status: 'pending',
     next_steps: 'Waiting for decision' }],
   '/status-timeline': [{ id: 'st1', case_type: 'OPT', current_status: 'Active', start_date: '2026-02-02', end_date: '2027-02-01' }],
-  '/stewardship/evidence-of-grace': [{ id: 'e1', pillar: 'christian_life', title: 'Answered prayer', description: 'A clear answer.',
+  '/stewardship/evidence-of-grace': [{ id: 'e1', pillar: 'life_systems', title: 'Answered prayer', description: 'A clear answer.',
     testimony: '', quarter: 'Q4', year: 2026, created_at: '2026-12-18T10:00:00Z' }],
   '/applications': [{ id: 'ap1', company: 'Example Co', role: 'Engineer', stage: 'interview', application_date: '2026-12-01',
     job_url: null, notes: null, salary_range: null }],
@@ -450,6 +450,16 @@ try {
                 `journal Colors menu should stay on screen at ${width}px`);
               await colors.locator('summary').click();
             }
+          }
+          if (target === 'evidence-of-grace') {
+            await page.getByRole('button', { name: 'Grid', exact: true }).click();
+            const badges = await page.locator('.grace-pillar').evaluateAll(items => items.map(badge => {
+              const rect = badge.getBoundingClientRect();
+              const card = badge.closest('li, article')?.getBoundingClientRect() ?? rect;
+              return { lines: Math.round(rect.height / parseFloat(getComputedStyle(badge).lineHeight)), inside: rect.right <= card.right + 0.5 };
+            }));
+            assert.ok(badges.length && badges.every(badge => badge.lines === 1 && badge.inside),
+              `Grace pillar badges should stay on one line inside their card at ${width}px: ${JSON.stringify(badges)}`);
           }
           if (target === 'health?view=logs' || target === 'health?view=goals') {
             const history = target.endsWith('logs');

@@ -579,19 +579,20 @@ try {
     await goalYear.selectOption('2026');
     await goalStatus.getByRole('button', { name: 'Paused (1)' }).click();
     await goals.getByRole('region', { name: 'Paused (1)' }).getByRole('link', { name: 'Stretch break' }).waitFor();
+    const healthSummary = goals.getByRole('region', { name: 'Life areas in 2026' }).getByRole('row')
+      .filter({ has: page.getByRole('rowheader', { name: 'Health & Wellness', exact: true }) });
+    assert.deepEqual(await healthSummary.getByRole('cell').allTextContents(), ['3', '2', '—'], 'A paused goal is not on track');
     await goals.getByRole('button', { name: 'Clear filters' }).click();
     await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Health & Wellness' });
     await goals.getByRole('listitem').filter({ hasText: 'Monthly walks' }).getByText('No progress logged').waitFor();
     await goalSearch.fill('strength');
     assert.equal(await goals.getByRole('link').count(), 1);
-    const viewStrength = goals.getByRole('button', { name: 'View Strength sessions' });
-    await viewStrength.press('Enter');
-    const strength = page.getByRole('dialog', { name: 'Strength sessions' });
+    const strength = goals.locator('.planner-goal-card').filter({ hasText: 'Strength sessions' });
     await strength.getByText('Dec 21 – Dec 27', { exact: true }).waitFor();
     assert.equal(await strength.getByRole('progressbar').getAttribute('value'), '2');
-    assert.equal(await strength.getByRole('link', { name: 'Open in Health' }).getAttribute('href'), '/dashboard/health?view=goals&goal=strength');
-    await page.keyboard.press('Escape');
-    await viewStrength.and(page.locator(':focus')).waitFor();
+    assert.equal(await strength.getByRole('link', { name: 'Strength sessions', exact: true }).getAttribute('href'),
+      '/dashboard/health?view=goals&goal=strength');
+    assert.equal(await goals.getByRole('button', { name: /^View / }).count(), 0, 'The linked title opens a goal; no duplicate View goal panel');
     await goalSearch.fill('no matching goal');
     await goals.getByText('No goals match these filters.').waitFor();
     await goals.getByRole('button', { name: 'Clear filters' }).click();
@@ -619,8 +620,7 @@ try {
     await goals.getByRole('combobox', { name: 'Life area', exact: true }).selectOption({ label: 'Finance & Wealth Building' });
     await goals.getByRole('heading', { name: 'Active goals (2)', exact: true }).waitFor();
     assert.equal(await goals.getByText('Audit commitment: Set aside the first $25', { exact: true }).count(), 1);
-    await activeFinance.getByRole('listitem').filter({ hasText: 'Paid down:' }).getByRole('button', { name: 'View Emergency reserve' }).click();
-    await page.getByRole('dialog', { name: 'Emergency reserve' }).getByRole('link', { name: 'Open in Finance' }).click();
+    await activeFinance.getByRole('listitem').filter({ hasText: 'Paid down:' }).getByRole('link', { name: 'Emergency reserve' }).click();
     const highlighted = page.locator('.finance-record[data-highlighted="true"]');
     await highlighted.getByText(/^Paid down:/).waitFor();
     assert.equal(await highlighted.count(), 1);

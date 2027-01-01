@@ -577,6 +577,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
       const target = { category, kind: 'target', period: 'monthly' };
       const yearly = tracker === 'savings';
       const dates = yearly ? ['2030-01-01', '2030-02-01', '2030-03-01'] : ['2029-07-01', '2029-08-01', '2029-09-01'];
+      const rolledMonth = yearly ? 'February 2030' : 'August 2029';
       await add(path, { ...target, date: '2028-01-01', amount: '44.00' });
       await add(path, { ...target, date: '2028-02-01', amount: '0.00' });
       await add(path, { ...target, date: '2028-03-01', amount: '25.20' });
@@ -590,10 +591,16 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
         await page.getByLabel('Date in period', { exact: true }).fill('2028-02-15');
       }
       const section = page.getByRole('region', { name: `${title} tracker` });
-      await section.getByRole('button', { name: 'Targets', exact: true }).click();
+      const targetsMode = section.getByRole('button', { name: 'Targets', exact: true });
+      await targetsMode.click();
+      await targetsMode.hover();
+      assert.deepEqual(await targetsMode.evaluate(button => {
+        const { color, backgroundColor } = getComputedStyle(button);
+        return [button.getAttribute('aria-pressed'), color, backgroundColor === 'rgb(241, 245, 249)'];
+      }), ['true', 'rgb(255, 255, 255)', false], 'The selected Targets segment keeps readable white-on-blue text on hover');
       const changes = await previewRoll(yearly ? 'Destination year' : 'Month in destination quarter', yearly ? '2030' : '2029-08');
       await changes.getByText('2 targets to copy. 1 existing target will be kept.').waitFor();
-      await changes.getByText(`${dates[1]} · monthly`, { exact: true }).waitFor();
+      await changes.getByText(`${rolledMonth} · monthly`, { exact: true }).waitFor();
       await applyRoll(2);
       const destination = `${path}?from=${dates[0]}&to=${dates[2]}&currency=USD`;
       assert.deepEqual((await request(destination)).data
@@ -623,7 +630,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=income`);
     await page.getByLabel('Year', { exact: true }).selectOption('2028');
     const incomeRoll = await previewRoll('Destination year', '2029');
-    await incomeRoll.getByText('2029-05-01 · monthly', { exact: true }).waitFor();
+    await incomeRoll.getByText('May 2029 · monthly', { exact: true }).waitFor();
     assert.equal(await incomeRoll.getByText('Fixture rolled expense (expense)', { exact: true }).count(), 0);
     await applyRoll(1);
     assert.deepEqual((await request(`/budgets/planner/targets${monthly('2029-05-01')}`)).data

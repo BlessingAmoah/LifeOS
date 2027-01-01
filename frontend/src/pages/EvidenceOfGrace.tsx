@@ -38,7 +38,7 @@ type NewEntryState = { graceDraft?: Partial<EntryDraft>; prayerRequestId?: strin
 
 function EntryMetadata({ entry }: { entry: Entry }) {
   return <div className="grace-meta">
-    <span className="grace-pillar">{gracePillarLabel(entry.pillar)}</span>
+    <span className="grace-pillar" title={gracePillarLabel(entry.pillar)}>{gracePillarLabel(entry.pillar)}</span>
     <time dateTime={entry.created_at}>{graceEntryDate.format(new Date(entry.created_at))}</time>
     {entry.testimony && <span>Has testimony</span>}
   </div>;

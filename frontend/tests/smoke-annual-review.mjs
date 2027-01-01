@@ -22,7 +22,7 @@ try {
         goal('g-done', 'Run a half marathon', { completed_at: '2027-10-12T18:00:00Z', life_area: 'health' }),
         goal('g-partial', 'Read 24 books', { goal_status: 'partial', life_area: 'personal_development', annual_target: '24 books',
           milestones: [{ quarter: 1, title: 'Read 6 books', status: 'completed' }] }),
-        goal('g-open', 'Save an emergency fund', { life_area: 'finance', annual_target: '$10,000' }),
+        goal('g-open', 'Save an emergency fund', { goal_status: 'not_completed', life_area: 'finance', annual_target: '$10,000' }),
         goal('g-fund-next', ' save an  Emergency fund ', { life_area: 'finance', goal_year: 2028 }),
         goal('g-old', 'Learn Spanish', { goal_year: 2026, life_area: 'personal_development' }),
         goal('g-old-done', 'Paint the fence', { goal_year: 2026, completed_at: '2026-06-01T18:00:00Z' }),
@@ -82,7 +82,7 @@ try {
           assert.equal(params.year, '2027');
           if (graceFails) return route.fulfill({ status: 500, json: { error: 'Unavailable' } });
           return route.fulfill({ json: [{ id: 9, title: 'Provision in a lean month', pillar: 'finance', description: 'Rent was covered.',
-            testimony: null, quarter: 'Q2', year: 2027, created_at: '2027-05-03T18:00:00Z' }] });
+            testimony: null, quarter: 'Q4', year: 2027, created_at: '2028-01-01T05:30:00Z' }] });
         }
         if (path === '/impact-notes') {
           assert.equal(params.start_date, '2027-01-01');
@@ -121,6 +121,9 @@ try {
       await review.getByRole('button', { name: 'Retry evidence of grace' }).click();
       await heading('Evidence of Grace (1)').waitFor();
       await review.getByRole('link', { name: 'Provision in a lean month' }).waitFor();
+      const graceDate = review.getByRole('listitem').filter({ hasText: 'Provision in a lean month' }).locator('time');
+      assert.deepEqual([await graceDate.textContent(), await graceDate.getAttribute('datetime')], ['Dec 31, 2027', '2027-12-31'],
+        'A Dec 31 evening entry shows its local day, not the UTC day');
 
       // The annual prompts stay below the new sections.
       const order = await page.evaluate(() => {
@@ -141,10 +144,11 @@ try {
       assert.deepEqual(carries, [['POST', '/planner-tasks', { title: 'Read 24 books', notes: '', period: 'resolution',
         date: '2028-01-01', life_area: 'personal_development', goal_year: 2028, annual_target: '24 books' }]]);
 
-      await fund.getByRole('button', { name: 'Release' }).click();
       await fund.getByText('Not completed').waitFor();
+      await fund.getByRole('button', { name: 'Release' }).click();
+      await fund.getByText('Released').waitFor();
       assert.equal(await fund.getByRole('button', { name: 'Release' }).count(), 0);
-      assert.deepEqual(writes.at(-1), ['PATCH', '/planner-tasks/g-open/goal-status', { status: 'not_completed' }]);
+      assert.deepEqual(writes.at(-1), ['PATCH', '/planner-tasks/g-open/goal-status', { status: 'released' }]);
 
       const prep = review.getByRole('form', { name: '2028 preparation' });
       await prep.getByLabel('Theme for 2028').fill('Rooted and steady');

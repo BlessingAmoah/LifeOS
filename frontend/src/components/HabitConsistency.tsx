@@ -13,8 +13,9 @@ const marks: Record<ConsistencyState, { tone: string; symbol: string; label: str
 };
 const amount = (score: number) => String(Math.round(score * 10) / 10);
 const percent = (rate: number) => `${Math.round(rate * 100)}%`;
+const noneDue = 'No check-ins due yet';
 const ratio = ({ score, eligible, rate }: ConsistencyTally) =>
-  rate === null ? '– none due yet' : `${amount(score)} of ${eligible} (${percent(rate)})`;
+  rate === null ? `: ${noneDue}` : ` ${amount(score)} of ${eligible} (${percent(rate)})`;
 
 export default function HabitConsistency({ habit, through, today }: { habit: Habit; through: string; today: string }) {
   const consistency = habitConsistency(habit, habit.calendarDataWithStatus, through);
@@ -27,7 +28,8 @@ export default function HabitConsistency({ habit, through, today }: { habit: Hab
     return <div className="habit-consistency" aria-label={`Consistency for ${habit.name}`} role="group">
       <p className="habit-consistency-line">
         <span>{week} {amount(thisWeek.score * target)} of {target}{target > 1 ? ' days' : ''}{thisWeek.state === 'skipped' ? ' · skipped' : ''}</span>
-        <span>Weeks met (last 8): {ratio(weeksMet)}</span>
+        <span title="Counts weeks since the habit started, up to the last 8. Skipped weeks and an unfinished current week are not counted.">
+          Weeks met: {weeksMet.rate === null ? noneDue : `${weeksMet.met} of ${weeksMet.eligible} (${percent(weeksMet.rate)})`}</span>
       </p>
       <Bar rate={weeksMet.rate} />
     </div>;
@@ -39,7 +41,8 @@ export default function HabitConsistency({ habit, through, today }: { habit: Hab
       {consistency.week.map(({ date, state }) => {
         const day = parseISO(date);
         const mark = marks[state];
-        return <li key={date} aria-label={`${format(day, 'EEEE, MMM d')}: ${mark.label}`}
+        const label = `${format(day, 'EEEE, MMM d')}: ${mark.label}`;
+        return <li key={date} aria-label={label} title={label}
           aria-current={date === today ? 'date' : undefined}>
           <abbr aria-hidden="true" title={format(day, 'EEEE')}>{format(day, 'EEEEE')}</abbr>
           <span aria-hidden="true" className={`habit-mark habit-mark-${mark.tone}`}>{mark.symbol}</span>
@@ -47,7 +50,7 @@ export default function HabitConsistency({ habit, through, today }: { habit: Hab
       })}
     </ul>
     <p className="habit-consistency-line">
-      <span>{week} {ratio(thisWeek)}</span>
+      <span>{week}{ratio(thisWeek)}</span>
       <span>Last 4 weeks {lastFourWeeks.rate === null ? '—' : percent(lastFourWeeks.rate)}</span>
     </p>
     <Bar rate={lastFourWeeks.rate} />

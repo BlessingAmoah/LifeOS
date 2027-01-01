@@ -52,21 +52,21 @@ test('Weekly consistency tracks this week against its target and the last eight 
   const open = habitConsistency(habit, logs, '2026-12-23');
   assert.deepEqual(open.thisWeek, { score: 0, state: 'pending' });
   // Nov 2 predates the start, Nov 16 was skipped, Nov 30 was missed, and this week is still open.
-  assert.deepEqual(open.weeksMet, { score: 3.5, eligible: 5, rate: .7 });
+  assert.deepEqual(open.weeksMet, { score: 3.5, eligible: 5, rate: .7, met: 3 });
   const met = habitConsistency(habit, [...logs, log('2026-12-22')], '2026-12-23');
   assert.deepEqual(met.thisWeek, { score: 1, state: 'done' });
-  assert.deepEqual(met.weeksMet, { score: 4.5, eligible: 6, rate: .75 });
+  assert.deepEqual(met.weeksMet, { score: 4.5, eligible: 6, rate: .75, met: 4 });
   const partial = habitConsistency(habit, [...logs, log('2026-12-22', 'partial')], '2026-12-23');
   assert.deepEqual(partial.thisWeek, { score: .5, state: 'partial' });
   const unmet = habitConsistency({ frequency: 'weekly', scheduled_on: '2026-12-10' },
     [log('2026-12-10', 'not_completed')], '2026-12-23');
   assert.deepEqual(unmet.thisWeek, { score: 0, state: 'future' });
-  assert.deepEqual(unmet.weeksMet, { score: 0, eligible: 2, rate: 0 });
+  assert.deepEqual(unmet.weeksMet, { score: 0, eligible: 2, rate: 0, met: 0 });
   const created = new Date(2026, 11, 16, 9).toISOString();
   assert.equal(habitConsistency({ frequency: 'weekly', created_at: created }, [], '2026-12-23').weeksMet.eligible, 0,
     'a week due before the habit was created is excluded');
   assert.deepEqual(habitConsistency({ frequency: 'weekly', created_at: created }, [log('2026-12-17')], '2026-12-23').weeksMet,
-    { score: 1, eligible: 1, rate: 1 });
+    { score: 1, eligible: 1, rate: 1, met: 1 });
   assert.equal(habitConsistency({ frequency: 'monthly' }, logs, '2026-12-23'), null);
   assert.equal(habitConsistency({ frequency: 'daily', recurring: false, scheduled_on: '2026-12-23' }, [], '2026-12-23'), null);
 });
@@ -81,10 +81,11 @@ test('A times-per-week habit is met by completed days, with partial days countin
   assert.equal(open.target, 3);
   assert.deepEqual(open.thisWeek, { score: .5, state: 'pending' });
   // Met, 2.5 of 3, skipped, and this open week; weeks before the start are not counted.
-  assert.deepEqual(open.weeksMet, { score: 1.5, eligible: 2, rate: .75 });
+  // Only the whole week counts as met; the 2.5-of-3 week adds partial credit to the rate only.
+  assert.deepEqual(open.weeksMet, { score: 1.5, eligible: 2, rate: .75, met: 1 });
   const met = habitConsistency(gym, [...logs.slice(0, -1), log('2026-12-22'), log('2026-12-23')], '2026-12-23');
   assert.deepEqual(met.thisWeek, { score: 1, state: 'done' });
-  assert.deepEqual(met.weeksMet, { score: 2.5, eligible: 3, rate: 2.5 / 3 });
+  assert.deepEqual(met.weeksMet, { score: 2.5, eligible: 3, rate: 2.5 / 3, met: 2 });
   assert.deepEqual(habitConsistency({ ...gym, frequency: 'daily' }, [], '2026-12-23').kind, 'daily',
     'a stale target is ignored outside weekly habits');
 });

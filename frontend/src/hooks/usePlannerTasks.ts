@@ -10,12 +10,14 @@ export const taskRepeatRules = { daily: 'Daily', weekdays: 'Weekdays (Mon–Fri)
 export type TaskRepeat = keyof typeof taskRepeatRules;
 export type { LifeArea };
 export type GoalOutcome = 'in_progress' | 'partial' | 'completed' | 'not_completed';
+// Only a goal, not a quarterly milestone, can be released.
+export type GoalResult = GoalOutcome | 'released';
 export type GoalQuarter = 1 | 2 | 3 | 4;
 export type GoalMilestone = { quarter: GoalQuarter; title: string; status: GoalOutcome };
 export type Task = {
   id: string; title: string; notes: string; completed_at: string | null; due_on?: string | null;
   repeat_rule?: TaskRepeat; scheduled_on?: string; repeat_ended?: boolean; review_version?: string;
-  goal_status?: 'partial' | 'not_completed' | null;
+  goal_status?: 'partial' | 'not_completed' | 'released' | null;
   life_area?: LifeArea | null; goal_year?: number | null; annual_target?: string | null; milestones?: GoalMilestone[];
 };
 export type OverviewTask = Task & { period: TaskPeriod; starts_on: string | null };

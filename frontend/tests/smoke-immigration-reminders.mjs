@@ -1241,10 +1241,15 @@ try {
       .getByRole('button', { name: 'Start a path: Example renewal', exact: true }).waitFor();
     await exampleCase.getByRole('button', { name: 'Start a path: Example', exact: true }).click();
     const paths = page.getByRole('dialog', { name: 'Paths for Example', exact: true });
-    await paths.getByRole('note').getByText('Planning template, not legal advice — confirm with your DSO or attorney.', { exact: true }).waitFor();
+    await paths.getByRole('note').getByText('Planning template, not legal advice — confirm with your DSO.', { exact: true }).waitFor();
     const pathChoice = paths.getByLabel('Path', { exact: true });
     await pathChoice.waitFor();
     assert.deepEqual(await pathChoice.locator('option').allTextContents(), ['STEM OPT extension', 'H-1B', 'Green card']);
+    for (const option of ['h1b', 'green_card']) {
+      await pathChoice.selectOption(option);
+      await paths.getByRole('note').getByText("Planning template, not legal advice — confirm with your employer's immigration attorney.",
+        { exact: true }).waitFor();
+    }
     await pathChoice.selectOption('h1b');
     await paths.getByRole('list', { name: 'H-1B steps to add' }).getByText('Employer submits H-1B cap registration', { exact: true }).waitFor();
     await pathChoice.selectOption('stem_opt');
@@ -1325,6 +1330,13 @@ try {
     assert.deepEqual(deadlines.map(deadline => [deadline.title, deadline.deadline_calendar_date]), [
       ['File Form I-765 for the STEM OPT extension', '2027-03-31'], ['Save the I-797C receipt notice', '2027-02-20'],
     ]);
+    await stemSteps.getByRole('button', { name: 'Mark complete: File Form I-765 for the STEM OPT extension', exact: true }).click();
+    await paths.getByRole('status').getByText('Step completed.').waitFor();
+    await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026$/).waitFor();
+    assert.equal(await i765.getByText(/In deadline queue/).count(), 0, 'Completed steps are not described as in the deadline queue');
+    await stemSteps.getByRole('button', { name: 'Reopen File Form I-765 for the STEM OPT extension', exact: true }).click();
+    await paths.getByRole('status').getByText('Step reopened.').waitFor();
+    await i765.getByText(/· In deadline queue$/).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Path checklist overflows the page at 320px');
     await page.keyboard.press('Escape');
     await exampleCase.getByText('STEM OPT extension path: 1 of 5 steps done · 1 skipped', { exact: true }).waitFor();

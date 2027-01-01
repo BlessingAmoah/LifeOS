@@ -1,7 +1,13 @@
 import { addDays, addMonths, format, parseISO } from 'date-fns';
 
 // Planning templates only. Keep wording factual and conservative; never add fees or processing times.
-export const immigrationPathDisclaimer = 'Planning template, not legal advice — confirm with your DSO or attorney.';
+// DSOs advise only F-1 students (including STEM OPT); employer-sponsored paths go through the employer's immigration attorney.
+const pathAdvisors: Record<string, string> = { stem_opt: 'your DSO', h1b: "your employer's immigration attorney",
+  green_card: "your employer's immigration attorney" };
+export function immigrationPathDisclaimer(pathKeys: string[]) {
+  const advisors = [...new Set(pathKeys.map(key => pathAdvisors[key] ?? 'your immigration attorney'))];
+  return `Planning template, not legal advice — confirm with ${advisors.join(' or ')}.`;
+}
 
 type DueRule = { anchor: string; days?: number; months?: number };
 export type PathTemplateStep = {

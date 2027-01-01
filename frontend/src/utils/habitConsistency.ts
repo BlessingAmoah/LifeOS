@@ -3,9 +3,11 @@ import { habitOccurrence, habitTarget, type HabitLog, type HabitSchedule } from 
 
 export type ConsistencyState = 'done' | 'partial' | 'missed' | 'skipped' | 'pending' | 'future' | 'off';
 export type ConsistencyTally = { score: number; eligible: number; rate: number | null };
+// met counts whole weeks only; partial weeks add to score and rate.
+export type WeeksMetTally = ConsistencyTally & { met: number };
 export type HabitConsistency =
   | { kind: 'daily'; week: { date: string; state: ConsistencyState }[]; thisWeek: ConsistencyTally; lastFourWeeks: ConsistencyTally }
-  | { kind: 'weekly'; target: number; thisWeek: { score: number; state: ConsistencyState }; weeksMet: ConsistencyTally };
+  | { kind: 'weekly'; target: number; thisWeek: { score: number; state: ConsistencyState }; weeksMet: WeeksMetTally };
 
 type ConsistencyHabit = HabitSchedule & { created_at?: string | null };
 
@@ -18,6 +20,9 @@ function tally(states: ConsistencyState[]): ConsistencyTally {
   const score = states.reduce((sum, state) => sum + value(state), 0);
   return { score, eligible, rate: eligible ? score / eligible : null };
 }
+
+const weeksTally = (states: ConsistencyState[]): WeeksMetTally =>
+  ({ ...tally(states), met: states.filter(state => state === 'done').length });
 
 // A habit starts on its schedule date, else the local day it was created, else its first check-in.
 export function habitStartDate(habit: ConsistencyHabit, logs: HabitLog[]) {
@@ -86,7 +91,7 @@ export function habitConsistency(habit: ConsistencyHabit, logs: HabitLog[] | und
       kind: 'weekly',
       target,
       thisWeek: { score: current.credit / target, state: current.state },
-      weeksMet: tally(Array.from({ length: 8 }, (_, weeksAgo) => week(weeksAgo).state)),
+      weeksMet: weeksTally(Array.from({ length: 8 }, (_, weeksAgo) => week(weeksAgo).state)),
     };
   }
 
@@ -97,7 +102,7 @@ export function habitConsistency(habit: ConsistencyHabit, logs: HabitLog[] | und
       kind: 'weekly',
       target: 1,
       thisWeek: { score: value(current), state: current },
-      weeksMet: tally(Array.from({ length: 8 }, (_, weeksAgo) => weekState(weeksAgo))),
+      weeksMet: weeksTally(Array.from({ length: 8 }, (_, weeksAgo) => weekState(weeksAgo))),
     };
   }
   return null;

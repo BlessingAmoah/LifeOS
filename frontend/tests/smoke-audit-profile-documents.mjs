@@ -553,7 +553,14 @@ try {
     await widePicture.click();
     const pictureTools = page.getByRole('toolbar', { name: 'Picture tools' });
     const toolsBox = await pictureTools.boundingBox();
-    assert.ok(toolsBox.x >= 0 && toolsBox.x + toolsBox.width <= width + 1 || width <= 480, `Picture tools fit at ${width}px`);
+    assert.ok(toolsBox.x >= 0 && toolsBox.x + toolsBox.width <= width + 1, `Picture tools fit at ${width}px`);
+    for (const control of [pictureTools.getByRole('slider', { name: 'Picture width' }), pictureTools.getByRole('button', { name: 'Alt text' }),
+      pictureTools.getByRole('button', { name: 'Remove' })]) {
+      const box = await control.boundingBox();
+      assert.ok(box.x >= toolsBox.x && box.x + box.width <= toolsBox.x + toolsBox.width + 1, `Every picture control is reachable at ${width}px`);
+    }
+    const pagesBox = await notePages.boundingBox();
+    if (width <= 480) assert.ok(toolsBox.y + toolsBox.height <= pagesBox.y + 1, `Picture tools sit above page navigation at ${width}px`);
     await pictureTools.getByRole('button', { name: 'Align picture center' }).click();
     await pictureTools.getByRole('button', { name: 'Crop', exact: true }).click();
     const cropDialog = page.getByRole('dialog', { name: 'Crop picture' });

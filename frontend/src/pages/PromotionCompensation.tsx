@@ -16,7 +16,7 @@ const key = ['promotion', 'compensation'] as const;
 const amountFields = [['base_salary', 'Base salary'], ['cash_reward', 'Cash reward (bonus)'], ['stock_reward', 'Stock reward (RSU value)']] as const;
 const money = (row: Compensation, value: string | null) => value == null ? '—' : financeMoney(row.currency, value);
 const percent = (value: string | null) => value == null ? '—' : `${Number(value)}%`;
-const total = (row: Compensation) => [row.base_salary, row.cash_reward, row.stock_reward].reduce((sum, value) => sum + Number(value ?? 0), 0);
+const cashTotal = (row: Compensation) => [row.base_salary, row.cash_reward].reduce((sum, value) => sum + Number(value ?? 0), 0);
 
 function CompensationForm({ row, today, level, onDone }: { row?: Compensation; today: string; level: string; onDone: () => void }) {
   const client = useQueryClient();
@@ -80,10 +80,11 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
           {baseChange != null && <span className="promotion-muted"> ({baseChange >= 0 ? '+' : '−'}{financeMoney(current.currency, String(Math.abs(baseChange)))} vs {previous.cycle})</span>}</dd></div>
         <div><dt>Merit increase</dt><dd>{percent(current.merit_increase_percent)}</dd></div>
         <div><dt>Cash reward</dt><dd>{money(current, current.cash_reward)}</dd></div>
-        <div><dt>Stock reward (RSU)</dt><dd>{money(current, current.stock_reward)}</dd></div>
+        <div><dt>Stock award (RSU grant)</dt><dd>{money(current, current.stock_reward)}</dd></div>
         <div><dt>Reward rating</dt><dd>{current.reward_rating || '—'}</dd></div>
-        <div><dt>Total this cycle</dt><dd>{financeMoney(current.currency, String(total(current)))}</dd></div>
+        <div><dt>Base + cash this cycle</dt><dd>{financeMoney(current.currency, String(cashTotal(current)))}</dd></div>
       </dl>
+      {current.stock_reward != null && <p className="promotion-muted">Stock award is a grant value that vests over time, so it is not added to base + cash.</p>}
       <p className="promotion-muted">Effective {format(parseISO(current.effective_date), 'PP')}{current.level ? ` · Level ${current.level}` : ''}</p>
     </div>}
     {records.isSuccess && !records.data.length && editing !== 'new' && <p className="promotion-muted">No compensation recorded yet.</p>}

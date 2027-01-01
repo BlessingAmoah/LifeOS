@@ -21,7 +21,8 @@ try {
         { id: 'done', title: 'New job', for_whom: '', scripture: 'Psalm 37:5', notes: '', started_on: '2026-01-10',
           answered_on: '2026-06-01', answer: 'Offer arrived in June.', testimony_entry_id: null },
       ];
-      const learning = [];
+      const learning = [{ id: 'planned-lesson', entry_type: 'lesson', title: 'Negotiation basics', source: '', status: 'planned',
+        progress: '', key_lesson: '', application: '', applied_on: null }];
       const writes = [];
       await page.route('**/api/**', async route => {
         const request = route.request();
@@ -108,6 +109,9 @@ try {
       assert.deepEqual(writes.at(-1)[2], { entry_type: 'course', title: 'Writing for clarity', source: '', status: 'in_progress',
         progress: 'Module 4 of 9', key_lesson: '', application: 'Rewrote the weekly update.', applied_on: '2026-12-21' });
       await log.getByText('In progress · Module 4 of 9').waitFor();
+      const planned = log.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Negotiation basics' }) });
+      await planned.getByText('Planned', { exact: true }).waitFor();
+      assert.equal(await planned.getByText('Not applied yet').count(), 0, 'Planned entries do not show an application status');
       await log.getByLabel('Show').selectOption('book');
       await log.getByText('No books logged yet.').waitFor();
       await log.getByLabel('Show').selectOption('course');

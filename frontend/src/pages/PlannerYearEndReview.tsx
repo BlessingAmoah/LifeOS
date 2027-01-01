@@ -23,12 +23,14 @@ type ImpactNote = { id: string; title: string; impact_type: string | null; date_
 type CareerMilestone = { id: string; title: string; achieved_date: string };
 type GraceEntry = { id: string | number; title: string; pillar: string; description: string; testimony: string | null; created_at: string };
 const showDate = (value: string) => format(parseISO(value.slice(0, 10)), 'PP');
+// created_at is a timestamp: show the user's local day so a Dec 31 evening entry is not shown as Jan 1.
+const showLocalDate = (value: string) => format(new Date(value), 'PP');
 const localYear = (value: string | null | undefined) => value ? new Date(value).getFullYear() : undefined;
 const goalsLink = (year: number, id?: string) =>
   `${plannerPaths.today}?${new URLSearchParams({ view: 'goals', year: String(year), ...(id && { goal: id }) })}`;
 const resolutionLink = (id: string) => `${plannerPaths.tasks}?view=resolution&task=${encodeURIComponent(id)}`;
 const outcomeLabel = (goal: Task) => goal.goal_status === 'partial' ? 'Partial'
-  : goal.goal_status === 'not_completed' ? 'Not completed' : 'In progress';
+  : goal.goal_status === 'not_completed' ? 'Not completed' : goal.goal_status === 'released' ? 'Released' : 'In progress';
 // Ignores a repeat click that arrives before React re-renders the disabled button.
 function useSingleFlight() {
   const running = useRef(false);
@@ -129,7 +131,7 @@ function Testimonies({ year }: { year: number }) {
       source={<Link to="/dashboard/evidence-of-grace">Open Evidence of Grace</Link>}>
       {rows => rows.map(entry => <li key={entry.id}>
         <Link to={`/dashboard/evidence-of-grace?pillar=${encodeURIComponent(entry.pillar)}`}><strong>{entry.title}</strong></Link>
-        {' · '}{gracePillarLabel(entry.pillar)} · <time dateTime={entry.created_at}>{showDate(entry.created_at)}</time>
+        {' · '}{gracePillarLabel(entry.pillar)} · <time dateTime={format(new Date(entry.created_at), 'yyyy-MM-dd')}>{showLocalDate(entry.created_at)}</time>
         {(entry.testimony || entry.description) && <p>{entry.testimony || entry.description}</p>}
       </li>)}
     </Source>
@@ -202,7 +204,7 @@ function UnfinishedGoal({ goal, year, next, resolutions }: { goal: Task; year: n
     onSettled: () => { once.done(); return refresh(); },
   });
   const release = useMutation({
-    mutationFn: () => api.patch(`${plannerTasksPath}/${goal.id}/goal-status`, { status: 'not_completed' }),
+    mutationFn: () => api.patch(`${plannerTasksPath}/${goal.id}/goal-status`, { status: 'released' }),
     onSuccess: refresh,
   });
   const busy = carry.isPending || release.isPending;
@@ -214,7 +216,7 @@ function UnfinishedGoal({ goal, year, next, resolutions }: { goal: Task; year: n
       <button type="button" className="btn-secondary" disabled={carried || busy} onClick={() => once.start(() => carry.mutate())}>
         {carried ? `Carried into ${next}` : carry.isPending ? 'Carrying…' : `Carry into ${next}`}</button>
       <Link className="btn-secondary" to={goalsLink(year, goal.id)}>Revise</Link>
-      {goal.goal_status !== 'not_completed' && <button type="button" className="btn-secondary" disabled={busy}
+      {goal.goal_status !== 'released' && <button type="button" className="btn-secondary" disabled={busy}
         onClick={() => release.mutate()}>{release.isPending ? 'Releasing…' : 'Release'}</button>}
     </div>
     {carry.isError && <p role="alert">Could not carry this goal into {next}. Try again.</p>}

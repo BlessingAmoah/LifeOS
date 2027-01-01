@@ -135,7 +135,8 @@ export default function PictureTools({ image, formattingToolbar, onChange, onRem
   const phone = innerWidth <= 480;
   const barHeight = 56;
   const below = frame.bottom + 6 + barHeight < innerHeight - 60;
-  const position = phone ? undefined : {
+  const pages = image.closest('.writing-pages')?.querySelector('.writing-page-navigation')?.getBoundingClientRect();
+  const position = phone ? pages && pages.top < innerHeight && pages.bottom > 0 ? { bottom: innerHeight - pages.top + 6 } : undefined : {
     top: Math.max(8, below ? frame.bottom + 6 : frame.top - barHeight - 6),
     left: Math.max(8, Math.min(frame.left, innerWidth - 8 - (bar.current?.offsetWidth ?? 0))),
   };

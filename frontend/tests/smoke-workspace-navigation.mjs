@@ -2663,6 +2663,19 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${mode} promotion fits ${width}px`);
       }
     }
+    const currentPackage = page.getByLabel('Current package');
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Base + cash this cycle') }).locator('dd').textContent(), /160,000/,
+      'The cycle total adds base and cash only');
+    await currentPackage.getByText('Stock award (RSU grant)', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Total this cycle').count(), 0);
+    assert.ok(await currentPackage.locator('dt').first().evaluate(label => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--text-light)';
+      document.body.append(probe);
+      const themed = getComputedStyle(probe).color;
+      probe.remove();
+      return getComputedStyle(label).color === themed && getComputedStyle(label.closest('.promotion-package')).borderTopColor !== 'rgb(217, 222, 229)';
+    }), 'Promotion labels and borders use the app theme colors');
     const history = page.getByRole('region', { name: 'Compensation history' });
     await history.getByRole('heading', { name: '2025 annual' }).waitFor();
     await history.getByRole('button', { name: 'Edit 2025 annual' }).waitFor();

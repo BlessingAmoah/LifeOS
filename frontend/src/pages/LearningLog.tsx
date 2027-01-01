@@ -86,7 +86,7 @@ function LearningItem({ entry }: { entry: LearningEntry }) {
       <p>{statuses[entry.status]}{entry.progress && ` · ${entry.progress}`}</p>
       {entry.key_lesson && <p className="growth-log-text"><strong>Key lesson:</strong> {entry.key_lesson}</p>}
       {entry.applied_on ? <p className="growth-log-text"><strong>Applied · {showDate(entry.applied_on)}:</strong> {entry.application}</p>
-        : <p className="reflection-hint">Not applied yet</p>}
+        : entry.status !== 'planned' && <p className="reflection-hint">Not applied yet</p>}
       <div className="growth-actions">
         <button type="button" className="btn-secondary" disabled={remove.isPending} onClick={() => setEditing(true)}>Edit</button>
         <ConfirmButton className="btn-secondary" disabled={remove.isPending} confirmationTitle={`Delete ${entry.title}?`}

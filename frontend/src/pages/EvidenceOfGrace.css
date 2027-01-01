@@ -141,13 +141,18 @@
 
 .grace-list-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
 .grace-card { display: grid; align-content: start; justify-items: start; gap: 0.4rem; }
-.grace-meta { font-size: 0.875rem; }
+.grace-meta { font-size: 0.875rem; max-width: 100%; min-width: 0; }
 .grace-pillar {
   background: var(--positive-bg);
   color: var(--positive);
   border: 1px solid var(--border-strong);
   border-radius: 1rem;
   padding: 0.05rem 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .grace-excerpt {

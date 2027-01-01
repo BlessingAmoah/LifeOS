@@ -166,7 +166,7 @@ try {
         goalStatusChanges.push([goalStatus[1], status]);
         const goal = resolutions.find(item => item.id === goalStatus[1]);
         goal.completed_at = status === 'completed' ? '2026-12-28T20:00:00Z' : null;
-        goal.goal_status = status === 'partial' || status === 'not_completed' ? status : null;
+        goal.goal_status = ['partial', 'not_completed', 'released'].includes(status) ? status : null;
         return route.fulfill({ status: 204 });
       }
       const goalPlan = pathname.match(/\/planner-tasks\/([^/]+)\/goal-plan$/);
@@ -341,7 +341,7 @@ try {
         await page.setViewportSize({ width: 1280, height: 844 });
       }
       if (value === 'weekly') assert.equal(await habitCard(name).locator('.habit-consistency-line').textContent(),
-        'This week 1 of 1Weeks met (last 8): 1 of 1 (100%)');
+        'This week 1 of 1Weeks met: 1 of 1 (100%)');
     }
     habits.pop();
     await page.getByRole('button', { name: 'Actions for One-time reminder' }).click();
@@ -359,7 +359,7 @@ try {
     const gym = habitCard('Gym');
     assert.equal(await gym.locator('.habit-current-status').textContent(), '1 of 3 this week');
     assert.equal(await gym.locator('.habit-consistency-line').textContent(),
-      'This week 1 of 3 daysWeeks met (last 8): – none due yet');
+      'This week 1 of 3 daysWeeks met: No check-ins due yet');
     await dueHabits.getByRole('checkbox', { name: 'Complete Gym' }).click();
     await checkedHabits.click();
     await gym.getByText('2 of 3 this week · Done today', { exact: true }).waitFor();
@@ -824,7 +824,8 @@ try {
     await page.waitForURL('**/dashboard/planner/tasks?view=weekly');
     const addButton = page.getByRole('button', { name: 'Add', exact: true });
     await addButton.click();
-    const add = page.getByRole('dialog', { name: 'Add an activity' });
+    // A Goal activity retitles the dialog "Add a goal".
+    const add = page.getByRole('dialog', { name: /^Add (an activity|a goal)$/ });
     const activity = add.getByRole('combobox', { name: 'Activity type' });
     const newTaskName = add.getByRole('textbox', { name: 'Task name' });
     const newTaskDate = add.getByLabel('Date (optional)', { exact: true });
@@ -1080,11 +1081,14 @@ try {
     await page.getByText('Select the best photos from each trip', { exact: true }).waitFor();
     await addButton.click();
     assert.equal(await activity.inputValue(), 'goal', 'Add starts with a goal in Resolutions');
+    await page.getByRole('dialog', { name: 'Add a goal', exact: true }).waitFor();
     await add.getByRole('button', { name: 'Cancel', exact: true }).click();
 
     await page.goto(`${origin}/dashboard/planner/calendar?date=2026-12-29`);
     await addButton.click();
+    await page.getByRole('dialog', { name: 'Add an activity', exact: true }).waitFor();
     await activity.selectOption({ label: 'Goal' });
+    await page.getByRole('dialog', { name: 'Add a goal', exact: true }).waitFor();
     assert.equal(await add.locator('input[type=date]').count(), 0);
     await add.getByRole('textbox', { name: 'Goal name' }).fill('Organize a family reunion');
     await add.getByRole('button', { name: 'Save goal', exact: true }).click();
@@ -1108,6 +1112,14 @@ try {
     assert.equal(await reunionStatus.inputValue(), 'in_progress');
     await setReunion('Partial', 'partial', /^Active goals \(/);
     assert.equal(await reunionCard.locator('.planner-goal-badge').textContent(), 'Partial');
+    const summary = goals.getByRole('region', { name: 'Life areas in 2026', exact: true });
+    const summaryRow = name => summary.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+    const summaryCells = async name => summaryRow(name).getByRole('cell').allTextContents();
+    assert.deepEqual(await summaryCells('No life area'), ['1', '0', '—'], 'A partial goal is not on track');
+    await setReunion('Released', 'released', /^Released \(/);
+    assert.equal(await reunionCard.locator('.planner-goal-badge').textContent(), 'Released');
+    assert.equal(await goals.getByRole('heading', { name: /^Needs attention/ }).count(), 0, 'A released goal does not need attention');
+    await goals.locator('summary').filter({ hasText: /^Released \(/ }).click();
     await setReunion('Not completed', 'not_completed', /^Needs attention \(/);
     await page.reload();
     await reunionStatus.waitFor();
@@ -1115,9 +1127,6 @@ try {
     assert.match(await reunionGroup(), /^Needs attention \(/);
 
     await reunionCard.locator('.planner-goal-area').filter({ hasText: /^No life area$/ }).waitFor();
-    const summary = goals.getByRole('region', { name: 'Life areas in 2026', exact: true });
-    const summaryRow = name => summary.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
-    const summaryCells = async name => summaryRow(name).getByRole('cell').allTextContents();
     assert.equal(await summary.getByRole('rowheader').count(), 12, 'Every life area plus unassigned goals has a summary row');
     assert.deepEqual(await summaryCells('No life area'), ['1', '0', '—']);
     const assignArea = reunionCard.getByRole('button', { name: 'Edit plan for Organize a family reunion', exact: true });
@@ -1190,7 +1199,7 @@ try {
     assert.ok(await goals.evaluate(section => section.scrollWidth <= section.clientWidth));
     await page.setViewportSize({ width: 1280, height: 844 });
     await setReunion('Completed', 'completed', /^Completed \(/);
-    assert.deepEqual(goalStatusChanges.map(([, status]) => status), ['partial', 'not_completed', 'completed']);
+    assert.deepEqual(goalStatusChanges.map(([, status]) => status), ['partial', 'released', 'not_completed', 'completed']);
 
     const acceptanceDay = '2026-12-30';
     const acceptanceTime = Date.parse(`${acceptanceDay}T18:00:00Z`);

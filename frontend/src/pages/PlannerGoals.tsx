@@ -3,14 +3,13 @@ import { useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/rea
 import { endOfWeek, format, parseISO, startOfWeek } from 'date-fns';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
-import DetailPanel from '../components/DetailPanel';
 import ErrorMessage from '../components/ErrorMessage';
 import { commitmentPath, commitmentRecordPath, type CommitmentAction } from '../components/QuarterlyCommitmentAction';
 import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import {
   plannerTasksPath, usePlannerTasks,
-  type GoalMilestone, type GoalOutcome, type GoalQuarter, type LifeArea,
+  type GoalMilestone, type GoalOutcome, type GoalQuarter, type GoalResult, type LifeArea,
 } from '../hooks/usePlannerTasks';
 import { isLifeArea, lifeAreas } from '../utils/lifeAreas';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
@@ -26,26 +25,27 @@ type FinancePlan = SourceGoal & { plan_type: string; current_amount: string | nu
 type HealthGoal = SourceGoal & { current_value?: string | number | null; target_value?: string | number | null;
   period?: HealthGoalPeriod | 'one_time' };
 type Area = 'Finance' | 'Employment' | 'Health' | 'Planner';
-type GoalStatus = 'attention' | 'active' | 'paused' | 'completed';
+type GoalStatus = 'attention' | 'active' | 'paused' | 'completed' | 'released';
 type GoalLayout = 'list' | 'grid';
 type Outcome = GoalOutcome;
 type Goal = { path: string; title: string; area: Area; lifeArea: LifeArea | null; detail: string; status: GoalStatus;
-  taskId?: string; outcome?: Outcome; date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string;
+  taskId?: string; outcome?: GoalResult; date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string;
   year?: number | null; target?: string | null; milestones?: GoalMilestone[] };
 type AreaFilter = LifeArea | 'none' | '';
 const quarters = [1, 2, 3, 4] as const;
 const lifeAreaEntries = Object.entries(lifeAreas) as [LifeArea, string][];
 const lifeAreaName = (area: LifeArea | null) => area ? lifeAreas[area] : 'No life area';
-const statuses = ['attention', 'active', 'paused', 'completed'] as const;
+const statuses = ['attention', 'active', 'paused', 'completed', 'released'] as const;
 // A goal belongs to its set year, else its target year. Undated goals and unfinished goals from earlier years show in the current year.
 function goalInYear(goal: Goal, selected: number, current: number) {
   if (goal.year != null) return goal.year === selected;
   const dated = goal.date ? Number(goal.date.slice(0, 4)) : null;
   if (dated === selected) return true;
-  return selected === current && (dated == null || (dated < current && goal.status !== 'completed'));
+  return selected === current && (dated == null || (dated < current && goal.status !== 'completed' && goal.status !== 'released'));
 }
-const statusNames = { all: 'All', attention: 'Needs attention', active: 'Active', paused: 'Paused', completed: 'Completed' };
+const statusNames = { all: 'All', attention: 'Needs attention', active: 'Active', paused: 'Paused', completed: 'Completed', released: 'Released' };
 const outcomeNames: Record<Outcome, string> = { in_progress: 'In progress', partial: 'Partial', completed: 'Completed', not_completed: 'Not completed' };
+const resultNames: Record<GoalResult, string> = { ...outcomeNames, released: 'Released' };
 const groupNames = { ...statusNames, active: 'Active goals' };
 const dateKey = (date?: string | null) => date?.slice(0, 10) || undefined;
 const goalStatus = (status: string, today: string, date?: string): GoalStatus =>
@@ -92,18 +92,18 @@ function GoalProgress({ goal }: { goal: Goal }) {
   </div>;
 }
 
-function GoalOutcome({ goal }: { goal: Goal & { taskId: string; outcome: Outcome } }) {
+function GoalOutcome({ goal }: { goal: Goal & { taskId: string; outcome: GoalResult } }) {
   const client = useQueryClient();
   const change = useMutation({
-    mutationFn: (status: Outcome) => api.patch(`${plannerTasksPath}/${goal.taskId}/goal-status`, { status }),
+    mutationFn: (status: GoalResult) => api.patch(`${plannerTasksPath}/${goal.taskId}/goal-status`, { status }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['planner-tasks'] }),
   });
   const id = useId();
   return <div className="planner-goal-outcome">
     <label htmlFor={id}>Goal status</label>
     <select id={id} value={change.isPending ? change.variables : goal.outcome} disabled={change.isPending}
-      aria-label={`Status for ${goal.title}`} onChange={event => change.mutate(event.target.value as Outcome)}>
-      {Object.entries(outcomeNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      aria-label={`Status for ${goal.title}`} onChange={event => change.mutate(event.target.value as GoalResult)}>
+      {Object.entries(resultNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select>
     {change.isError && <p role="alert" className="planner-goal-meta">Could not update this goal. Try again.</p>}
   </div>;
@@ -207,7 +207,7 @@ function GoalCard({ goal, today, selected = false }: { goal: Goal; today: string
       <div className="planner-goal-card-meta">
         <span className="planner-goal-area">{lifeAreaName(goal.lifeArea)}</span>
         <span className="planner-goal-meta">{goal.area}{goal.year ? ` · ${goal.year}` : ''}</span>
-        <span className="planner-count planner-goal-badge">{goal.outcome && goal.outcome !== 'in_progress' ? outcomeNames[goal.outcome]
+        <span className="planner-count planner-goal-badge">{goal.outcome && goal.outcome !== 'in_progress' ? resultNames[goal.outcome]
           : goal.status === 'attention' ? 'Past target'
           : goal.status === 'active' && goal.cadence ? goal.cadence : statusNames[goal.status]}</span>
       </div>
@@ -228,16 +228,6 @@ function GoalCard({ goal, today, selected = false }: { goal: Goal; today: string
             onClick={() => setPlanning(true)}>{goal.lifeArea ? 'Edit plan' : 'Assign life area'}</button>}
       </>}
     </div>
-    <DetailPanel title={goal.title} trigger="View goal" triggerLabel={`View ${goal.title}`} centered>
-      {close => <>
-        <p>{lifeAreaName(goal.lifeArea)} · {goal.area} · {goal.outcome ? outcomeNames[goal.outcome] : statusNames[goal.status]}{goal.cadence ? ` · ${goal.cadence}` : ''}</p>
-        <GoalProgress goal={goal} />
-        {goal.target && <p>Annual target{goal.year ? ` for ${goal.year}` : ''}: {goal.target}</p>}
-        {goal.date && <p>{dateLabel}: <time dateTime={goal.date}>{format(parseISO(goal.date), 'PP')}</time></p>}
-        {goal.commitment && <p>Audit commitment: {goal.commitment}</p>}
-        <Link className="btn-primary planner-goal-source" to={goal.path} onClick={close}>Open in {goal.area}</Link>
-      </>}
-    </DetailPanel>
   </li>;
 }
 
@@ -316,13 +306,13 @@ export default function PlannerGoals() {
     });
   }
   for (const task of resolutions.data ?? []) {
-    const outcome: Outcome = task.completed_at ? 'completed' : task.goal_status ?? 'in_progress';
+    const outcome: GoalResult = task.completed_at ? 'completed' : task.goal_status ?? 'in_progress';
     goals.set(`task:${task.id}`, {
       path: `${plannerPaths.tasks}?view=resolution&task=${encodeURIComponent(task.id)}`, title: task.title, area: 'Planner',
       lifeArea: isLifeArea(task.life_area) ? task.life_area : null, year: task.goal_year ?? null, target: task.annual_target ?? null,
       milestones: task.milestones ?? [],
       detail: task.notes || 'Planner goal', date: dateKey(task.due_on), taskId: task.id, outcome,
-      status: outcome === 'not_completed' ? 'attention' : goalStatus(outcome === 'completed' ? 'completed' : 'active', today, dateKey(task.due_on)),
+      status: outcome === 'not_completed' ? 'attention' : outcome === 'released' ? 'released' : goalStatus(outcome === 'completed' ? 'completed' : 'active', today, dateKey(task.due_on)),
     });
   }
   for (const query of commitments) for (const action of query.data ?? []) {
@@ -355,7 +345,7 @@ export default function PlannerGoals() {
   const summary = [...lifeAreaEntries, ...(inYear.some(([, goal]) => !goal.lifeArea) ? [['none', 'No life area'] as const] : [])]
     .map(([key, label]) => {
       const rows = inYear.map(([, goal]) => goal).filter(goal => (goal.lifeArea ?? 'none') === key);
-      return { key, label, total: rows.length, onTrack: rows.filter(goal => goal.status !== 'attention').length,
+      return { key, label, total: rows.length, onTrack: rows.filter(goal => goal.status === 'active' && (!goal.outcome || goal.outcome === 'in_progress')).length,
         milestones: rows.flatMap(goal => goal.milestones?.filter(item => item.quarter === summaryQuarter) ?? []) };
     });
   const groups = statuses.map(status => ({ status, rows: matching.filter(([, goal]) => status === goal.status) }));
@@ -430,7 +420,7 @@ export default function PlannerGoals() {
         const title = `${groupNames[status]} (${rows.length})`;
         const list = <ul className="planner-goal-list">{rows.map(([key, goal]) => <GoalCard key={key} goal={goal} today={today}
           selected={Boolean(selectedGoal) && goal.taskId === selectedGoal} />)}</ul>;
-        return filter === 'all' && !term && (status === 'paused' || status === 'completed')
+        return filter === 'all' && !term && (status === 'paused' || status === 'completed' || status === 'released')
           ? <details key={status} className="planner-panel planner-disclosure"><summary>{title}</summary>{list}</details>
           : <section key={status} className="planner-goal-group" aria-labelledby={`planner-goals-${status}`}>
             <h3 id={`planner-goals-${status}`}>{title}</h3>{list}

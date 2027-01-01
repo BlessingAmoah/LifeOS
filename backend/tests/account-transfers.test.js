@@ -192,6 +192,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('119_add_goal_status_and_promotion_tracker.sql');
   await migrate('122_add_life_area_goal_milestones.sql');
   await migrate('124_add_habit_weekly_target.sql');
+  await migrate('126_add_released_goal_status.sql');
   await migrate('081_add_journal.sql');
   await migrate('084_add_habit_check_in_links.sql');
   await migrate('086_add_quarterly_commitment_actions.sql');
@@ -461,6 +462,15 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
     assert.ok((await getTasks('resolution', '2027-06-01'))[0].completed_at);
     assert.equal((await call(completion, 'PATCH', { completed: false })).status, 204);
     assert.equal((await getTasks('resolution', '2027-06-01'))[0].completed_at, null);
+    const goalStatus = `${planner}/${resolution.id}/goal-status`;
+    assert.equal((await call(goalStatus, 'PATCH', { status: 'released' })).status, 204);
+    assert.equal((await getTasks('resolution', '2027-06-01'))[0].goal_status, 'released');
+    assert.equal((await call(`${planner}/${resolution.id}/milestones/1`, 'PUT', { title: 'Q1 step' })).status, 200);
+    assert.equal((await call(`${planner}/${resolution.id}/milestones/1/status`, 'PATCH', { status: 'released' })).status, 400,
+      'Only a goal, not a quarterly milestone, can be released');
+    assert.equal((await call(`${planner}/${resolution.id}/milestones/1`, 'DELETE')).status, 204);
+    assert.equal((await call(goalStatus, 'PATCH', { status: 'in_progress' })).status, 204);
+    assert.equal((await getTasks('resolution', '2027-06-01'))[0].goal_status, null);
     const taskUrl = `${planner}/${resolution.id}`;
     const moved = { period: 'weekly', date: '2027-06-03', title: 'Read weekly', notes: 'Moved from resolutions' };
     assert.equal((await call(taskUrl, 'PUT', moved, other)).status, 404);

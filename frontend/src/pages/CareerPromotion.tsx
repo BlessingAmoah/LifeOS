@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { Link } from 'react-router-dom';
@@ -15,7 +15,8 @@ import './CareerPromotion.css';
 
 const ratings = { not_started: 'Not started', developing: 'Developing', meeting: 'Meeting the level', exceeding: 'Exceeding the level' } as const;
 type Rating = keyof typeof ratings;
-type Plan = { current_level: string; target_level: string; target_date: string | null; evidence_since: string | null; notes: string };
+type Plan = { current_level: string; target_level: string; target_date: string | null; evidence_since: string | null; notes: string;
+  updated_at?: string };
 type Competency = { id: string; name: string; rating: Rating; evidence: string; next_step: string };
 type CompetencyDraft = Omit<Competency, 'id'>;
 export type PromotionLayout = 'list' | 'grid';
@@ -24,13 +25,21 @@ const promotionKey = ['promotion'] as const;
 const accomplishmentTypes = new Set(['achievement', 'recognition']);
 const dateOnly = (value: string) => value.slice(0, 10);
 const showDate = (value: string) => format(parseISO(dateOnly(value)), 'PP');
+const planVersion = (plan: Plan) => plan.updated_at
+  ?? JSON.stringify([plan.current_level, plan.target_level, plan.target_date, plan.evidence_since, plan.notes]);
 const blankCompetency: CompetencyDraft = { name: '', rating: 'not_started', evidence: '', next_step: '' };
 
 function PlanForm({ plan }: { plan: Plan }) {
   const client = useQueryClient();
   const id = useId();
+  const version = planVersion(plan);
   const [draft, setDraft] = useState(plan);
-  useEffect(() => setDraft(plan), [plan]);
+  const [draftVersion, setDraftVersion] = useState(version);
+  // Reset unsaved edits only when a different saved plan arrives, not when a refetch returns the same plan.
+  if (draftVersion !== version) {
+    setDraftVersion(version);
+    setDraft(plan);
+  }
   const save = useMutation({
     mutationFn: (value: Plan) => api.put<Plan>('/promotion/plan', { ...value,
       target_date: value.target_date || null, evidence_since: value.evidence_since || null }).then(response => response.data),

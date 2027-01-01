@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios';
 import api from '../services/api';
 import { isLongWorkspacePeriod, rowKey, trackerRowKey, workspaceBounds, workspaceMonths,
   type Entry, type PlanLine, type WorkspacePeriod } from '../utils/budgetWorkspace';
+import { formatDateRange } from '../utils/dateRange';
 import { financeCents, financeErrorMessage, financeMoneyFromCents } from '../utils/finance';
 import { workspaceApi } from './BudgetWorkspaceColumns';
 import DetailPanel from './DetailPanel';
@@ -16,6 +17,10 @@ type Target = { key: string; label: string; category: string; amount: string; da
 type PlanTarget = PlanLine & { period_start: string };
 const periodLabel = { weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year' };
 const targetKey = (row: Target) => JSON.stringify([row.period, row.date, row.key]);
+const periodText = (date: string, period: WorkspacePeriod) => {
+  const { from, to } = workspaceBounds(date, period);
+  return formatDateRange(from, to);
+};
 
 async function loadTargets(selection: Selection, { tracker, categories }: Scope): Promise<Target[]> {
   const { period, date, currency } = selection;
@@ -139,7 +144,7 @@ function RollForwardForm({ selection, scope }: { selection: Selection; scope: Sc
     save.reset();
     preview.mutate(destination);
   }}>
-    <p>Copy planned amounts from {from} through {to} ({selection.currency}) into a future {periodLabel[selection.period]}.
+    <p>Copy planned amounts for {formatDateRange(from, to)} ({selection.currency}) into a future {periodLabel[selection.period]}.
       Existing amounts, including zero, stay unchanged. Actuals, transactions and contributions are not copied.</p>
     <label>{label}<input type={year ? 'number' : week ? 'date' : 'month'} required value={date}
       min={inputValue(minimum)} max={inputValue('9998-12-31')} disabled={pending} onChange={event => {
@@ -159,7 +164,7 @@ function RollForwardForm({ selection, scope }: { selection: Selection; scope: Sc
         <ul className="dashboard-card-list" role="list">
           {result.changes.map(row => <li key={targetKey(row)}>
             <strong className="dashboard-card-title">{row.label}</strong>
-            <span>{row.date} · {row.period}</span>
+            <span>{periodText(row.date, row.period)} · {row.period}</span>
             <strong className="dashboard-card-value">{financeMoneyFromCents(selection.currency, financeCents(row.amount))}</strong>
           </li>)}
         </ul>

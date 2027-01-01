@@ -13,6 +13,7 @@ const periods = ['daily', 'weekly', 'monthly', 'quarterly', 'yearly', 'resolutio
 export const lifeAreas = ['christian_life', 'career', 'finance', 'personal_development', 'immigration', 'health',
   'identity', 'hobbies', 'relationships', 'service', 'life_systems'];
 const goalOutcomes = ['in_progress', 'partial', 'completed', 'not_completed'];
+const goalStatuses = [...goalOutcomes, 'released'];
 const goalPlanKeys = ['life_area', 'goal_year', 'annual_target'] as const;
 const milestoneColumns = `COALESCE((SELECT json_agg(json_build_object('quarter', m.quarter, 'title', m.title, 'status', m.status)
   ORDER BY m.quarter) FROM planner_goal_milestones m WHERE m.task_id = planner_tasks.id AND m.user_id = planner_tasks.user_id), '[]'::json)`;
@@ -288,14 +289,14 @@ router.patch('/:id/completion', [
 });
 
 router.patch('/:id/goal-status', [
-  param('id').isUUID(), body('status').isString().bail().isIn(goalOutcomes),
+  param('id').isUUID(), body('status').isString().bail().isIn(goalStatuses),
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid goal and status.' });
   const { status } = req.body as { status: string };
   try {
     const { rowCount } = await pool.query(`UPDATE planner_tasks
       SET completed_at = CASE WHEN $3::text = 'completed' THEN COALESCE(completed_at, CURRENT_TIMESTAMP) END,
-        goal_status = CASE WHEN $3::text IN ('partial', 'not_completed') THEN $3::text END
+        goal_status = CASE WHEN $3::text IN ('partial', 'not_completed', 'released') THEN $3::text END
       WHERE user_id = $1 AND id = $2 AND period = 'resolution' AND converted_at IS NULL`, [req.userId, req.params.id, status]);
     if (!rowCount) return res.status(404).json({ error: 'Goal not found.' });
     res.sendStatus(204);

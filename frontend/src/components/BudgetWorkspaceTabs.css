@@ -51,7 +51,8 @@
 .budget-tracker-scope input, .budget-tracker-scope select { min-height: 44px; }
 .budget-tracker-scope label { display: grid; gap: .15rem; min-width: 0; }
 .budget-tracker-switch { display: flex; flex-wrap: wrap; gap: .2rem; }
-.budget-tracker-switch button[aria-pressed='true'] { background: var(--primary); color: white; }
+.budget-tracker-switch button.btn-secondary[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: white; }
+.budget-tracker-switch button.btn-secondary[aria-pressed='true']:hover:not(:disabled) { background: var(--primary-dark); color: white; }
 .budget-tracker-switch button { min-height: 44px; }
 .budget-tracker-workspace .budget-field-tools { margin-block: .55rem; }
 .budget-workspace { min-width: 0; }
