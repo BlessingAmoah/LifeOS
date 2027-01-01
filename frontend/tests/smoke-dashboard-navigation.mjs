@@ -337,6 +337,8 @@ try {
     let growthWrites = 0;
     const growth = [];
     const goalsRequests = [];
+    const sourceMilestones = [];
+    const milestoneWrites = [];
     let savedAmount = '25';
     const overviewTask = { id: 'overview-task', title: 'Fixture overview task', period: 'todo' };
     await page.route('**/api/**', route => {
@@ -347,6 +349,13 @@ try {
       if (path === `/savings-goals/${savings}` && request.method() === 'PUT') {
         savedAmount = String(request.postDataJSON().current_amount);
         return route.fulfill({ status: 204 });
+      }
+      if (path.startsWith('/goal-milestones/') && request.method() === 'PUT') {
+        const [goal_type, goal_id, , quarter] = path.split('/').slice(2);
+        const milestone = { quarter: Number(quarter), title: request.postDataJSON().title, status: 'in_progress' };
+        milestoneWrites.push(path);
+        sourceMilestones.push({ ...milestone, goal_type, goal_id });
+        return route.fulfill({ json: milestone });
       }
       if (path === `/planner-tasks/${overviewTask.id}/completion` && request.method() === 'PATCH') {
         taskCompleted = request.postDataJSON().completed;
@@ -367,6 +376,7 @@ try {
       }
       const entries = {
         '/profiles': {},
+        '/goal-milestones': sourceMilestones,
         '/stewardship/growth/personal_growth': { reflection_count: growth.length },
         '/stewardship/growth/personal_growth/reflections': growth,
         '/stewardship/growth/christian_life': { reflection_count: 1 },
@@ -589,6 +599,15 @@ try {
     const strength = goals.locator('.planner-goal-row').filter({ hasText: 'Strength sessions' });
     await strength.getByText('Dec 21 – Dec 27', { exact: true }).waitFor();
     assert.equal(await strength.getByRole('progressbar').getAttribute('value'), '2');
+    await strength.getByRole('button', { name: /^Q4 milestone for Strength sessions: not set/ }).click();
+    const strengthDrawer = page.getByRole('dialog', { name: 'Strength sessions' });
+    await strengthDrawer.getByRole('button', { name: 'Add Q4 milestone for Strength sessions' }).click();
+    await strengthDrawer.getByRole('textbox', { name: 'Q4 milestone for Strength sessions' }).fill('Three sessions a week');
+    await strengthDrawer.getByRole('button', { name: 'Save Q4 milestone for Strength sessions' }).click();
+    await strengthDrawer.getByText('Three sessions a week', { exact: true }).waitFor();
+    assert.deepEqual(milestoneWrites, ['/goal-milestones/health_goal/strength/2026/4'], 'Health goals save Q1–Q4 milestones for the shown year');
+    await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
+    await strength.getByRole('button', { name: /^Q4 milestone for Strength sessions: Three sessions a week, In progress/ }).waitFor();
     assert.equal(await strength.getByRole('link', { name: 'Strength sessions', exact: true }).getAttribute('href'),
       '/dashboard/health?view=goals&goal=strength');
     assert.equal(await goals.getByRole('button', { name: /^View / }).count(), 0, 'The linked title opens a goal; no duplicate View goal panel');
@@ -604,7 +623,7 @@ try {
     assert.equal(await goals.getByText('Cancelled plan').count(), 0);
     await goals.getByRole('region', { name: 'Completed (1)', exact: true }).getByRole('link', { name: 'Completed plan' }).waitFor();
     const activeFinance = goals.getByRole('region', { name: 'Active goals (2)' });
-    const firstTwoRows = () => activeFinance.getByRole('listitem').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
+    const firstTwoRows = () => activeFinance.locator('.planner-goal-row').evaluateAll(cards => cards.map(card => card.getBoundingClientRect().top));
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       for (const mode of ['List', 'Grid']) {

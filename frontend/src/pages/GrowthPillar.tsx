@@ -14,6 +14,7 @@ import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePr
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import Identity from './Identity';
 import PrayerRequests from './PrayerRequests';
+import SermonNotes from './SermonNotes';
 import LearningLog from './LearningLog';
 import './GrowthPillar.css';
 
@@ -49,7 +50,7 @@ const growth: Section[] = [
 ];
 const growthSections = [['identity', 'Identity'], ['learning', 'Learning'], ['books', 'Books'], ['reflections', 'Reflections']] as const;
 const faithSections = [['rule', 'Rule of life'], ['notes', 'Faith notes']] as const;
-const faithTabs = [['prayer', 'Prayer'], ...faithSections] as const;
+const faithTabs = [['prayer', 'Prayer'], ['sermons', 'Sermon notes'], ...faithSections] as const;
 type SectionKey = typeof growthSections[number][0] | typeof faithTabs[number][0];
 const periods = {
   current: 'Current · Latest per card', all: 'All dates', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly',
@@ -107,7 +108,8 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
   const christian = pillar === 'christian_life';
   const identityOnly = section === 'identity';
   const prayerOnly = section === 'prayer';
-  const showArchive = !identityOnly && !prayerOnly;
+  const sermonsOnly = section === 'sermons';
+  const showArchive = !identityOnly && !prayerOnly && !sermonsOnly;
   const title = christian ? 'Christian life' : 'Personal growth';
   const endpoint = `/stewardship/growth/${pillar}/reflections`;
   const today = useLocalCalendarDate();
@@ -255,6 +257,7 @@ function GrowthWorkspace({ userId, pillar, section, selectSection }: {
       <blockquote>Behold, I will do a new thing. It springs out now. Don&apos;t you know it? I will even make a way in the wilderness, and rivers in the desert.</blockquote>
     </section>}
     {christian && (!section || prayerOnly) && <PrayerRequests layout={layout} actions={layoutControl} />}
+    {sermonsOnly && <SermonNotes layout={layout} actions={layoutControl} />}
     {!christian && (!section || section === 'learning' || section === 'books') && <LearningLog layout={layout} actions={layoutControl} />}
     {showArchive && period === 'current' && latestCard && knownLatest && <section className="reflection-panel reflection-spotlight reflection-toolbar" aria-labelledby="growth-latest">
       <div><h2 id="growth-latest">Last reflection</h2><p id="growth-latest-category">{latestCard.group} · {latestCard.title}</p>

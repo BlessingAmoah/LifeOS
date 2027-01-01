@@ -30,6 +30,7 @@ try {
         progress: '', key_lesson: '', application: '', applied_on: null },
         { id: 'old-lesson', entry_type: 'book', title: 'Deep Work', source: 'Cal Newport', status: 'done',
           progress: '', key_lesson: 'Protect focus.', application: 'Blocked mornings.', applied_on: '2025-05-01' }];
+      const sermons = [];
       const writes = [];
       await page.route('**/api/**', async route => {
         const request = route.request();
@@ -51,6 +52,18 @@ try {
         if (path === '/stewardship/evidence-of-grace' && method === 'POST') {
           return route.fulfill({ status: 201, json: { id: 77, ...body, quarter: 'Q4', year: 2026, created_at: '2026-12-21T12:00:00Z' } });
         }
+        if (path === '/sermon-notes' && method === 'POST') {
+          const saved = { id: 'sermon-1', updated_at: '2026-12-21T12:00:00Z', ...body,
+            excerpt: body.content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() };
+          sermons.unshift(saved);
+          return route.fulfill({ status: 201, json: saved });
+        }
+        const sermonPath = path.match(/^\/sermon-notes\/([^/]+)$/);
+        if (sermonPath) {
+          const sermon = sermons.find(row => row.id === sermonPath[1]);
+          if (method === 'PUT') Object.assign(sermon, body, { updated_at: '2026-12-21T12:05:00Z' });
+          return route.fulfill({ json: sermon });
+        }
         const learningUpdate = path.match(/^\/learning-log\/([^/]+)$/);
         if (learningUpdate && method === 'PUT') {
           const entry = learning.find(row => row.id === learningUpdate[1]);
@@ -63,6 +76,7 @@ try {
           return route.fulfill({ status: 201, json: saved });
         }
         const fixtures = { '/profiles': {}, '/prayer-requests': prayers, '/learning-log': learning,
+          '/sermon-notes': sermons.map(({ content: _content, ...summary }) => summary),
           '/stewardship/current-quarter': { quarter: 'Q4', year: 2026 } };
         return route.fulfill({ json: fixtures[path] ?? [] });
       });
@@ -124,6 +138,48 @@ try {
       await page.waitForFunction(() => !document.querySelector('[role="dialog"] form.grace-form'));
       await expectWrite(writes, ['PUT', '/prayer-requests/added/testimony', { testimony_entry_id: 77 }]);
 
+      await page.goto(`${origin}/dashboard/christian-life`);
+      await page.getByRole('navigation', { name: 'Faith sections' }).getByRole('link', { name: 'Sermon notes' }).click();
+      assert.match(page.url(), /\?section=sermons$/);
+      const sermonPanel = page.getByRole('region', { name: 'Sermon notes' });
+      await sermonPanel.getByText('No sermon notes yet.').waitFor();
+      assert.equal(await page.getByRole('heading', { name: 'Reflection archive' }).count(), 0, 'Sermon notes keep their focused view');
+      await sermonPanel.getByRole('button', { name: 'New sermon note' }).click();
+      const sermonForm = sermonPanel.getByRole('form', { name: 'New sermon note' });
+      assert.equal(await sermonForm.getByLabel('Date').inputValue(), '2026-12-21');
+      await sermonForm.getByLabel('Sermon title').fill('The God who makes a way');
+      await sermonForm.getByLabel('Preacher (optional)').fill('Pastor Ama');
+      await sermonForm.getByLabel('Scripture (optional)').fill('Isaiah 43:16-21');
+      for (const name of ['Bold', 'Italic', 'Bullet list', 'Numbered list', 'Checklist']) {
+        await sermonForm.getByRole('group', { name: 'Text formatting' }).locator(`[title="${name}"], [aria-label="${name}"]`).first().waitFor();
+      }
+      const sermonBody = sermonForm.locator('.editor-content');
+      await sermonBody.click();
+      await page.keyboard.type('He makes a way ');
+      await sermonForm.locator('[title="Bold"]').click();
+      await page.keyboard.type('in the wilderness');
+      await noOverflow('The sermon editor');
+      if (shots) await sermonPanel.screenshot({ path: `${shots}/sermon-editor-${width}-${scheme}.png` });
+      await sermonForm.getByRole('button', { name: 'Save sermon notes' }).click();
+      const sermonCard = sermonPanel.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'The God who makes a way' }) });
+      await sermonCard.getByText('Dec 21, 2026 · Pastor Ama').waitFor();
+      await sermonCard.getByText('Scripture: Isaiah 43:16-21').waitFor();
+      await sermonCard.getByText('He makes a way in the wilderness').waitFor();
+      const posted = writes.find(([method, path]) => method === 'POST' && path === '/sermon-notes')[2];
+      assert.match(posted.content, /He makes a way <(b|strong)>in the wilderness<\/(b|strong)>/, 'Sermon notes keep rich formatting');
+      if (shots) await sermonPanel.screenshot({ path: `${shots}/sermon-notes-${width}-${scheme}.png` });
+      await sermonPanel.getByRole('button', { name: 'The God who makes a way', exact: true }).click();
+      const sermonEdit = sermonPanel.getByRole('form', { name: 'Edit The God who makes a way' });
+      await sermonEdit.locator('.editor-content strong, .editor-content b').getByText('in the wilderness').waitFor();
+      await sermonEdit.getByLabel('Church or series (optional)').fill('Advent');
+      await sermonEdit.getByRole('button', { name: 'Save changes' }).click();
+      await sermonCard.getByText('Dec 21, 2026 · Pastor Ama · Advent').waitFor();
+      await sermonPanel.getByLabel('Search sermon notes').fill('Isaiah');
+      await sermonCard.waitFor();
+      await sermonPanel.getByLabel('Search sermon notes').fill('Romans');
+      await sermonPanel.getByText('No sermon notes match this search.').waitFor();
+      await noOverflow('Sermon notes');
+
       await page.goto(`${origin}/dashboard/personal?section=books`);
       const log = page.getByRole('region', { name: 'Learning log' });
       await log.getByRole('button', { name: 'Add learning entry' }).click();
@@ -180,7 +236,7 @@ try {
       assert.equal(await page.getByRole('region', { name: 'Learning log' }).count(), 0, 'Reflections keep their focused view');
       await page.close();
     }
-    console.log('Prayer requests, testimony sharing, and the learning log work at 320px and desktop widths.');
+    console.log('Prayer requests, sermon notes, testimony sharing, and the learning log work at 320px and desktop widths.');
   } finally { await browser.close(); }
 } finally { await new Promise(resolve => server.httpServer.close(resolve)); }
 

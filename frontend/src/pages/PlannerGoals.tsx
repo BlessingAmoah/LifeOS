@@ -31,7 +31,11 @@ type GoalLayout = 'list' | 'grid';
 type Outcome = GoalOutcome;
 type Goal = { path: string; title: string; area: Area; lifeArea: LifeArea | null; detail: string; status: GoalStatus;
   taskId?: string; outcome?: GoalResult; date?: string; cadence?: string; periodLabel?: string; progress?: { current: number; target: number }; commitment?: string;
-  year?: number | null; target?: string | null; milestones?: GoalMilestone[] };
+  year?: number | null; target?: string | null; milestones?: GoalMilestone[];
+  // Base API path for this goal's Q1–Q4 milestones, and the year they belong to.
+  milestonePath?: string; milestoneYear?: number };
+type SourceMilestone = GoalMilestone & { goal_type: string; goal_id: string };
+const goalMilestonesPath = '/goal-milestones';
 type AreaFilter = LifeArea | 'none' | '';
 const quarters = [1, 2, 3, 4] as const;
 const lifeAreaEntries = Object.entries(lifeAreas) as [LifeArea, string][];
@@ -123,7 +127,8 @@ function GoalOutcome({ goal, onChanged }: { goal: Goal & { taskId: string; outco
 
 const useGoalRefresh = () => {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: ['planner-tasks'] });
+  return () => Promise.all([client.invalidateQueries({ queryKey: ['planner-tasks'] }),
+    client.invalidateQueries({ queryKey: ['goal-milestones'] })]);
 };
 
 function GoalPlanEditor({ goal, taskId, onDone }: { goal: Goal; taskId: string; onDone: () => void }) {
@@ -160,13 +165,13 @@ function GoalPlanEditor({ goal, taskId, onDone }: { goal: Goal; taskId: string; 
   </form>;
 }
 
-function MilestoneQuarter({ goal, taskId, quarter, milestone }: {
-  goal: Goal; taskId: string; quarter: GoalQuarter; milestone?: GoalMilestone;
+function MilestoneQuarter({ goal, basePath, quarter, milestone }: {
+  goal: Goal; basePath: string; quarter: GoalQuarter; milestone?: GoalMilestone;
 }) {
   const refresh = useGoalRefresh();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
-  const path = `${plannerTasksPath}/${taskId}/milestones/${quarter}`;
+  const path = `${basePath}/${quarter}`;
   const label = `Q${quarter} milestone for ${goal.title}`;
   const change = useMutation({
     mutationFn: (action: { kind: 'save'; title: string } | { kind: 'clear' } | { kind: 'status'; status: Outcome }) =>
@@ -211,13 +216,14 @@ function MilestoneQuarter({ goal, taskId, quarter, milestone }: {
 const milestoneMarks: Record<Outcome | 'none', string> = { completed: '✓', partial: '◐', not_completed: '✕', in_progress: '●', none: '+' };
 
 // Q1–Q4 chips; each opens one drawer that can switch between quarters.
-function QuarterStrip({ goal, taskId, today }: { goal: Goal; taskId: string; today: string }) {
+function QuarterStrip({ goal, basePath, today }: { goal: Goal; basePath: string; today: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [quarter, setQuarter] = useState<GoalQuarter | null>(null);
   const titleId = useId();
   const currentYear = Number(today.slice(0, 4));
   const currentQuarter = Math.ceil(Number(today.slice(5, 7)) / 3);
-  const isCurrent = (item: GoalQuarter) => item === currentQuarter && (goal.year ?? currentYear) === currentYear;
+  const stripYear = goal.milestoneYear ?? goal.year ?? currentYear;
+  const isCurrent = (item: GoalQuarter) => item === currentQuarter && stripYear === currentYear;
   const milestoneFor = (item: GoalQuarter) => goal.milestones?.find(row => row.quarter === item);
   return <>
     <ol className="planner-goal-qstrip" aria-label={`Quarterly milestones for ${goal.title}`}>
@@ -243,14 +249,14 @@ function QuarterStrip({ goal, taskId, today }: { goal: Goal; taskId: string; tod
         <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Close details</button>
       </header>
       {quarter && <div className="detail-panel-content">
-        <p className="planner-goal-meta">{lifeAreaName(goal.lifeArea)} · {goal.year ?? currentYear}</p>
+        <p className="planner-goal-meta">{lifeAreaName(goal.lifeArea)} · {stripYear}</p>
         <div className="planner-goal-options planner-goal-quarter-switch" role="group" aria-label="Quarter">
           {quarters.map(item => <button key={item} type="button" className="btn-secondary" aria-pressed={item === quarter}
             data-milestone={milestoneFor(item)?.status ?? 'none'} onClick={() => setQuarter(item)}>
             Q{item}{isCurrent(item) && <span className="visually-hidden"> (this quarter)</span>}
           </button>)}
         </div>
-        <MilestoneQuarter key={quarter} goal={goal} taskId={taskId} quarter={quarter} milestone={milestoneFor(quarter)} />
+        <MilestoneQuarter key={quarter} goal={goal} basePath={basePath} quarter={quarter} milestone={milestoneFor(quarter)} />
       </div>}
     </dialog>
   </>;
@@ -279,7 +285,8 @@ function GoalRow({ goal, today, selected = false }: { goal: Goal; today: string;
       {goal.commitment && <p className="planner-goal-meta">Audit commitment: {goal.commitment}</p>}
     </div>
     <span className="planner-goal-chip" data-chip={chip}>{chipNames[chip]}</span>
-    {goal.taskId ? <QuarterStrip goal={goal} taskId={goal.taskId} today={today} /> : <span className="planner-goal-no-strip" />}
+    {goal.milestonePath ? <QuarterStrip goal={goal} basePath={goal.milestonePath} today={today} />
+      : <span className="planner-goal-no-strip" />}
     <CardActions name={goal.title}>{close => <>
       <p>{lifeAreaName(goal.lifeArea)} · {goal.area} · {chipNames[chip]}</p>
       {goal.taskId && goal.detail !== 'Planner goal' && <p>{goal.detail}</p>}
@@ -323,6 +330,8 @@ export default function PlannerGoals() {
     fetchPagedGoals<SourceGoal>('/career-goals', signal) });
   const health = useQuery({ queryKey: ['health-goals', today, 'overview'], queryFn: ({ signal }) =>
     fetchPagedGoals<HealthGoal>('/health-goals', signal, today) });
+  const sourceMilestones = useQuery({ queryKey: ['goal-milestones', goalYear], queryFn: ({ signal }) =>
+    api.get<SourceMilestone[]>(goalMilestonesPath, { signal, params: { year: goalYear } }).then(response => response.data) });
   const resolutions = usePlannerTasks('resolution', today);
   const commitments = useQueries({ queries: [`Q${quarter}/${year}`, quarter === 1 ? `Q4/${year - 1}` : `Q${quarter - 1}/${year}`].map(period => ({
     queryKey: ['commitment-actions', period],
@@ -376,6 +385,7 @@ export default function PlannerGoals() {
       lifeArea: isLifeArea(task.life_area) ? task.life_area : null, year: task.goal_year ?? null, target: task.annual_target ?? null,
       milestones: task.milestones ?? [],
       detail: task.notes || 'Planner goal', date: dateKey(task.due_on), taskId: task.id, outcome,
+      milestonePath: `${plannerTasksPath}/${task.id}/milestones`,
       status: outcome === 'not_completed' ? 'attention' : outcome === 'released' ? 'released' : goalStatus(outcome === 'completed' ? 'completed' : 'active', today, dateKey(task.due_on)),
     });
   }
@@ -391,11 +401,20 @@ export default function PlannerGoals() {
       status: goalStatus(action.progress ?? 'active', today),
     });
   }
+  // Finance, Employment, and Health goals keep Q1–Q4 milestones per year.
+  for (const [key, goal] of goals) {
+    const [type, id] = key.split(':');
+    if (goal.taskId || !['savings_goal', 'financial_plan', 'career_goal', 'health_goal'].includes(type)) continue;
+    goal.milestonePath = `${goalMilestonesPath}/${type}/${id}/${goalYear}`;
+    goal.milestoneYear = goalYear;
+    goal.milestones = (sourceMilestones.data ?? []).filter(row => row.goal_type === type && row.goal_id === id)
+      .map(({ quarter, title, status }) => ({ quarter, title, status }));
+  }
   const sources = [savings, plans, career, health, resolutions, ...commitments];
   const namedSources = [
     { label: 'savings goals', query: savings }, { label: 'financial plans', query: plans },
     { label: 'employment goals', query: career }, { label: 'health goals', query: health },
-    { label: 'resolutions', query: resolutions },
+    { label: 'resolutions', query: resolutions }, { label: 'quarterly milestones', query: sourceMilestones },
     ...commitments.map((query, index) => ({ label: `${index ? 'previous' : 'current'} quarter Audit commitments`, query })),
   ];
   const term = search.trim().toLowerCase();

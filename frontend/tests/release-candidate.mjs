@@ -714,6 +714,70 @@ try {
     await lifeAreaDb.query('DELETE FROM evidence_of_grace WHERE id = $1', [grace.data.id]);
   } finally { await lifeAreaDb.end(); }
   console.log('Verified owner-scoped life-area goals, quarterly milestones, cascades, and new Evidence of Grace pillars.');
+  releaseStep = 'Quarterly milestones for workspace goals';
+  const healthGoal = await request('/health-goals', 'POST', { title: 'Release milestone health goal', target_value: 10, unit: 'walks' });
+  assert.equal(healthGoal.status, 201);
+  const sourceMilestone = (quarter, method = 'PUT', body, as = request, type = 'health_goal', year = goalYear) =>
+    as(`/goal-milestones/${type}/${healthGoal.data.id}/${year}/${quarter}`, method, body);
+  const yearMilestones = async (as = request, year = goalYear) => (await as(`/goal-milestones?year=${year}`)).data
+    .filter(row => row.goal_id === healthGoal.data.id).map(({ goal_type, quarter, title, status }) => ({ goal_type, quarter, title, status }));
+  for (const quarter of [0, 5]) assert.equal((await sourceMilestone(quarter, 'PUT', { title: 'Bad quarter' })).status, 400);
+  assert.equal((await sourceMilestone(1, 'PUT', { title: 'Bad type' }, request, 'planner_task')).status, 400);
+  assert.equal((await sourceMilestone(1, 'PUT', { title: 'Bad year' }, request, 'health_goal', 1899)).status, 400);
+  assert.equal((await sourceMilestone(1, 'PUT', { title: '  ' })).status, 400);
+  assert.equal((await request('/goal-milestones?year=abc')).status, 400);
+  assert.equal((await sourceMilestone(1, 'PUT', { title: 'Peer milestone' }, peer)).status, 404, 'Another user cannot add a milestone to my goal');
+  assert.equal((await sourceMilestone(1, 'PUT', { title: 'Wrong type' }, request, 'career_goal')).status, 404, 'The goal type must match the goal');
+  assert.deepEqual((await sourceMilestone(1, 'PUT', { title: '  Walk twice a week  ' })).data,
+    { quarter: 1, title: 'Walk twice a week', status: 'in_progress' });
+  assert.equal((await request(`/goal-milestones/health_goal/${healthGoal.data.id}/${goalYear}/1/status`, 'PATCH', { status: 'done' })).status, 400);
+  assert.equal((await peer(`/goal-milestones/health_goal/${healthGoal.data.id}/${goalYear}/1/status`, 'PATCH', { status: 'completed' })).status, 404,
+    'Another user cannot change my milestone status');
+  assert.equal((await request(`/goal-milestones/health_goal/${healthGoal.data.id}/${goalYear}/1/status`, 'PATCH', { status: 'completed' })).status, 204);
+  assert.deepEqual((await sourceMilestone(1, 'PUT', { title: 'Walk three times a week' })).data,
+    { quarter: 1, title: 'Walk three times a week', status: 'completed' }, 'Renaming keeps the status');
+  assert.equal((await sourceMilestone(2, 'PUT', { title: 'Next year plan' }, request, 'health_goal', goalYear + 1)).status, 200);
+  assert.deepEqual(await yearMilestones(), [{ goal_type: 'health_goal', quarter: 1, title: 'Walk three times a week', status: 'completed' }],
+    'Milestones belong to one year');
+  assert.deepEqual(await yearMilestones(peer), [], 'Peers never see my milestones');
+  assert.equal((await sourceMilestone(1, 'DELETE', undefined, peer)).status, 404);
+  assert.equal((await sourceMilestone(1, 'DELETE')).status, 204);
+  assert.equal((await sourceMilestone(1, 'DELETE')).status, 404);
+  assert.equal((await request(`/health-goals/${healthGoal.data.id}`, 'DELETE')).status, 200);
+  assert.deepEqual(await yearMilestones(request, goalYear + 1), [], 'Deleting a goal deletes its milestones');
+  console.log('Verified owner-scoped quarterly milestones for Finance, Employment, and Health goals.');
+  releaseStep = 'Christian life sermon notes';
+  const sermon = { title: '  Faith that endures  ', preached_on: '2026-03-08', preacher: 'Pastor Ama',
+    scripture: 'Hebrews 11', series: 'Faith', content: '<h2>Point one</h2><p>Faith <strong>endures</strong>.</p>' };
+  assert.equal((await request('/sermon-notes', 'POST', { ...sermon, title: ' ' })).status, 400);
+  assert.equal((await request('/sermon-notes', 'POST', { ...sermon, preached_on: '2026-02-30' })).status, 400);
+  assert.equal((await request('/sermon-notes', 'POST', { ...sermon, scripture: 'x'.repeat(201) })).status, 400);
+  const savedSermon = await request('/sermon-notes', 'POST', sermon);
+  assert.equal(savedSermon.status, 201);
+  assert.deepEqual([savedSermon.data.title, savedSermon.data.preached_on, savedSermon.data.content],
+    ['Faith that endures', '2026-03-08', sermon.content]);
+  const sermonList = (await request('/sermon-notes')).data;
+  assert.deepEqual(sermonList.map(({ title, excerpt, content }) => ({ title, excerpt, content })),
+    [{ title: 'Faith that endures', excerpt: 'Point one Faith endures .', content: undefined }], 'The list shows plain-text excerpts');
+  assert.deepEqual((await peer('/sermon-notes')).data, []);
+  for (const method of ['GET', 'PUT', 'DELETE']) {
+    assert.equal((await peer(`/sermon-notes/${savedSermon.data.id}`, method, method === 'PUT' ? sermon : undefined)).status, 404,
+      `Another user cannot ${method} my sermon notes`);
+  }
+  const sermonUpload = crypto.randomUUID();
+  const longSermon = `<p>${'Grace upon grace. '.repeat(4000)}</p>`;
+  const sermonSlices = JSON.stringify(longSermon).match(/[\s\S]{1,24000}/g);
+  for (const [index, data] of sermonSlices.entries()) {
+    assert.equal((await request(`/writing-uploads/${sermonUpload}/${index}`, 'PUT', { data })).status, 204);
+  }
+  const { content: _content, ...sermonFields } = sermon;
+  const longSaved = await request(`/sermon-notes/${savedSermon.data.id}`, 'PUT',
+    { ...sermonFields, title: 'Faith that endures (full)', writing_upload: { id: sermonUpload, parts: sermonSlices.length } });
+  assert.equal(longSaved.status, 200);
+  assert.equal((await request(`/sermon-notes/${savedSermon.data.id}`)).data.content, longSermon, 'Long sermon notes upload in parts');
+  assert.equal((await request(`/sermon-notes/${savedSermon.data.id}`, 'DELETE')).status, 204);
+  assert.equal((await request(`/sermon-notes/${savedSermon.data.id}`)).status, 404);
+  console.log('Verified owner-scoped sermon notes with rich text, excerpts, and long uploads.');
   releaseStep = 'Employment promotion tracker';
   const promotion = await request('/promotion');
   assert.equal(promotion.status, 200);
