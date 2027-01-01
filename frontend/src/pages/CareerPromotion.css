@@ -117,7 +117,14 @@
 .promotion-bonus-main p { margin: .2rem 0 0; }
 .promotion-stock-cell { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .promotion-vesting-trigger { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; }
-.promotion-vest-preview { margin: .6rem 0 0; padding-left: 1.25rem; display: grid; gap: .2rem; }
+.promotion-vest-rows { margin: .75rem 0 0; padding: 0; border: 0; min-width: 0; }
+.promotion-vest-rows legend { padding: 0; font-weight: 600; margin-bottom: .4rem; }
+.promotion-vest-rows ol { margin: 0; padding-left: 1.6rem; display: grid; gap: .4rem; }
+.promotion-vest-rows li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; align-items: center; }
+.promotion-vest-rows li::marker { color: var(--text-secondary, #64748b); }
+.promotion-vest-rows input { width: 100%; min-width: 0; box-sizing: border-box; }
+.promotion-vest-rows > p { margin: .4rem 0 0; }
+.promotion-bonus-main .promotion-grant-progress { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-weight: 600; }
 .promotion-vesting-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem; margin-top: .6rem; }
 .promotion-vesting-fields > div { display: grid; gap: .3rem; align-content: start; }
 .promotion-vesting-fields input { width: 100%; box-sizing: border-box; }

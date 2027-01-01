@@ -837,6 +837,24 @@ try {
   const vestingRecord = await request('/promotion/compensation', 'POST', { ...review, stock_vest_every_months: 12, stock_vest_count: 4 });
   assert.deepEqual([vestingRecord.data.stock_first_vest_months, vestingRecord.data.stock_vest_every_months, vestingRecord.data.stock_vest_count], [6, 12, 4]);
   assert.equal((await request(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, stock_vest_count: 0 })).status, 400);
+  assert.equal(vestingRecord.data.stock_vests, null);
+  const customVests = [{ date: '2027-04-15', amount: 5000 }, { date: '2026-10-15', amount: '6125.5' }];
+  const withVests = await request(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, stock_vests: customVests });
+  assert.deepEqual([withVests.status, withVests.data.stock_vests], [200, [{ date: '2026-10-15', amount: '6125.50' }, { date: '2027-04-15', amount: '5000.00' }]],
+    'Custom vests are sorted by date and stored as 2-decimal amounts');
+  const keptVests = await request(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, reward_rating: 'Exceeds' });
+  assert.equal(keptVests.data.stock_vests.length, 2, 'Omitting stock_vests keeps the saved vests');
+  for (const stock_vests of [[], [{ date: '2026-10-15', amount: 1 }, { date: '2026-10-15', amount: 2 }], [{ date: '2026-02-30', amount: 1 }],
+    [{ date: '2026-10-15', amount: '-1' }], [{ date: '2026-10-15', amount: '1.001' }], [null], 'x',
+    Array.from({ length: 61 }, (_, index) => ({ date: new Date(Date.UTC(2030, 0, 1 + index)).toISOString().slice(0, 10), amount: 1 }))]) {
+    assert.equal((await request(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, stock_vests })).status, 400, JSON.stringify(stock_vests).slice(0, 80));
+  }
+  assert.equal((await peer(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, stock_vests: customVests })).status, 404);
+  const clearedVests = await request(`/promotion/compensation/${vestingRecord.data.id}`, 'PUT', { ...review, stock_vests: null });
+  assert.equal(clearedVests.data.stock_vests, null, 'null clears the custom vests');
+  const postedVests = await request('/promotion/compensation', 'POST', { ...review, cycle: 'Vest cycle', stock_vests: customVests });
+  assert.deepEqual([postedVests.status, postedVests.data.stock_vests.map(vest => vest.date)], [201, ['2026-10-15', '2027-04-15']]);
+  assert.equal((await request(`/promotion/compensation/${postedVests.data.id}`, 'DELETE')).status, 204);
   assert.equal((await request(`/promotion/compensation/${vestingRecord.data.id}`, 'DELETE')).status, 204);
   const grant = { grant_type: 'sign_on', granted_on: '2026-03-01', currency: 'usd', amount: '40000', first_vest_months: 6, vest_every_months: 12,
     vest_count: 4, notes: '' };
@@ -847,6 +865,13 @@ try {
   assert.equal((await request('/promotion/stock-grants', 'POST', { ...grant, grant_type: 'options' })).status, 400);
   const updatedGrant = await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', { ...grant, vest_count: 8 });
   assert.deepEqual([updatedGrant.status, updatedGrant.data.vest_count], [200, 8]);
+  assert.equal(updatedGrant.data.vests, null);
+  const grantVests = await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', { ...grant, vests: [{ date: '2027-03-15', amount: '12000' }, { date: '2026-09-15', amount: 8000 }] });
+  assert.deepEqual(grantVests.data.vests, [{ date: '2026-09-15', amount: '8000.00' }, { date: '2027-03-15', amount: '12000.00' }]);
+  assert.equal((await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', { ...grant, notes: 'kept' })).data.vests.length, 2);
+  assert.equal((await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', { ...grant, vests: [{ date: 'soon', amount: 1 }] })).status, 400);
+  assert.equal((await request('/promotion/stock-grants', 'POST', { ...grant, vests: [] })).status, 400);
+  assert.equal((await request(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', { ...grant, vests: null })).data.vests, null);
   assert.deepEqual((await peer('/promotion/stock-grants')).data, []);
   assert.equal((await peer(`/promotion/stock-grants/${createdGrant.data.id}`, 'PUT', grant)).status, 404);
   assert.equal((await peer(`/promotion/stock-grants/${createdGrant.data.id}`, 'DELETE')).status, 404);

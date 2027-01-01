@@ -8,13 +8,16 @@ import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import api from '../services/api';
 import { financeMoney } from '../utils/finance';
-import { fiscalYear, vestEvents, vestedBetween } from '../utils/stockVesting';
+import ShortHelp from '../components/ShortHelp';
+import VestScheduleFields, { draftVests, validVests, type VestDraft } from '../components/VestScheduleFields';
+import { fiscalYear, scheduledVests, vestedBetween, vestProgress, type SavedVest } from '../utils/stockVesting';
 import type { PromotionLayout } from './CareerPromotion';
 import StockGrants, { grantKey, grantVests, type StockGrant } from './PromotionStockGrants';
 
 type Compensation = { id: string; cycle: string; effective_date: string; currency: string; level: string;
   base_salary: string | null; merit_increase_percent: string | null; cash_reward: string | null; stock_reward: string | null;
-  reward_rating: string; notes: string; stock_first_vest_months: number; stock_vest_every_months: number; stock_vest_count: number };
+  reward_rating: string; notes: string; stock_first_vest_months: number; stock_vest_every_months: number; stock_vest_count: number;
+  stock_vests?: SavedVest[] | null };
 type Draft = Omit<Compensation, 'id'>;
 const key = ['promotion', 'compensation'] as const;
 const amountFields = [['base_salary', 'Base salary'], ['cash_reward', 'Cash reward (bonus)'], ['stock_reward', 'Stock reward (RSU value)']] as const;
@@ -33,8 +36,13 @@ const recentBonuses = (row: Compensation, bonuses: Bonus[], today: string) => {
   return bonuses.filter(bonus => bonus.currency === row.currency && bonus.received_on > since && bonus.received_on <= today);
 };
 const sumBonuses = (bonuses: Bonus[]) => bonuses.reduce((sum, bonus) => sum + Number(bonus.amount), 0);
-const reviewVests = (row: Compensation) => row.stock_reward == null ? [] : vestEvents({ start: row.effective_date, amount: row.stock_reward,
-  firstMonths: row.stock_first_vest_months, everyMonths: row.stock_vest_every_months, count: row.stock_vest_count });
+const reviewSchedule = (row: Compensation, draft?: VestingDraft) => ({ start: row.effective_date,
+  amount: draft ? draft.stock_reward : row.stock_reward ?? '',
+  firstMonths: Number(draft?.stock_first_vest_months ?? row.stock_first_vest_months),
+  everyMonths: Number(draft?.stock_vest_every_months ?? row.stock_vest_every_months),
+  count: Number(draft?.stock_vest_count ?? row.stock_vest_count) });
+const reviewVests = (row: Compensation) => row.stock_reward == null ? [] : scheduledVests(reviewSchedule(row), row.stock_vests);
+type VestingDraft = { stock_reward: string; stock_first_vest_months: string; stock_vest_every_months: string; stock_vest_count: string };
 const vestingFields = [['stock_first_vest_months', 'First vest after (months)', 0, 120], ['stock_vest_every_months', 'Then every (months)', 1, 60],
   ['stock_vest_count', 'Number of vests', 1, 60]] as const;
 
@@ -44,31 +52,36 @@ const CalendarIcon = () => <svg aria-hidden="true" width="18" height="18" viewBo
 function VestingEditor({ row, close }: { row: Compensation; close: () => void }) {
   const client = useQueryClient();
   const id = useId();
-  const [draft, setDraft] = useState({ stock_reward: row.stock_reward ?? '', stock_first_vest_months: String(row.stock_first_vest_months),
+  const [draft, setDraft] = useState<VestingDraft>({ stock_reward: row.stock_reward ?? '', stock_first_vest_months: String(row.stock_first_vest_months),
     stock_vest_every_months: String(row.stock_vest_every_months), stock_vest_count: String(row.stock_vest_count) });
+  const scheduleValid = (value: VestingDraft) => vestingFields.every(([field, , min, max]) => value[field] !== ''
+    && Number.isInteger(Number(value[field])) && Number(value[field]) >= min && Number(value[field]) <= max);
+  const [vests, setVests] = useState<VestDraft[]>(() => scheduleValid(draft) ? draftVests(reviewSchedule(row, draft), row.stock_vests) : []);
+  const update = (field: keyof VestingDraft, value: string) => {
+    const next = { ...draft, [field]: value };
+    setDraft(next);
+    setVests(scheduleValid(next) ? draftVests(reviewSchedule(row, next)) : []);
+  };
+  const noStock = draft.stock_reward === '';
   const save = useMutation({
-    mutationFn: () => api.put(`/promotion/compensation/${row.id}`, { ...row, stock_reward: draft.stock_reward === '' ? null : draft.stock_reward,
+    mutationFn: () => api.put(`/promotion/compensation/${row.id}`, { ...row, stock_reward: noStock ? null : draft.stock_reward,
       stock_first_vest_months: Number(draft.stock_first_vest_months), stock_vest_every_months: Number(draft.stock_vest_every_months),
-      stock_vest_count: Number(draft.stock_vest_count) }),
+      stock_vest_count: Number(draft.stock_vest_count), stock_vests: noStock ? null : vests }),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: key }); close(); },
   });
-  const valid = vestingFields.every(([field, , min, max]) => draft[field] !== '' && Number.isInteger(Number(draft[field]))
-    && Number(draft[field]) >= min && Number(draft[field]) <= max);
-  const preview = valid && draft.stock_reward !== '' ? vestEvents({ start: row.effective_date, amount: draft.stock_reward,
-    firstMonths: Number(draft.stock_first_vest_months), everyMonths: Number(draft.stock_vest_every_months), count: Number(draft.stock_vest_count) }) : [];
+  const valid = scheduleValid(draft) && (noStock || validVests(vests));
   return <form className="promotion-vesting-form" aria-label={`Stock vesting for ${row.cycle}`} onSubmit={event => { event.preventDefault(); save.mutate(); }}>
-    <p className="promotion-muted">Vesting starts from the effective date, {format(parseISO(row.effective_date), 'PP')}.</p>
+    <p className="promotion-muted">From {format(parseISO(row.effective_date), 'PP')}
+      <ShortHelp term="the vesting start">The schedule counts from this review's effective date. Set each actual vest date and value below.</ShortHelp></p>
     <div className="promotion-vesting-fields">
       <div><label htmlFor={`${id}-stock_reward`}>Stock award (grant value)</label>
         <input id={`${id}-stock_reward`} type="number" inputMode="decimal" step="0.01" min="0" value={draft.stock_reward}
-          onChange={event => setDraft(value => ({ ...value, stock_reward: event.target.value }))} /></div>
+          onChange={event => update('stock_reward', event.target.value)} /></div>
       {vestingFields.map(([field, label, min, max]) => <div key={field}><label htmlFor={`${id}-${field}`}>{label}</label>
         <input id={`${id}-${field}`} type="number" inputMode="numeric" step="1" min={min} max={max} required value={draft[field]}
-          onChange={event => setDraft(value => ({ ...value, [field]: event.target.value }))} /></div>)}
+          onChange={event => update(field, event.target.value)} /></div>)}
     </div>
-    {!!preview.length && <ol className="promotion-vest-preview" aria-label="Vest dates">
-      {preview.map(vest => <li key={vest.date}>{format(parseISO(vest.date), 'PP')} · {financeMoney(row.currency, String(vest.amount))}</li>)}
-    </ol>}
+    {!noStock && <VestScheduleFields vests={vests} currency={row.currency} onChange={setVests} />}
     <div className="promotion-actions">
       <button type="submit" className="btn-primary" disabled={save.isPending || !valid}>{save.isPending ? 'Saving…' : 'Save vesting'}</button>
       <button type="button" className="btn-secondary" onClick={close}>Cancel</button>
@@ -124,9 +137,8 @@ function CashBonuses({ bonuses, today, currency, layout }: { bonuses: UseQueryRe
     requestAnimationFrame(() => document.getElementById(id === 'new' ? 'promotion-add-bonus' : `promotion-bonus-actions-${id}`)?.focus());
   };
   return <section className="promotion-history promotion-bonuses" aria-labelledby="promotion-bonuses">
-    <div className="promotion-section-head"><h3 id="promotion-bonuses">Cash bonuses</h3>
+    <div className="promotion-section-head"><h3 id="promotion-bonuses">Cash bonuses <ShortHelp term="cash bonuses">Sign-on, spot, referral, and retention bonuses paid outside a review cycle. Bonuses received in the last 12 months count toward the current package total.</ShortHelp></h3>
       {editing !== 'new' && bonuses.isSuccess && <button type="button" id="promotion-add-bonus" className="btn-secondary" onClick={() => setEditing('new')}>Add bonus</button>}</div>
-    <p className="promotion-muted">Sign-on, spot, referral, and retention bonuses paid outside a review cycle. Bonuses received in the last 12 months count toward the current package total.</p>
     {bonuses.isPending && <p role="status">Loading bonuses…</p>}
     {bonuses.isError && <ErrorMessage message="Could not load cash bonuses." onRetry={() => void bonuses.refetch()} />}
     {editing === 'new' && <BonusForm today={today} currency={currency} onDone={() => finish('new')} />}
@@ -137,7 +149,8 @@ function CashBonuses({ bonuses, today, currency, layout }: { bonuses: UseQueryRe
         {editing === bonus.id ? <BonusForm row={bonus} today={today} currency={currency} onDone={() => finish(bonus.id)} /> : <>
           <div className="promotion-bonus-main">
             <h4>{bonusTypes[bonus.bonus_type]} bonus · {financeMoney(bonus.currency, bonus.amount)}</h4>
-            <p className="promotion-muted">Received {format(parseISO(bonus.received_on), 'PP')}{bonus.notes ? ` · ${bonus.notes}` : ''}</p>
+            <p className="promotion-muted">Received {format(parseISO(bonus.received_on), 'PP')}
+              {bonus.notes && <ShortHelp term={`${bonusTypes[bonus.bonus_type]} bonus notes`}>{bonus.notes}</ShortHelp>}</p>
           </div>
           <CardActions name={`${bonusTypes[bonus.bonus_type]} bonus`} triggerId={`promotion-bonus-actions-${bonus.id}`}>{close => <>
             <button type="button" className="btn-secondary" disabled={remove.isPending} onClick={() => { close(); setEditing(bonus.id); }}>Edit</button>
@@ -159,7 +172,9 @@ function CompensationForm({ row, today, level, onDone }: { row?: Compensation; t
     merit_increase_percent: null, cash_reward: null, stock_reward: null, reward_rating: '', notes: '',
     stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 });
   const save = useMutation({
-    mutationFn: (value: Draft) => row ? api.put(`/promotion/compensation/${row.id}`, value) : api.post('/promotion/compensation', value),
+    // A new stock value or start date makes saved vests stale, so they return to the schedule.
+    mutationFn: (value: Draft) => row ? api.put(`/promotion/compensation/${row.id}`, value.stock_reward !== row.stock_reward
+      || value.effective_date !== row.effective_date ? { ...value, stock_vests: null } : value) : api.post('/promotion/compensation', value),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: key }); onDone(); },
   });
   const text = (field: 'cycle' | 'effective_date' | 'currency' | 'level' | 'reward_rating' | 'notes') => ({
@@ -210,6 +225,7 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
     ...(grants.data ?? []).filter(grant => grant.currency === current.currency).flatMap(grantVests),
   ] : [];
   const fyVested = vestedBetween(fyVesting, fy.start, fy.end);
+  const stock = vestProgress(fyVesting.sort((a, b) => a.date.localeCompare(b.date)), today);
   const baseChange = current?.base_salary && previous?.base_salary && previous.currency === current.currency
     ? Number(current.base_salary) - Number(previous.base_salary) : null;
   const rowActions = (row: Compensation) => <CardActions name={row.cycle} triggerId={`promotion-compensation-actions-${row.id}`}>{close => <>
@@ -223,9 +239,8 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
     requestAnimationFrame(() => document.getElementById(id === 'new' ? 'promotion-add-cycle' : `promotion-compensation-actions-${id}`)?.focus());
   };
   return <section className="dashboard-section promotion-compensation" aria-labelledby="promotion-compensation">
-    <header className="promotion-section-head"><h2 id="promotion-compensation">Compensation</h2>
+    <header className="promotion-section-head"><h2 id="promotion-compensation">Compensation <ShortHelp term="compensation">Record each review cycle. The latest effective record is your current package.</ShortHelp></h2>
       {editing !== 'new' && records.isSuccess && <button type="button" id="promotion-add-cycle" className="btn-primary" onClick={() => setEditing('new')}>Add review cycle</button>}</header>
-    <p className="promotion-muted">Record each review cycle. The latest effective record is your current package.</p>
     {records.isPending && <p role="status">Loading compensation…</p>}
     {records.isError && <ErrorMessage message="Could not load compensation." onRetry={() => void records.refetch()} />}
     {editing === 'new' && <CompensationForm today={today} level={level} onDone={() => finishEditing('new')} />}
@@ -240,9 +255,10 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
         <div><dt>Reward rating</dt><dd>{current.reward_rating || '—'}</dd></div>
         <div><dt>Cash bonuses, last 12 months</dt><dd>{currentBonuses.length ? financeMoney(current.currency, String(sumBonuses(currentBonuses))) : '—'}</dd></div>
         <div><dt>Stock vesting in {fy.label}</dt><dd>{fyVested ? financeMoney(current.currency, String(fyVested)) : '—'}</dd></div>
-        <div><dt>Total compensation</dt><dd>{financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses) + fyVested))}</dd></div>
+        <div><dt>Stock vested to date</dt><dd>{stock.vested ? financeMoney(current.currency, stock.vested.toFixed(2)) : '—'}</dd></div>
+        <div><dt>Stock left to vest</dt><dd>{stock.left ? financeMoney(current.currency, stock.left.toFixed(2)) : '—'}</dd></div>
+        <div><dt><span>Total compensation</span> <ShortHelp term="total compensation">{`Base + cash reward + cash bonuses from the last 12 months + stock vesting in ${fy.label} (${format(parseISO(fy.start), 'PP')} – ${format(parseISO(fy.end), 'PP')}). Grant values are not added; only what vests.`}</ShortHelp></dt><dd>{financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses) + fyVested))}</dd></div>
       </dl>
-      <p className="promotion-muted">Total = base + cash reward + cash bonuses from the last 12 months + stock vesting in {fy.label} ({format(parseISO(fy.start), 'PP')} – {format(parseISO(fy.end), 'PP')}). Grant values are not added; only what vests.</p>
       <p className="promotion-muted">Effective {format(parseISO(current.effective_date), 'PP')}{current.level ? ` · Level ${current.level}` : ''}</p>
     </div>}
     {records.isSuccess && !records.data.length && editing !== 'new' && <p className="promotion-muted">No compensation recorded yet.</p>}

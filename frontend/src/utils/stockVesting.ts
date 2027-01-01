@@ -4,6 +4,7 @@ export const FISCAL_YEAR_START_MONTH = 9;
 
 export type VestingSchedule = { start: string; amount: string; firstMonths: number; everyMonths: number; count: number };
 export type Vest = { date: string; amount: number };
+export type SavedVest = { date: string; amount: string };
 
 // Splits the grant evenly in cents; the final vest takes any rounding remainder so the vests add up to the grant.
 export function vestEvents({ start, amount, firstMonths, everyMonths, count }: VestingSchedule): Vest[] {
@@ -15,6 +16,17 @@ export function vestEvents({ start, amount, firstMonths, everyMonths, count }: V
     amount: (index === count - 1 ? totalCents - share * (count - 1) : share) / 100,
   }));
 }
+
+// Saved vests (actual dates and values) replace the even schedule.
+export const scheduledVests = (schedule: VestingSchedule, saved?: SavedVest[] | null): Vest[] => saved?.length
+  ? saved.map(vest => ({ date: vest.date, amount: Number(vest.amount) }))
+  : vestEvents(schedule);
+
+export const vestProgress = (vests: Vest[], today: string) => {
+  const vested = vests.filter(vest => vest.date <= today);
+  return { vestedCount: vested.length, vested: vested.reduce((sum, vest) => sum + vest.amount, 0),
+    left: vests.filter(vest => vest.date > today).reduce((sum, vest) => sum + vest.amount, 0), next: vests.find(vest => vest.date > today) };
+};
 
 // Fiscal years are named by the calendar year they end in (FY2027 = Sep 1, 2026 – Aug 31, 2027).
 export function fiscalYear(today: string, startMonth = FISCAL_YEAR_START_MONTH) {

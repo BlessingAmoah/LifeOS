@@ -2694,23 +2694,48 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${mode} promotion fits ${width}px`);
       }
     }
-    const currentPackage = page.getByLabel('Current package');
+    const currentPackage = page.getByLabel('Current package', { exact: true });
     assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Cash bonuses, last 12 months') }).locator('dd').textContent(), /7,000/);
     // FY2027 (Sep 2026 – Aug 2027): two 2,500 review vests per cycle plus the Sep 1, 2026 sign-on vest of 10,000.
-    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Stock vesting in FY2027') }).locator('dd').textContent(), /20,000/);
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Stock vesting in FY2027', { exact: true }) }).locator('dd').textContent(), /20,000/);
     assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Total compensation', { exact: true }) }).locator('dd').textContent(), /187,000/,
       'The total adds base, cash, 12-month bonuses (including a sign-on before the review), and stock vesting in the fiscal year');
+    // Vested by Dec 21, 2026: three 2025 review vests, the first 2026 review vest, and the first sign-on vest.
+    const packageValue = label => currentPackage.locator('dl > div', { has: page.getByText(label, { exact: true }) }).locator('dd').textContent();
+    assert.match(await packageValue('Stock vested to date'), /\$20,000\.00/);
+    assert.match(await packageValue('Stock left to vest'), /\$60,000\.00/);
     const grantList = page.getByRole('list', { name: 'Stock grant history' });
-    await grantList.getByText(/1 of 4 vested · Next Sep 1, 2027 \(\$10,000\.00\)/).waitFor();
+    await grantList.getByText('Vested $10,000.00', { exact: true }).waitFor();
+    await grantList.getByText('Left $30,000.00', { exact: true }).waitFor();
+    await grantList.getByText(/1 of 4 vested · Next Sep 1, 2027/).waitFor();
+    assert.equal(await grantList.getByText(/Granted Mar 1, 2026/).isVisible(), false, 'Grant details sit behind the info icon');
+    await grantList.getByRole('button', { name: 'About Sign-on stock details' }).click();
+    await grantList.getByRole('tooltip').getByText('Granted Mar 1, 2026. Next vest Sep 1, 2027: $10,000.00.').waitFor();
+    await page.keyboard.press('Escape');
+    for (const text of [/^Record each review cycle/, /^Sign-on, spot, referral/, /^Total = base/, /^Sign-on and other one-off stock grants/]) {
+      assert.equal(await page.getByText(text).isVisible(), false, `${text} is behind an info icon`);
+    }
+    await page.getByRole('button', { name: 'About total compensation' }).hover();
+    await page.getByRole('tooltip').getByText(/Base \+ cash reward \+ cash bonuses from the last 12 months/).waitFor();
     await currentPackage.getByRole('button', { name: 'Edit stock vesting for 2026 annual' }).click();
     const vestingForm = page.getByRole('form', { name: 'Stock vesting for 2026 annual' });
-    const vestDates = vestingForm.getByRole('list', { name: 'Vest dates' }).getByRole('listitem');
-    assert.equal(await vestDates.count(), 8);
-    assert.match(await vestDates.first().textContent(), /Oct 1, 2026 · \$2,500\.00/);
+    const vestRows = vestingForm.getByRole('group', { name: /Vest dates and values/ }).getByRole('listitem');
+    assert.equal(await vestRows.count(), 8);
+    assert.equal(await vestingForm.getByLabel('Vest 1 date').inputValue(), '2026-10-01');
+    assert.equal(await vestingForm.getByLabel('Vest 1 value').inputValue(), '2500.00');
     await vestingForm.getByLabel('Number of vests').fill('4');
-    assert.equal(await vestDates.count(), 4);
-    assert.match(await vestDates.first().textContent(), /\$5,000\.00/);
-    await vestingForm.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await vestRows.count(), 4);
+    assert.equal(await vestingForm.getByLabel('Vest 1 value').inputValue(), '5000.00');
+    await vestingForm.getByLabel('Vest 1 date').fill('2026-10-15');
+    await vestingForm.getByLabel('Vest 1 value').fill('6125.50');
+    await vestingForm.getByText('Total $21,125.50', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Vest rows fit the screen');
+    const vestingSave = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/promotion/compensation/cycle-0'));
+    await vestingForm.getByRole('button', { name: 'Save vesting' }).click();
+    const savedVesting = (await vestingSave).postDataJSON();
+    assert.equal(savedVesting.stock_vest_count, 4);
+    assert.deepEqual(savedVesting.stock_vests, [{ date: '2026-10-15', amount: '6125.50' }, { date: '2027-04-01', amount: '5000.00' },
+      { date: '2027-10-01', amount: '5000.00' }, { date: '2028-04-01', amount: '5000.00' }], 'Each vest keeps its own date and value');
     await vestingForm.waitFor({ state: 'detached' });
     const bonusList = page.getByRole('list', { name: 'Cash bonus history' });
     assert.equal(await bonusList.getByRole('listitem').count(), 4);
