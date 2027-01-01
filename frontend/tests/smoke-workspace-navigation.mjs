@@ -2652,6 +2652,11 @@ try {
       '/promotion/compensation': ['2026 annual', '2025 annual'].map((cycle, index) => ({ id: `cycle-${index}`, cycle,
         effective_date: `${2026 - index}-04-01`, currency: 'USD', level: '59', base_salary: '150000.00', merit_increase_percent: '4.00',
         cash_reward: '10000.00', stock_reward: '20000.00', reward_rating: 'Exceeds', notes: '' })),
+      '/promotion/bonuses': [
+        { id: 'bonus-spot', bonus_type: 'spot', received_on: '2026-05-01', currency: 'USD', amount: '5000.00', notes: 'Launch' },
+        { id: 'bonus-eur', bonus_type: 'referral', received_on: '2026-05-02', currency: 'EUR', amount: '900.00', notes: '' },
+        { id: 'bonus-old', bonus_type: 'sign_on', received_on: '2026-03-15', currency: 'USD', amount: '2000.00', notes: '' },
+      ],
     };
     await open('employment?view=promotion');
     const promotionLayouts = page.getByRole('group', { name: 'Promotion layout' });
@@ -2686,8 +2691,18 @@ try {
       }
     }
     const currentPackage = page.getByLabel('Current package');
-    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Base + cash this cycle') }).locator('dd').textContent(), /160,000/,
-      'The cycle total adds base and cash only');
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Cash bonuses this cycle') }).locator('dd').textContent(), /5,000/);
+    assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Base + cash + bonuses this cycle') }).locator('dd').textContent(), /165,000/,
+      'The cycle total adds base, cash, and same-currency bonuses received since the effective date, but not stock');
+    const bonusList = page.getByRole('list', { name: 'Cash bonus history' });
+    assert.equal(await bonusList.getByRole('listitem').count(), 3);
+    await bonusList.getByRole('heading', { name: /Spot bonus/ }).waitFor();
+    await page.getByRole('button', { name: 'Actions for Spot bonus' }).click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const bonusForm = page.getByRole('form', { name: 'Edit Spot bonus' });
+    assert.equal(await bonusForm.getByLabel('Amount').inputValue(), '5000.00');
+    await bonusForm.getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('#promotion-bonus-actions-bonus-spot:focus').waitFor();
     await currentPackage.getByText('Stock award (RSU grant)', { exact: true }).waitFor();
     assert.equal(await page.getByText('Total this cycle').count(), 0);
     assert.ok(await currentPackage.locator('dt').first().evaluate(label => {

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import CardActions from '../components/CardActions';
 import ConfirmButton from '../components/ConfirmButton';
@@ -18,6 +18,87 @@ const amountFields = [['base_salary', 'Base salary'], ['cash_reward', 'Cash rewa
 const money = (row: Compensation, value: string | null) => value == null ? '—' : financeMoney(row.currency, value);
 const percent = (value: string | null) => value == null ? '—' : `${Number(value)}%`;
 const cashTotal = (row: Compensation) => [row.base_salary, row.cash_reward].reduce((sum, value) => sum + Number(value ?? 0), 0);
+
+type Bonus = { id: string; bonus_type: BonusType; received_on: string; currency: string; amount: string; notes: string };
+type BonusType = 'sign_on' | 'spot' | 'referral' | 'retention' | 'performance' | 'other';
+const bonusKey = ['promotion', 'bonuses'] as const;
+const bonusTypes: Record<BonusType, string> = { sign_on: 'Sign-on', spot: 'Spot', referral: 'Referral', retention: 'Retention',
+  performance: 'Performance', other: 'Other' };
+// One-off bonuses count toward the current package once they are received on or after its effective date.
+const cycleBonuses = (row: Compensation, bonuses: Bonus[]) =>
+  bonuses.filter(bonus => bonus.currency === row.currency && bonus.received_on >= row.effective_date);
+const sumBonuses = (bonuses: Bonus[]) => bonuses.reduce((sum, bonus) => sum + Number(bonus.amount), 0);
+
+function BonusForm({ row, today, currency, onDone }: { row?: Bonus; today: string; currency: string; onDone: () => void }) {
+  const client = useQueryClient();
+  const id = useId();
+  const [draft, setDraft] = useState<Omit<Bonus, 'id'>>(row ?? { bonus_type: 'spot', received_on: today, currency, amount: '', notes: '' });
+  const save = useMutation({
+    mutationFn: (value: Omit<Bonus, 'id'>) => row ? api.put(`/promotion/bonuses/${row.id}`, value) : api.post('/promotion/bonuses', value),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: bonusKey }); onDone(); },
+  });
+  const field = (name: keyof Omit<Bonus, 'id'>) => ({
+    id: `${id}-${name}`, value: draft[name], onChange: (event: { target: { value: string } }) => setDraft(value => ({ ...value, [name]: event.target.value })),
+  });
+  return <form className="promotion-competency promotion-compensation-form" aria-label={row ? `Edit ${bonusTypes[row.bonus_type]} bonus` : 'New cash bonus'}
+    onSubmit={event => { event.preventDefault(); save.mutate({ ...draft, currency: draft.currency.trim().toUpperCase(), notes: draft.notes.trim() }); }}>
+    <div className="promotion-plan-fields">
+      <div><label htmlFor={`${id}-bonus_type`}>Bonus type</label>
+        <select {...field('bonus_type')}>{Object.entries(bonusTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+      <div><label htmlFor={`${id}-received_on`}>Date received</label><input type="date" required {...field('received_on')} /></div>
+      <div><label htmlFor={`${id}-amount`}>Amount</label><input type="number" inputMode="decimal" step="0.01" min="0" required {...field('amount')} /></div>
+      <div><label htmlFor={`${id}-currency`}>Currency</label><input required maxLength={3} pattern="[A-Za-z]{3}" {...field('currency')} /></div>
+    </div>
+    <label htmlFor={`${id}-notes`}>Notes</label>
+    <input maxLength={1000} placeholder="What it was for, or tax withheld" {...field('notes')} />
+    <div className="promotion-actions">
+      <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : row ? 'Save changes' : 'Save bonus'}</button>
+      <button type="button" className="btn-secondary" onClick={onDone}>Cancel</button>
+      {save.isError && <p role="alert">Could not save this bonus. Check the date, currency, and amount.</p>}
+    </div>
+  </form>;
+}
+
+function CashBonuses({ bonuses, today, currency, layout }: { bonuses: UseQueryResult<Bonus[]>; today: string; currency: string; layout: PromotionLayout }) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const remove = useMutation({ mutationFn: (id: string) => api.delete(`/promotion/bonuses/${id}`),
+    onSuccess: () => client.invalidateQueries({ queryKey: bonusKey }) });
+  const year = today.slice(0, 4);
+  const totals = new Map<string, number>();
+  for (const bonus of bonuses.data ?? []) if (bonus.received_on.startsWith(year)) totals.set(bonus.currency, (totals.get(bonus.currency) ?? 0) + Number(bonus.amount));
+  const finish = (id: string | 'new') => {
+    setEditing(null);
+    requestAnimationFrame(() => document.getElementById(id === 'new' ? 'promotion-add-bonus' : `promotion-bonus-actions-${id}`)?.focus());
+  };
+  return <section className="promotion-history promotion-bonuses" aria-labelledby="promotion-bonuses">
+    <div className="promotion-section-head"><h3 id="promotion-bonuses">Cash bonuses</h3>
+      {editing !== 'new' && bonuses.isSuccess && <button type="button" id="promotion-add-bonus" className="btn-secondary" onClick={() => setEditing('new')}>Add bonus</button>}</div>
+    <p className="promotion-muted">Sign-on, spot, referral, and retention bonuses paid outside a review cycle. Bonuses received since the current package took effect count toward its total.</p>
+    {bonuses.isPending && <p role="status">Loading bonuses…</p>}
+    {bonuses.isError && <ErrorMessage message="Could not load cash bonuses." onRetry={() => void bonuses.refetch()} />}
+    {editing === 'new' && <BonusForm today={today} currency={currency} onDone={() => finish('new')} />}
+    {totals.size > 0 && <p className="promotion-bonus-total"><strong>{year} bonuses:</strong> {[...totals].map(([code, total]) => financeMoney(code, String(total))).join(' · ')}</p>}
+    {bonuses.isSuccess && !bonuses.data.length && editing !== 'new' && <p className="promotion-muted">No cash bonuses recorded yet.</p>}
+    {!!bonuses.data?.length && <ul className={layout === 'grid' ? 'promotion-history-grid' : 'promotion-bonus-list'} aria-label="Cash bonus history">
+      {bonuses.data.map(bonus => <li key={bonus.id} className={layout === 'grid' ? 'promotion-package' : 'promotion-bonus-row'}>
+        {editing === bonus.id ? <BonusForm row={bonus} today={today} currency={currency} onDone={() => finish(bonus.id)} /> : <>
+          <div className="promotion-bonus-main">
+            <h4>{bonusTypes[bonus.bonus_type]} bonus · {financeMoney(bonus.currency, bonus.amount)}</h4>
+            <p className="promotion-muted">Received {format(parseISO(bonus.received_on), 'PP')}{bonus.notes ? ` · ${bonus.notes}` : ''}</p>
+          </div>
+          <CardActions name={`${bonusTypes[bonus.bonus_type]} bonus`} triggerId={`promotion-bonus-actions-${bonus.id}`}>{close => <>
+            <button type="button" className="btn-secondary" disabled={remove.isPending} onClick={() => { close(); setEditing(bonus.id); }}>Edit</button>
+            <ConfirmButton className="btn-danger" disabled={remove.isPending} confirmationTitle={`Delete this ${bonusTypes[bonus.bonus_type].toLowerCase()} bonus?`}
+              consequence="This removes this bonus and its amount from your totals." confirmLabel="Delete bonus"
+              onConfirm={() => { close(); remove.mutate(bonus.id); }}>Delete</ConfirmButton>
+          </>}</CardActions>
+        </>}
+      </li>)}
+    </ul>}
+    {remove.isError && <p role="alert">Could not delete this bonus.</p>}
+  </section>;
+}
 
 function CompensationForm({ row, today, level, onDone }: { row?: Compensation; today: string; level: string; onDone: () => void }) {
   const client = useQueryClient();
@@ -62,9 +143,12 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const records = useQuery({ queryKey: key,
     queryFn: ({ signal }) => api.get<Compensation[]>('/promotion/compensation', { signal }).then(response => response.data) });
+  const bonuses = useQuery({ queryKey: bonusKey,
+    queryFn: ({ signal }) => api.get<Bonus[]>('/promotion/bonuses', { signal }).then(response => response.data) });
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/promotion/compensation/${id}`),
     onSuccess: () => client.invalidateQueries({ queryKey: key }) });
   const [current, previous] = records.data ?? [];
+  const currentBonuses = current ? cycleBonuses(current, bonuses.data ?? []) : [];
   const baseChange = current?.base_salary && previous?.base_salary && previous.currency === current.currency
     ? Number(current.base_salary) - Number(previous.base_salary) : null;
   const rowActions = (row: Compensation) => <CardActions name={row.cycle} triggerId={`promotion-compensation-actions-${row.id}`}>{close => <>
@@ -93,7 +177,8 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
         <div><dt>Cash reward</dt><dd>{money(current, current.cash_reward)}</dd></div>
         <div><dt>Stock award (RSU grant)</dt><dd>{money(current, current.stock_reward)}</dd></div>
         <div><dt>Reward rating</dt><dd>{current.reward_rating || '—'}</dd></div>
-        <div><dt>Base + cash this cycle</dt><dd>{financeMoney(current.currency, String(cashTotal(current)))}</dd></div>
+        <div><dt>Cash bonuses this cycle</dt><dd>{currentBonuses.length ? financeMoney(current.currency, String(sumBonuses(currentBonuses))) : '—'}</dd></div>
+        <div><dt>Base + cash + bonuses this cycle</dt><dd>{financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses)))}</dd></div>
       </dl>
       {current.stock_reward != null && <p className="promotion-muted">Stock award is a grant value that vests over time, so it is not added to base + cash.</p>}
       <p className="promotion-muted">Effective {format(parseISO(current.effective_date), 'PP')}{current.level ? ` · Level ${current.level}` : ''}</p>
@@ -129,5 +214,6 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
       </li>)}</ul>
     </section>}
     {remove.isError && <p role="alert">Could not delete this record.</p>}
+    <CashBonuses bonuses={bonuses} today={today} currency={current?.currency ?? 'USD'} layout={layout} />
   </section>;
 }

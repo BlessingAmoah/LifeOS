@@ -150,4 +150,54 @@ router.delete('/compensation/:id', param('id').isUUID(), async (req: AuthRequest
   } catch (error) { next(error); }
 });
 
+const bonusFields = 'id, bonus_type, received_on::text, currency, amount::text, notes';
+const bonusBody = [
+  body('bonus_type').isIn(['sign_on', 'spot', 'referral', 'retention', 'performance', 'other']),
+  body('received_on').custom(isCalendarDate),
+  body('currency').isString().bail().trim().toUpperCase().matches(/^[A-Z]{3}$/),
+  body('amount').custom(value => (typeof value === 'number' || typeof value === 'string') && /^\d{1,12}(\.\d{1,2})?$/.test(String(value))),
+  body('notes').optional().isString().bail().trim().isLength({ max: 1000 }),
+];
+const bonusValues = (req: AuthRequest) => {
+  const { bonus_type, received_on, currency, amount, notes } = req.body;
+  return [bonus_type, received_on, currency, amount, notes ?? ''];
+};
+const bonusError = 'Enter a bonus type, date received, currency, and a valid amount.';
+
+router.get('/bonuses', async (req: AuthRequest, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${bonusFields} FROM cash_bonuses WHERE user_id = $1
+      ORDER BY received_on DESC, created_at DESC, id`, [req.userId]);
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+router.post('/bonuses', bonusBody, async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: bonusError });
+  try {
+    const { rows } = await pool.query(`INSERT INTO cash_bonuses (user_id, bonus_type, received_on, currency, amount, notes)
+      VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${bonusFields}`, [req.userId, ...bonusValues(req)]);
+    res.status(201).json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+router.put('/bonuses/:id', [param('id').isUUID(), ...bonusBody], async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: bonusError });
+  try {
+    const { rows } = await pool.query(`UPDATE cash_bonuses SET bonus_type = $3, received_on = $4, currency = $5, amount = $6, notes = $7
+      WHERE user_id = $1 AND id = $2 RETURNING ${bonusFields}`, [req.userId, req.params.id, ...bonusValues(req)]);
+    if (!rows.length) return res.status(404).json({ error: 'Bonus not found.' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+router.delete('/bonuses/:id', param('id').isUUID(), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid bonus.' });
+  try {
+    const { rowCount } = await pool.query('DELETE FROM cash_bonuses WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
+    if (!rowCount) return res.status(404).json({ error: 'Bonus not found.' });
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
 export default router;

@@ -104,3 +104,14 @@
 .promotion-history-grid h4 { margin: 0; font-size: 1rem; }
 .promotion-history-grid dl { margin-top: .6rem; }
 .promotion-history-grid .promotion-package { margin-top: 0; }
+.promotion-bonuses { margin-top: 1rem; }
+.promotion-bonuses .promotion-section-head h3 { margin: 0; }
+.promotion-bonus-total { margin: .5rem 0 0; }
+.promotion-bonus-list { list-style: none; padding: 0; margin: .6rem 0 0; border: 1px solid var(--border); border-radius: 8px; }
+.promotion-bonus-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem .75rem; }
+.promotion-bonus-row + .promotion-bonus-row { border-top: 1px solid var(--border); }
+.promotion-bonus-row > form { flex: 1 1 100%; }
+.promotion-history-grid > .promotion-package:has(> .promotion-bonus-main) { display: flex; align-items: start; justify-content: space-between; gap: .5rem; }
+.promotion-bonus-main { min-width: 0; overflow-wrap: anywhere; }
+.promotion-bonus-main h4 { margin: 0; font-size: 1rem; }
+.promotion-bonus-main p { margin: .2rem 0 0; }
