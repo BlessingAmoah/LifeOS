@@ -230,7 +230,7 @@ test('Planner reviews selected periods, previews exact moves, and recovers a sta
   await closeActivity();
   await selector.selectOption('yearly');
   await range('2027-01-01', '2027-12-31');
-  await page.getByRole('link', { name: 'Open Resolutions' }).waitFor();
+  await page.getByRole('link', { name: 'Open My goals' }).waitFor();
   await openActivity();
   await page.getByRole('link', { name: 'Q4 2027' }).waitFor();
   assert.equal(await page.getByRole('region', { name: 'Quarterly plan progress' }).getByRole('link').count(), 4);

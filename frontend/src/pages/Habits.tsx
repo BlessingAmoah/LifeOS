@@ -27,6 +27,7 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { useHabits, type Habit } from '../hooks/useHabits';
 import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
+import { flexibleWeek } from '../utils/habitWeek';
 import { habitCheckIn, habitOccurrence, habitOccurrenceLog, habitTarget, type HabitFrequency, type HabitLog, type HabitSchedule } from '../utils/habitSchedule';
 import { habitDay, habitStreak } from '../utils/habitStats';
 import { isPlannerCalendarDate, plannerHabitHistoryLink } from '../utils/planner';
@@ -131,7 +132,7 @@ export function PlannerHabits() {
     const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], today);
     return state && { group: habitGroup(habit), ...state };
   };
-  const statusText = ({ group, dueOn, log, done, skipped, week }: NonNullable<ReturnType<typeof periodStatus>>) => {
+  const statusText = (habit: Habit, { group, dueOn, log, done, skipped, week }: NonNullable<ReturnType<typeof periodStatus>>): ReactNode => {
     const status = HABIT_STATUS_OPTIONS.find(option => option.value === log?.status)?.label;
     if (week) {
       const progress = `${week.done} of ${week.target} this week`;
@@ -140,6 +141,10 @@ export function PlannerHabits() {
     }
     if (done && log) return group.period === 'today' ? 'Done today' : `Done ${group.period} · ${shortDate(log.date)}`;
     if (skipped) return `Skipped ${group.period}`;
+    if (flexibleWeek(habit)) return <>
+      <span>0 of 1 · by Sun{status ? ` · ${status}` : ''}</span>
+      <ShortHelp term={`when ${habit.name} is due`}>With no set day, this habit is due any time in the week, not on Monday.</ShortHelp>
+    </>;
     return dueOn < today ? `Overdue · ${shortDate(dueOn)}${status ? ` · ${status}` : ''}`
       : status ? `${status} today` : 'Not done today';
   };
@@ -157,7 +162,7 @@ export function PlannerHabits() {
     today={today}
     selected={resultId === habit.id}
     checkIn={status}
-    currentStatus={status ? statusText(status) : null}
+    currentStatus={status ? statusText(habit, status) : null}
     onLog={(status, date = today, replaceStatus) => {
       if (status !== 'partial') plannerHeading.current?.focus({ preventScroll: true });
       plannerActions.changeHabit(habit, date, status, replaceStatus);
@@ -670,7 +675,7 @@ const HabitCard = ({
   year: number | null;
   today: string;
   checkIn: ReturnType<typeof habitCheckIn>;
-  currentStatus: string | null;
+  currentStatus: ReactNode;
 }) => {
   const yearStart = year === null ? null : `${year}-01-01`;
   const yearEnd = year === null ? null : `${year}-12-31`;

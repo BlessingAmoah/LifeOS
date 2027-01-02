@@ -15,7 +15,7 @@ import {
 import { isLifeArea, lifeAreas } from '../utils/lifeAreas';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { financeMoney } from '../utils/finance';
-import { healthGoalPeriods, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
+import { healthGoalPeriods, healthGoalProgress, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
 import { plannerPaths } from '../utils/planner';
 import ShortHelp from '../components/ShortHelp';
 import PlannerAdd from './PlannerAdd';
@@ -25,6 +25,7 @@ type SourceGoal = { id: string; title: string; status: string; target_date?: str
 type SavingsGoal = Omit<SourceGoal, 'title'> & { name: string; current_amount: string; target_amount: string; currency: string };
 type FinancePlan = SourceGoal & { plan_type: string; current_amount: string | null; target_amount: string };
 type HealthGoal = SourceGoal & { current_value?: string | number | null; target_value?: string | number | null;
+  lower_is_better?: boolean; start_value?: string | number | null;
   period?: HealthGoalPeriod | 'one_time' };
 type Area = 'Finance' | 'Employment' | 'Health' | 'Planner';
 type GoalStatus = 'attention' | 'active' | 'paused' | 'completed' | 'released';
@@ -448,15 +449,19 @@ export default function PlannerGoals() {
   for (const goal of health.data ?? []) {
     const period = goal.period === 'one_time' ? undefined : goal.period;
     const unit = goal.unit ? ` ${goal.unit}` : '';
+    const direction = goal.lower_is_better ? healthGoalProgress(goal) : undefined;
     const detail = goal.current_value == null ? 'No progress logged'
       : goal.target_value == null ? `${Number(goal.current_value)}${unit} logged`
-        : `${Number(goal.current_value)} of ${Number(goal.target_value)}${unit}`;
+        : direction ? direction.done ? `${Number(goal.current_value)}${unit} · target ${Number(goal.target_value)}${unit} reached`
+          : `${direction.remaining}${unit} to go · ${Number(goal.current_value)} → ${Number(goal.target_value)}${unit}`
+          : `${Number(goal.current_value)} of ${Number(goal.target_value)}${unit}`;
     goals.set(`health_goal:${goal.id}`, {
       path: `/dashboard/health?view=goals&goal=${encodeURIComponent(goal.id)}`, title: goal.title,
       area: 'Health', lifeArea: 'health', detail, cadence: period ? healthGoalPeriods[period] : 'One-time',
       date: period ? undefined : dateKey(goal.target_date),
       status: goalStatus(goal.status, today, period ? undefined : dateKey(goal.target_date)),
-      periodLabel: period && labelPeriod(period, today), progress: progress(goal.current_value, goal.target_value),
+      periodLabel: period && labelPeriod(period, today),
+      progress: direction ? { current: Math.round(direction.ratio * 100), target: 100 } : progress(goal.current_value, goal.target_value),
       measure: { kind: 'health', unit: goal.unit ?? '' },
     });
   }

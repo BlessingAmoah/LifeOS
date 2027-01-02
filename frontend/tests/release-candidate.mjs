@@ -655,6 +655,22 @@ try {
   const movedGoal = await findGoal('Release moved life area goal');
   assert.deepEqual(goalPlanOf(areaGoal),
     { life_area: 'relationships', goal_year: goalYear, annual_target: 'Host four family gatherings', milestones: [] });
+  assert.equal((await createGoal({ ...areaGoalInput, title: 'Release goal moved to weekly' })).status, 201);
+  const weeklyMove = await findGoal('Release goal moved to weekly');
+  assert.equal((await request(`/planner-tasks/${weeklyMove.id}`, 'PUT', { ...areaGoalInput, title: weeklyMove.title, period: 'weekly' })).status, 204,
+    'Moving a goal to another plan ignores its goal fields');
+  const { data: weeklyTasks } = await request(`/planner-tasks?period=weekly&date=${goalDate}`);
+  const movedTask = weeklyTasks.find(task => task.id === weeklyMove.id);
+  assert.ok(movedTask, 'The goal moved to the weekly plan');
+  assert.equal(movedTask.life_area ?? null, null);
+  assert.equal((await request(`/planner-tasks/${weeklyMove.id}`, 'DELETE')).status, 204);
+  const habitId = '10000000-0000-4000-8000-000000000001';
+  assert.equal((await request(`/habits/${habitId}`, 'PUT', { name: '   ' })).status, 400, 'A habit name cannot be cleared');
+  const { data: habitList } = await request('/habits');
+  const loggedHabit = habitList.find(habit => habit.id === habitId);
+  assert.equal(loggedHabit.name, 'Review duplicate morning routine');
+  assert.deepEqual(loggedHabit.calendarDataWithStatus.map(({ status }) => status), ['partial'],
+    'Each habit gets only its own check-ins when they are loaded together');
   const milestone = (quarter, method = 'PUT', body, as = request, id = areaGoal.id) =>
     as(`/planner-tasks/${id}/milestones/${quarter}`, method, body);
   const milestoneStatus = (quarter, status, as = request, id = areaGoal.id) =>
@@ -852,6 +868,24 @@ try {
     await progressDb.query(`DELETE FROM health_logs WHERE user_id = (SELECT user_id FROM health_goals WHERE id = $1)
       AND logged_on IN ('2026-03-31', '2026-08-10')`, [yearly.data.id]);
     assert.equal((await request(`/health-goals/${yearly.data.id}`, 'DELETE')).status, 200);
+
+    const weight = await request('/health-goals', 'POST', { title: 'Release weight goal', target_value: 80, current_value: 90, unit: 'kg' });
+    assert.equal(weight.status, 201, JSON.stringify(weight.data));
+    assert.deepEqual([weight.data.lower_is_better, Number(weight.data.start_value)], [true, 90], 'A goal above its target aims lower');
+    assert.equal((await request('/health-goals/tracked', 'POST', { title: 'Release lower steps', target_value: 10, metric: 'steps',
+      period: 'daily', lower_is_better: true })).status, 400, 'Tracked metrics cannot aim lower');
+    assert.equal((await request(`/health-goals/${weight.data.id}`, 'PUT', { period: 'weekly', lower_is_better: true })).status, 400);
+    await progressDb.query(`UPDATE health_goals SET created_at = '2026-01-01' WHERE id = $1`, [weight.data.id]);
+    await progressDb.query(`UPDATE goal_amount_history SET recorded_at = '2026-01-01' WHERE goal_id = $1`, [weight.data.id]);
+    await progressDb.query(`INSERT INTO goal_amount_history (user_id, goal_type, goal_id, amount, recorded_at)
+      SELECT user_id, 'health_goal', id, v, d::date FROM health_goals, (VALUES (87.5, '2026-03-01'), (86, '2026-05-01')) AS x(v, d)
+      WHERE id = $1`, [weight.data.id]);
+    assert.deepEqual((await progressFor(weight.data.id)).slice(0, 2), [
+      { quarter: 1, status: 'completed', value: 2.5, target: 2.5 }, { quarter: 2, status: 'partial', value: 1.5, target: 2.5 },
+    ], 'Lower-is-better quarters count the decrease toward a quarter of the drop');
+    const moved = await request(`/health-goals/${weight.data.id}`, 'PUT', { lower_is_better: false });
+    assert.deepEqual([moved.data.lower_is_better, moved.data.start_value], [false, null]);
+    assert.equal((await request(`/health-goals/${weight.data.id}`, 'DELETE')).status, 200);
 
     const career = await request('/career-goals', 'POST', { title: 'Release proof goal', priority: 'high' });
     const peerCareer = await peer('/career-goals', 'POST', { title: 'Peer proof goal', priority: 'low' });

@@ -9,7 +9,9 @@ import { TaskReschedule } from '../components/PlannerQuickActions';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { taskRepeatRules, useTaskCompletion, useTaskOverview, type OverviewTask } from '../hooks/usePlannerTasks';
-import { plannerPaths } from '../utils/planner';
+import ShortHelp from '../components/ShortHelp';
+import { isOverdue, plannerPaths } from '../utils/planner';
+import { firstOccurrences, overdueTasks } from '../utils/plannerOverdue';
 
 const filters = [
   { id: 'all', label: 'All open' },
@@ -19,7 +21,6 @@ const filters = [
 ] as const;
 const planNames = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', resolution: 'Resolution' };
 const scheduledOn = (task: OverviewTask) => task.due_on ?? task.starts_on;
-const isOverdue = (task: OverviewTask, today: string) => Boolean(!task.completed_at && task.due_on && task.due_on < today);
 const groups = [
   { id: 'overdue', label: 'Overdue' },
   { id: 'today', label: 'Due today' },
@@ -43,14 +44,18 @@ export default function PlannerTaskOverview() {
   const undo = useRef<HTMLButtonElement>(null);
   const selected = params.get('task');
   const focus = useCallback((element: HTMLLIElement | null) => { element?.focus(); }, []);
-  const open = (tasks.data ?? []).filter(task => !task.completed_at);
-  const completed = (tasks.data ?? []).filter(task => task.completed_at);
-  const grouped: Record<typeof groups[number]['id'], OverviewTask[]> = { overdue: [], today: [], upcoming: [], unscheduled: [] };
-  for (const task of open) {
+  // Goals live in My goals, so they are neither listed nor counted as tasks.
+  const listed = (tasks.data ?? []).filter(task => task.period !== 'resolution');
+  const completed = listed.filter(task => task.completed_at);
+  const overdueRows = overdueTasks(listed, today);
+  const grouped: Record<typeof groups[number]['id'], OverviewTask[]> = {
+    overdue: overdueRows.map(row => row.task), today: [], upcoming: [], unscheduled: [] };
+  for (const task of firstOccurrences(listed.filter(item => !item.completed_at && !isOverdue(item, today)))) {
     const date = scheduledOn(task);
-    const group = isOverdue(task, today) ? 'overdue' : date === today ? 'today' : date ? 'upcoming' : 'unscheduled';
-    grouped[group].push(task);
+    grouped[date === today ? 'today' : date ? 'upcoming' : 'unscheduled'].push(task);
   }
+  const missed = new Map(overdueRows.map(row => [row.task.id, row.earlier.length]));
+  const openCount = groups.reduce((total, { id }) => total + grouped[id].length, 0);
   const visible = groups.filter(({ id }) => grouped[id].length > 0 &&
     (filter.id === 'all' || filter.id === id || (filter.id === 'scheduled' && (id === 'today' || id === 'upcoming'))));
   const hiddenSelection = selected && !visible.some(({ id }) => grouped[id].some(task => task.id === selected)) &&
@@ -84,6 +89,9 @@ export default function PlannerTaskOverview() {
           <Link className="planner-detail planner-task-link" to={{ pathname: plannerPaths.tasks, search: source.toString() }}>
             {task.title}
           </Link>
+          {task.repeat_rule && !done && date && <span className="planner-repeat-pill">
+            {overdue ? `Missed ${format(parseISO(date), 'MMM d')}${missed.get(task.id) ? ` · ${missed.get(task.id)! + 1}×` : ''}`
+              : `↻ ${date === today ? 'Today' : format(parseISO(date), 'MMM d')}`}</span>}
           <small>{overdue ? 'Overdue · ' : ''}{task.period === 'todo' ? (date ? 'Due' : 'Unscheduled') : `${planNames[task.period]}${date ? ' plan ·' : ''}`}
             {date && <> <time dateTime={date}>{date === today ? 'Today' : format(parseISO(date), 'MMM d, yyyy')}</time></>}
             {task.repeat_rule && ` · ${task.repeat_ended ? 'Repeat ended' : `Repeats ${taskRepeatRules[task.repeat_rule].toLowerCase()}`}`}
@@ -105,7 +113,8 @@ export default function PlannerTaskOverview() {
     <header className="planner-task-overview-card planner-task-overview-intro">
       <div className="planner-task-overview-heading">
         <h2 id="planner-task-overview" ref={heading} tabIndex={-1}>Tasks</h2>
-        {tasks.isSuccess && <span className="planner-task-overview-count">{open.length} open</span>}
+        {tasks.isSuccess && <span className="planner-task-overview-count">{openCount} open</span>}
+        <ShortHelp term="the task list">Goals stay in My goals and are not counted as tasks. A repeating task is shown once with its next date.</ShortHelp>
       </div>
       <p>Review open work across your plans and to-dos.</p>
       <div className="planner-task-filter" role="group" aria-label="Show tasks">

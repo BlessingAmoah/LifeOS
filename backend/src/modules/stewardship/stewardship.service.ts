@@ -1,5 +1,5 @@
 import { Pool } from 'pg';
-import { getCurrentQuarter, isPastQuarter, Quarter, QuarterInfo } from '../../utils/quarterly';
+import { currentQuarterFor, isPastQuarter, Quarter, QuarterInfo } from '../../utils/quarterly';
 
 export class StewardshipService {
   constructor(private db: Pool) {}
@@ -8,7 +8,7 @@ export class StewardshipService {
    * Get current quarter info
    */
   async getCurrentQuarterInfo(userId: string): Promise<QuarterInfo & { isLocked: boolean }> {
-    const current = getCurrentQuarter();
+    const current = await currentQuarterFor(userId);
     
     // Check lock status
     const lockResult = await this.db.query(
@@ -28,11 +28,11 @@ export class StewardshipService {
    * Check if a quarter is read-only (past quarter or locked)
    */
   async isReadOnly(userId: string, quarter: Quarter, year: number): Promise<boolean> {
-    if (isPastQuarter(quarter, year)) {
+    const current = await currentQuarterFor(userId);
+    if (isPastQuarter(quarter, year, current)) {
       return true;
     }
-    
-    const current = getCurrentQuarter();
+
     if (quarter === current.quarter && year === current.year) {
       // Check if current quarter is locked
       const lockResult = await this.db.query(

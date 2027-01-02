@@ -503,3 +503,4 @@
   color: var(--text);
 }
 .planner-habit-card > .planner-quick-button { justify-self: start; width: fit-content; }
+.habit-consistency-weeks { display: inline-flex; align-items: center; gap: .25rem; }

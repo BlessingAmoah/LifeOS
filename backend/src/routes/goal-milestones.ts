@@ -76,7 +76,8 @@ router.get('/progress', [
         FROM savings_goals WHERE user_id = $1`, [req.userId]),
       client.query(`SELECT id, target_amount::float8 AS goal_target, created_at::date::text AS created
         FROM financial_plans WHERE user_id = $1`, [req.userId]),
-      client.query(`SELECT id, target_value::float8 AS goal_target, created_at::date::text AS created, period, metric
+      client.query(`SELECT id, target_value::float8 AS goal_target, created_at::date::text AS created, period, metric,
+          lower_is_better, start_value::float8 AS start_value
         FROM health_goals WHERE user_id = $1`, [req.userId]),
       client.query('SELECT id, created_at::date::text AS created FROM career_goals WHERE user_id = $1', [req.userId]),
       client.query(`SELECT goal_id, amount::float8 AS amount, recorded_at::date::text AS "on" FROM goal_amount_history
@@ -122,12 +123,16 @@ router.get('/progress', [
       result.push({ goal_type, goal_id: id, quarter: q.quarter, status: judge(q, today, value, goalTarget),
         live: q.start <= today && q.end >= today, value, target: goalTarget, ...extra });
     };
-    const amountGoal = (goal_type: GoalType, goal: { id: string; goal_target: number | null; created: string }) => {
+    // Lower-is-better goals count the decrease; each quarter aims for a quarter of the drop from start to target.
+    const amountGoal = (goal_type: GoalType, goal: { id: string; goal_target: number | null; created: string },
+      lower?: { start: number }) => {
       for (const q of quarters) {
-        const goalTarget = targetFor(goal.id, q, goal.goal_target === null ? null : goal.goal_target / 4);
+        const yearly = goal.goal_target === null ? null : lower ? Math.max(0, lower.start - goal.goal_target) : goal.goal_target;
+        const goalTarget = targetFor(goal.id, q, yearly === null || yearly === 0 ? null : yearly / 4);
         const cap = q.end < today ? q.end : today;
         const delta = q.start > today || goal.created > q.end ? null : historyDelta(histories.get(goal.id) ?? [], q, cap);
-        add(goal_type, goal.id, q, delta?.value ?? null, goalTarget, { start: delta?.start ?? null, end: delta?.end ?? null });
+        const value = delta ? lower ? round(-delta.value) : delta.value : null;
+        add(goal_type, goal.id, q, value, goalTarget, { start: delta?.start ?? null, end: delta?.end ?? null });
       }
     };
     for (const goal of savings.rows) {
@@ -144,7 +149,10 @@ router.get('/progress', [
     }
     for (const goal of plans.rows) amountGoal('financial_plan', goal);
     for (const goal of health.rows) {
-      if (goal.period === 'one_time') { amountGoal('health_goal', goal); continue; }
+      if (goal.period === 'one_time') {
+        amountGoal('health_goal', goal, goal.lower_is_better && goal.start_value !== null ? { start: goal.start_value } : undefined);
+        continue;
+      }
       const rows = periods.get(goal.id) ?? [];
       for (const q of quarters) {
         const goalTarget = targetFor(goal.id, q, goal.goal_target === null ? null : goal.goal_target * periodsPerQuarter[goal.period](q));

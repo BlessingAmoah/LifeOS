@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
 import { Link } from 'react-router-dom';
 import { journalApi, type JournalSummary } from '../api/journal';
 import ErrorMessage from '../components/ErrorMessage';
@@ -29,13 +28,7 @@ export default function PlannerReviewWriteup({ period, start, end, onClose }: Re
   const entry = useQuery({
     queryKey: ['planner-review-writeup', userId, id],
     gcTime: 0,
-    queryFn: async ({ signal }) => {
-      try { return await journalApi.entry(id, signal); }
-      catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) return reviewWriteupDraft(period, start, end);
-        throw error;
-      }
-    },
+    queryFn: async ({ signal }) => (await journalApi.optionalEntry(id, signal)) ?? reviewWriteupDraft(period, start, end),
   });
   const onSaved = useCallback((summary: JournalSummary) => {
     setSaved(true);

@@ -1,3 +1,4 @@
+import pool from '../config/db';
 /**
  * Quarterly Stewardship Utilities
  * Handles quarter calculation, locking, and read-only mode enforcement
@@ -13,13 +14,36 @@ export interface QuarterInfo {
   isCurrent: boolean;
 }
 
+/** Today's year and month in the given IANA time zone; falls back to the server clock for a missing or unknown zone. */
+function localYearMonth(timeZone?: string | null) {
+  const now = new Date();
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric' }).formatToParts(now);
+      const part = (type: string) => Number(parts.find(item => item.type === type)?.value);
+      return { year: part('year'), month: part('month') };
+    } catch { /* unknown zone */ }
+  }
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
+/** The user's profile time zone, used so quarters turn over at the user's midnight rather than the server's. */
+export async function userTimeZone(userId: string | undefined): Promise<string | null> {
+  if (!userId) return null;
+  const { rows: [profile] } = await pool.query('SELECT timezone FROM profiles WHERE user_id = $1', [userId]);
+  return profile?.timezone ?? null;
+}
+
+/** The current quarter in the user's time zone. */
+export async function currentQuarterFor(userId: string | undefined) {
+  return getCurrentQuarter(await userTimeZone(userId));
+}
+
 /**
  * Get the current quarter and year
  */
-export function getCurrentQuarter(): QuarterInfo {
-  const now = new Date();
-  const month = now.getMonth() + 1; // 1-12
-  const year = now.getFullYear();
+export function getCurrentQuarter(timeZone?: string | null): QuarterInfo {
+  const { year, month } = localYearMonth(timeZone);
 
   let quarter: Quarter;
   let quarterMonth: number;
@@ -84,8 +108,7 @@ export function getQuarterInfo(quarter: Quarter, year: number): QuarterInfo {
 /**
  * Check if a quarter is in the past
  */
-export function isPastQuarter(quarter: Quarter, year: number): boolean {
-  const current = getCurrentQuarter();
+export function isPastQuarter(quarter: Quarter, year: number, current = getCurrentQuarter()): boolean {
   
   if (year < current.year) return true;
   if (year > current.year) return false;

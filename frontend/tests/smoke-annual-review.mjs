@@ -23,6 +23,8 @@ try {
         goal('g-partial', 'Read 24 books', { goal_status: 'partial', life_area: 'personal_development', annual_target: '24 books',
           milestones: [{ quarter: 1, title: 'Read 6 books', status: 'completed' }] }),
         goal('g-open', 'Save an emergency fund', { goal_status: 'not_completed', life_area: 'finance', annual_target: '$10,000' }),
+        goal('g-late', 'Pay off the car', { completed_at: '2028-01-03T18:00:00Z', life_area: 'finance' }),
+        goal('g-no-year', 'Learn to swim', { goal_year: null, life_area: 'health' }),
         goal('g-fund-next', ' save an  Emergency fund ', { life_area: 'finance', goal_year: 2028 }),
         goal('g-old', 'Learn Spanish', { goal_year: 2026, life_area: 'personal_development' }),
         goal('g-old-done', 'Paint the fence', { goal_year: 2026, completed_at: '2026-06-01T18:00:00Z' }),
@@ -63,7 +65,8 @@ try {
             const { content: _content, ...summary } = journal;
             return route.fulfill({ status: revision ? 200 : 201, json: summary });
           }
-          return journal ? route.fulfill({ json: journal }) : route.fulfill({ status: 404, json: { error: 'Not found' } });
+          assert.equal(params.optional, '1', 'A missing write-up is looked up without a 404');
+          return route.fulfill({ json: journal });
         }
         if (path === '/learning-log') {
           assert.equal(params.year, '2027');
@@ -155,14 +158,17 @@ try {
         'A Dec 31 evening entry shows its local day, not the UTC day');
 
       await nextStep('Achievements').click();
-      for (const name of ['Planner goals completed (1)', 'Employment accomplishments (2)', 'Career milestones (1)']) await heading(name).waitFor();
+      for (const name of ['My goals completed for 2027 (2)', 'Employment accomplishments (2)', 'Career milestones (1)']) await heading(name).waitFor();
       assert.equal(await review.getByRole('link', { name: 'Team award' }).getAttribute('href'),
         '/dashboard/employment?view=impact&record=i2');
       assert.equal(await review.getByText('Refactored the queue').count(), 0);
+      await review.getByRole('link', { name: 'Pay off the car' }).waitFor();
       await noOverflow('The achievements step');
 
       await nextStep('Unfinished goals').click();
-      await heading('2027 goals not completed (2)').waitFor();
+      await heading('2027 goals not completed (3)').waitFor();
+      const noYear = review.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Learn to swim' }) });
+      await noYear.getByText(/No year set/).waitFor();
       assert.equal(await review.getByText('Learn Spanish').count(), 0);
       // The annual prompts stay below the stepped review.
       const order = await page.evaluate(() => {
@@ -174,7 +180,7 @@ try {
 
       const books = review.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Read 24 books' }) });
       const fund = review.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Save an emergency fund' }) });
-      assert.deepEqual(await review.locator('.planner-year-end-goal strong').allTextContents(), ['Read 24 books', 'Save an emergency fund']);
+      assert.deepEqual(await review.locator('.planner-year-end-goal strong').allTextContents(), ['Read 24 books', 'Save an emergency fund', 'Learn to swim']);
       assert.equal(await fund.getByRole('button', { name: 'Carried into 2028' }).isDisabled(), true);
       await noOverflow('The unfinished-goals step');
       await books.getByRole('button', { name: 'Carry into 2028' }).dblclick();
@@ -186,8 +192,8 @@ try {
 
       await fund.getByText('Not completed').waitFor();
       await fund.getByRole('button', { name: 'Let go' }).click();
-      await fund.getByText('Released').waitFor();
-      assert.equal(await fund.getByRole('button', { name: 'Let go' }).count(), 0);
+      await review.getByText('Released (1) ·').waitFor();
+      assert.equal(await fund.count(), 0, 'A released goal leaves the list and has no Carry or Rework');
       assert.deepEqual(writes.at(-1), ['PATCH', '/planner-tasks/g-open/goal-status', { status: 'released' }]);
 
       await nextStep('2028 preparation').click();

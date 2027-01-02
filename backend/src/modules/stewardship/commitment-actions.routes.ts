@@ -3,7 +3,7 @@ import { body, param, query, validationResult } from 'express-validator';
 import db from '../../config/db';
 import { AuthRequest } from '../../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate } from '../../utils/financeValidation';
-import { getCurrentQuarter } from '../../utils/quarterly';
+import { currentQuarterFor } from '../../utils/quarterly';
 import { auditPillarKey } from './custom-audit-pillars.routes';
 
 const router = express.Router();
@@ -75,7 +75,7 @@ router.post('/:quarter/:year/:pillar', [
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Review the commitment and enter valid action details.' });
   const { quarter, year, pillar } = req.params;
-  const current = getCurrentQuarter();
+  const current = await currentQuarterFor(req.userId);
   if (quarter !== current.quarter || Number(year) !== current.year) return res.status(409).json({ error: 'Only the current audit can be edited.' });
   const { commitment, destination, title, notes = '', date = null, frequency, amount, currency } = req.body;
   let recordId: string | undefined = req.body.record_id;

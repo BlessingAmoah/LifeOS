@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { AuthRequest } from '../../middleware/auth.middleware';
 import { StewardshipService } from './stewardship.service';
-import { getCurrentQuarter, Quarter } from '../../utils/quarterly';
+import { currentQuarterFor, Quarter } from '../../utils/quarterly';
 
 export class StewardshipController {
   constructor(private stewardshipService: StewardshipService) {}
@@ -95,7 +95,7 @@ export class StewardshipController {
       }
 
       const { pillar, quarter, year, title, description, testimony } = req.body;
-      const current = getCurrentQuarter();
+      const current = await currentQuarterFor(userId);
 
       const entry = await this.stewardshipService.createEvidenceOfGrace(
         userId,
@@ -150,7 +150,7 @@ export class StewardshipController {
       }
 
       const { pillar, quarter, year, imageUrl, description } = req.body;
-      const current = getCurrentQuarter();
+      const current = await currentQuarterFor(userId);
 
       const proof = await this.stewardshipService.createIdentityProof(
         userId,

@@ -32,29 +32,26 @@ router.get('/', authenticate, async (req: AuthRequest, res) => {
     
     const habitsResult = await pool.query(query, params);
 
-    // Get stats for each habit
-    const habitsWithStats = await Promise.all(
-      habitsResult.rows.map(async (habit) => {
-        // Get all logs for this habit
-        const logsResult = await pool.query(
-          `SELECT completed_on::text AS completed_on, status, xmin::text AS version
-           FROM habit_logs WHERE habit_id = $1 ORDER BY completed_on DESC`,
-          [habit.id]
-        );
-
-        const allLogs = logsResult.rows.map((row: any) => ({
-          date: row.completed_on,
-          status: row.status || 'completed',
-          version: row.version,
-        }));
-
-        return {
-          ...habit,
-          calendarData: allLogs.map((log: any) => log.date), // Array of completion dates (YYYY-MM-DD format)
-          calendarDataWithStatus: allLogs, // Array with status for calendar view
-        };
-      })
+    // Load every habit's check-ins in one query rather than one per habit.
+    const logsResult = await pool.query(
+      `SELECT habit_id, completed_on::text AS completed_on, status, xmin::text AS version
+       FROM habit_logs WHERE habit_id = ANY($1::uuid[]) ORDER BY completed_on DESC`,
+      [habitsResult.rows.map(habit => habit.id)]
     );
+    const logsByHabit = new Map<string, { date: string; status: string; version: string }[]>();
+    for (const row of logsResult.rows) {
+      const logs = logsByHabit.get(row.habit_id) ?? [];
+      logs.push({ date: row.completed_on, status: row.status || 'completed', version: row.version });
+      logsByHabit.set(row.habit_id, logs);
+    }
+    const habitsWithStats = habitsResult.rows.map(habit => {
+      const allLogs = logsByHabit.get(habit.id) ?? [];
+      return {
+        ...habit,
+        calendarData: allLogs.map(log => log.date), // Array of completion dates (YYYY-MM-DD format)
+        calendarDataWithStatus: allLogs, // Array with status for calendar view
+      };
+    });
 
     res.json(habitsWithStats);
   } catch (error: any) {
@@ -131,7 +128,7 @@ router.put(
   '/:id',
   authenticate,
   [
-    body('name').optional().isString(),
+    body('name').optional().isString().bail().trim().notEmpty().withMessage('Enter a habit name.'),
     body('category').optional().isString(),
     body('frequency').optional().isIn(frequencies),
     body('identity_link').optional().isString(),

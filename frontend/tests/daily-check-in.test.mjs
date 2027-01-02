@@ -40,6 +40,7 @@ test('Planner habits group check-ins by due state and keep legacy period links f
   client.setQueryData(['habits', '', undefined], [
     { id: 'walk', name: 'Walk', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'partial' }] },
     { id: 'read', name: 'Read', frequency: 'weekly', calendarDataWithStatus: [] },
+    { id: 'stretch', name: 'Stretch', frequency: 'weekly', scheduled_on: '2026-12-21', calendarDataWithStatus: [] },
     { id: 'future', name: 'Call on Friday', frequency: 'weekly', scheduled_on: '2026-12-25', calendarDataWithStatus: [] },
     { id: 'rest', name: 'Rest', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'not_today' }] },
     { id: 'write', name: 'Write', frequency: 'daily', calendarDataWithStatus: [{ date: today, status: 'completed' }] },
@@ -56,7 +57,8 @@ test('Planner habits group check-ins by due state and keep legacy period links f
   assert.match(html, /<h2[^>]*id="planner-habits-heading"[^>]*>Habits<\/h2>/);
   assert.match(html, /aria-label="Habits layout"/);
   assert.match(group('due'), /Walk.*Partially complete today/);
-  assert.match(group('earlier'), /Read.*Overdue · Dec 21/);
+  assert.match(group('earlier'), /Read.*0 of 1 · by Sun.*About when Read is due/);
+  assert.match(group('earlier'), /Stretch.*Overdue · Dec 21/);
   assert.match(group('checked-in'), /Checked in or skipped \(3\).*Rest.*Write.*Review goals/);
   assert.match(group('not-due'), /Call on Friday/);
   const quarterly = render('/dashboard/planner/habits?view=quarterly');

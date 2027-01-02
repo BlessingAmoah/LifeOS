@@ -168,7 +168,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       logged_on date NOT NULL
     );
-    CREATE TABLE profiles (user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE);
+    CREATE TABLE profiles (user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, timezone varchar(50));
     CREATE FUNCTION update_updated_at_column() RETURNS trigger LANGUAGE plpgsql
       AS $$ BEGIN NEW.updated_at = CURRENT_TIMESTAMP; RETURN NEW; END; $$;
   `);

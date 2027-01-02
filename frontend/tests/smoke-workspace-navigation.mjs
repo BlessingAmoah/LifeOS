@@ -3132,7 +3132,7 @@ try {
     await open('planner?filter=habits');
     await page.getByText('2 habits still to check in').waitFor();
     await open('planner/habits');
-    await (await shownHabit('Call parents')).getByText('Not done today', { exact: true }).waitFor();
+    await (await shownHabit('Call parents')).getByText('0 of 1 · by Sun', { exact: true }).waitFor();
     await page.setViewportSize({ width: 1280, height: 844 });
     await habitFrequency.selectOption('monthly');
     await (await shownHabit('Budget review')).getByText('Done this month · Dec 5', { exact: true }).waitFor();

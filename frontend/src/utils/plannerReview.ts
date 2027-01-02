@@ -1,5 +1,6 @@
 import { addDays, addMonths, addWeeks, addYears, format, parseISO, startOfMonth, startOfQuarter, startOfWeek, startOfYear } from 'date-fns';
 import type { Habit } from '../hooks/useHabits';
+import { habitStartDate } from './habitConsistency';
 import { habitOccurrence, habitOccurrenceLog, habitTarget, habitWeekDone, type HabitLog } from './habitSchedule';
 import { isPlannerCalendarDate, plannerPaths } from './planner';
 
@@ -43,6 +44,8 @@ export function habitReviewProgress(habits: Habit[], start: string, end: string,
   const rows = [...new Map(habits.map(item => [item.id, item])).values()].flatMap(habit => {
     let total = 0, completed = 0, skipped = 0;
     const target = habitTarget(habit);
+    // Occurrences before the habit started are not owed, unless a check-in was saved for them anyway.
+    const started = habitStartDate(habit, habit.calendarDataWithStatus ?? []);
     const logsByDate = new Map<string, HabitLog[]>();
     for (const log of habit.calendarDataWithStatus ?? []) {
       if (log.date < start || log.date > through) continue;
@@ -56,12 +59,12 @@ export function habitReviewProgress(habits: Habit[], start: string, end: string,
       const occurrence = habitOccurrence(habit, day);
       // A times-per-week habit counts its target once, in the period where its week starts, with the whole week's check-ins.
       if (target > 1) {
-        if (occurrence?.from !== date) continue;
+        if (occurrence?.from !== date || (started && occurrence.until <= started)) continue;
         total += target;
         completed += Math.min(habitWeekDone(habit.calendarDataWithStatus ?? [], occurrence, today), target);
         continue;
       }
-      if (occurrence?.dueOn !== date) continue;
+      if (occurrence?.dueOn !== date || (started && date < started && !logsByDate.has(date))) continue;
       total++;
       const status = habitOccurrenceLog(logsByDate.get(date) ?? [], occurrence, through)?.status;
       if (status === 'completed') completed++;

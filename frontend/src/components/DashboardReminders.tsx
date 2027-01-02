@@ -11,8 +11,8 @@ export type DashboardReminder = Pick<SnoozedReminder, 'id' | 'date' | 'title'> &
 const snoozeId = (item: Pick<SnoozedReminder, 'id' | 'date'>) => `dashboard-snooze-${reminderKey(item)}`;
 const visibleOtherRows = 3;
 
-export default function DashboardReminders({ items, snoozed, allowSnooze, ready, error, save, restore, next, children }: {
-  items: DashboardReminder[]; snoozed: SnoozedReminder[]; allowSnooze: boolean; ready: boolean; error: boolean; next?: ReactNode;
+export default function DashboardReminders({ items, overdue = 0, snoozed, allowSnooze, ready, error, save, restore, next, children }: {
+  items: DashboardReminder[]; overdue?: number; snoozed: SnoozedReminder[]; allowSnooze: boolean; ready: boolean; error: boolean; next?: ReactNode;
   save: (entry: SnoozedReminder) => boolean; restore: (entry: SnoozedReminder) => boolean; children: ReactNode;
 }) {
   const [notice, setNotice] = useState('');
@@ -55,7 +55,7 @@ export default function DashboardReminders({ items, snoozed, allowSnooze, ready,
   </li>;
   const list = (rows: DashboardReminder[]) => <ul className="dashboard-card-list" role="list">{rows.map(renderItem)}</ul>;
 
-  const clear = ready && !items.length;
+  const clear = ready && !items.length && !overdue;
   return <section className="dashboard-reminders dashboard-today-reminders" aria-labelledby="dashboard-reminders-title"
     data-clear={clear || undefined}>
     <header>
@@ -65,6 +65,9 @@ export default function DashboardReminders({ items, snoozed, allowSnooze, ready,
       </div>
       {!clear && <p>Finance reminders, immigration deadlines, appointments, and expiries due today.</p>}
     </header>
+    {overdue > 0 && <p className="dashboard-overdue-tasks">
+      <span className="dashboard-overdue-pill">{overdue} overdue</span> Planner tasks <Link to={plannerPaths.today}>Open Today</Link>
+    </p>}
     {!!critical.length && <div role="group" aria-labelledby="dashboard-reminders-priority">
       <h3 id="dashboard-reminders-priority">Critical reminders</h3>
       {list(critical)}

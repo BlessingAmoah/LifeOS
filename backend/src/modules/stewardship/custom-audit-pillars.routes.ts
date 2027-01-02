@@ -2,7 +2,7 @@ import express from 'express';
 import { body, param, validationResult } from 'express-validator';
 import db from '../../config/db';
 import { AuthRequest } from '../../middleware/auth.middleware';
-import { getCurrentQuarter } from '../../utils/quarterly';
+import { currentQuarterFor } from '../../utils/quarterly';
 
 const router = express.Router();
 const builtInNames = ['Identity', 'Employment', 'Finance', 'Immigration', 'Health', 'Christian Life', 'Personal Growth'];
@@ -28,7 +28,7 @@ export function auditAccess(write = false) {
     }
     const match = customKey.exec(pillar);
     if (!match) return next();
-    const current = getCurrentQuarter();
+    const current = await currentQuarterFor(req.userId);
     if (write && (current.quarter !== quarter || current.year !== Number(year))) {
       return res.status(409).json({ error: 'Only the current audit can be edited.' });
     }
@@ -59,7 +59,7 @@ router.post('/:quarter/:year', [
 ], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Enter a pillar name and choose when to include it.' });
   const { quarter, year } = req.params;
-  const current = getCurrentQuarter();
+  const current = await currentQuarterFor(req.userId);
   if (quarter !== current.quarter || Number(year) !== current.year) return res.status(409).json({ error: 'Only the current audit can be edited.' });
   const { name, purpose = '', carryForward } = req.body;
   const reserved = Number(year) >= lifeAreaPillarsFrom ? [...builtInNames, ...lifeAreaPillarNames] : builtInNames;

@@ -1,3 +1,4 @@
+import ShortHelp from './ShortHelp';
 import { format, parseISO, startOfWeek } from 'date-fns';
 import { habitConsistency, type ConsistencyState, type ConsistencyTally } from '../utils/habitConsistency';
 import type { Habit } from '../hooks/useHabits';
@@ -28,8 +29,10 @@ export default function HabitConsistency({ habit, through, today }: { habit: Hab
     return <div className="habit-consistency" aria-label={`Consistency for ${habit.name}`} role="group">
       <p className="habit-consistency-line">
         <span>{week} {amount(thisWeek.score * target)} of {target}{target > 1 ? ' days' : ''}{thisWeek.state === 'skipped' ? ' · skipped' : ''}</span>
-        <span title="Counts weeks since the habit started, up to the last 8. Skipped weeks and an unfinished current week are not counted.">
-          Weeks met: {weeksMet.rate === null ? noneDue : `${weeksMet.met} of ${weeksMet.eligible} (${percent(weeksMet.rate)})`}</span>
+        <span className="habit-consistency-weeks">
+          <span>{weeksMet.rate === null ? `Weeks met: ${noneDue}` : `${weeksMet.met} of ${weeksMet.eligible} · ${percent(weeksMet.rate)}`}</span>
+          <ShortHelp term={`how ${habit.name} consistency is counted`}>{`Full weeks: weeks you hit ${target} of ${target}${weeksMet.rate === null ? '' : ` (${weeksMet.met} of ${weeksMet.eligible})`}. The percentage is all sessions done ÷ sessions planned, so partial weeks count too. It covers weeks since the habit started, up to the last 8; skipped weeks and the unfinished current week are left out.`}</ShortHelp>
+        </span>
       </p>
       <Bar rate={weeksMet.rate} />
     </div>;

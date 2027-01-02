@@ -1,7 +1,7 @@
+import ShortHelp from '../components/ShortHelp';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { isAxiosError } from 'axios';
 import { format, parseISO } from 'date-fns';
 import { journalApi, journalError, type JournalEntry } from '../api/journal';
 import ErrorMessage from '../components/ErrorMessage';
@@ -29,6 +29,10 @@ const showLocalDate = (value: string) => format(new Date(value), 'PP');
 const localYear = (value: string | null | undefined) => value ? new Date(value).getFullYear() : undefined;
 const goalsLink = (year: number, id?: string) =>
   `${plannerPaths.today}?${new URLSearchParams({ view: 'goals', year: String(year), ...(id && { goal: id }) })}`;
+// A goal belongs to its goal year, even when it was ticked off early the next January.
+const completedIn = (goal: Task, year: number) => !!goal.completed_at && (goal.goal_year ?? localYear(goal.completed_at)) === year;
+// Goals without a year are listed too, so they are not silently missed.
+const unfinishedIn = (goal: Task, year: number) => !goal.completed_at && (goal.goal_year === year || goal.goal_year == null);
 const resolutionLink = (id: string) => `${plannerPaths.tasks}?view=resolution&task=${encodeURIComponent(id)}`;
 const outcomeLabel = (goal: Task) => goal.goal_status === 'partial' ? 'Partial'
   : goal.goal_status === 'not_completed' ? 'Not completed' : goal.goal_status === 'released' ? 'Released' : 'In progress';
@@ -44,13 +48,14 @@ const goalBody = (title: string, lifeArea: Task['life_area'], year: number, annu
   title, notes: '', period: 'resolution', date: `${year}-01-01`, life_area: lifeArea ?? null, goal_year: year, annual_target: annualTarget,
 });
 
-function Source<T>({ title, query, rows, loading, empty, source, children }: {
+function Source<T>({ title, query, rows, loading, empty, source, help, children }: {
   title: string; query: UseQueryResult<unknown>; rows: T[] | undefined; loading: string; empty: string;
-  source?: ReactNode; children: (rows: T[]) => ReactNode;
+  source?: ReactNode; help?: string; children: (rows: T[]) => ReactNode;
 }) {
   const id = useId();
   return <section className="planner-year-end-source" aria-labelledby={id}>
     <h5 id={id}>{title} ({rows && query.isSuccess ? rows.length : '…'})</h5>
+    {help && <ShortHelp term={title}>{help}</ShortHelp>}
     {query.isPending && <p role="status">{loading}</p>}
     {query.isError && <ErrorMessage message={`Could not load ${title.toLowerCase()}.`} retryLabel={`Retry ${title.toLowerCase()}`}
       retrying={query.isFetching} onRetry={() => void query.refetch()} />}
@@ -87,13 +92,7 @@ function useWriteup(start: string, end: string) {
   const id = reviewWriteupId('yearly', start);
   const entry = useQuery({
     queryKey: ['planner-review-writeup', userId, id],
-    queryFn: async ({ signal }) => {
-      try { return await journalApi.entry(id, signal); }
-      catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) return reviewWriteupDraft('yearly', start, end);
-        throw error;
-      }
-    },
+    queryFn: async ({ signal }) => (await journalApi.optionalEntry(id, signal)) ?? reviewWriteupDraft('yearly', start, end),
   });
   return { id, entry };
 }
@@ -252,13 +251,14 @@ function Achievements({ year, focus, resolutions }: { year: number; focus: LifeA
     queryFn: ({ signal }) => fetchHistory<ImpactNote>('/impact-notes', year, signal, { paginateAll: true }) });
   const milestones = useQuery({ queryKey: ['career-milestones', year],
     queryFn: ({ signal }) => fetchHistory<CareerMilestone>('/career-milestones', year, signal, { paginateAll: true }) });
-  const completed = focusFirst(resolutions.data?.filter(goal => localYear(goal.completed_at) === year), focus);
+  const completed = focusFirst(resolutions.data?.filter(goal => completedIn(goal, year)), focus);
   const accomplishments = impact.data?.filter(note => accomplishmentTypes.has(note.impact_type ?? '')
     && isInHistoryYear(year, note.date_achieved));
   const careerMilestones = milestones.data?.filter(row => isInHistoryYear(year, row.achieved_date));
   return <Section title="Achievements" description={`Goals you completed and Employment accomplishments from ${year}.`}>
-    <Source title="Planner goals completed" query={resolutions} rows={completed} loading="Loading completed goals…"
-      empty={`No Planner goals were completed in ${year}.`} source={<Link to={goalsLink(year)}>Open My goals</Link>}>
+    <Source title={`My goals completed for ${year}`} query={resolutions} rows={completed} loading="Loading completed goals…"
+      help={`Goals set for ${year}, including ones you finished early the next January. Goals without a year count by the day they were completed.`}
+      empty={`No ${year} goals are completed yet.`} source={<Link to={goalsLink(year)}>Open My goals</Link>}>
       {rows => rows.map(goal => <li key={goal.id}>
         <Link to={resolutionLink(goal.id)}><strong>{goal.title}</strong></Link>
         {goal.life_area && ` · ${lifeAreas[goal.life_area]}`}
@@ -286,10 +286,15 @@ function Achievements({ year, focus, resolutions }: { year: number; focus: LifeA
 }
 
 function UnfinishedGoals({ year, next, focus, resolutions }: { year: number; next: number; focus: LifeArea[]; resolutions: UseQueryResult<Task[]> }) {
-  const unfinished = focusFirst(resolutions.data?.filter(goal => goal.goal_year === year && !goal.completed_at), focus);
+  const open = resolutions.data?.filter(goal => unfinishedIn(goal, year));
+  const unfinished = focusFirst(open?.filter(goal => goal.goal_status !== 'released'), focus);
+  const released = open?.filter(goal => goal.goal_status === 'released').length ?? 0;
   return <Section title="Unfinished goals" description={`Decide what happens to each ${year} goal that did not finish: carry it into ${next}, rework it, or let it go.`}>
     <Source title={`${year} goals not completed`} query={resolutions} rows={unfinished} loading="Loading goals…"
-      empty={`Every Planner goal for ${year} is complete, or none were set.`} source={<Link to={goalsLink(year)}>Open My goals</Link>}>
+      help="Goals without a year are listed too, marked No year set. Released goals are counted below instead."
+      empty={`Every goal for ${year} is complete or released, or none were set.`} source={<>
+        {released > 0 && <p className="planner-goal-meta">Released ({released}) · <Link to={goalsLink(year)}>view</Link></p>}
+        <Link to={goalsLink(year)}>Open My goals</Link></>}>
       {rows => rows.map(goal => <UnfinishedGoal key={goal.id} goal={goal} year={year} next={next} resolutions={resolutions} />)}
     </Source>
   </Section>;
@@ -315,14 +320,14 @@ function UnfinishedGoal({ goal, year, next, resolutions }: { goal: Task; year: n
   const busy = carry.isPending || release.isPending;
   return <li className="planner-year-end-goal">
     <Link to={resolutionLink(goal.id)}><strong>{goal.title}</strong></Link>
-    {' · '}{goal.life_area ? lifeAreas[goal.life_area] : 'No life area'} · {outcomeLabel(goal)}
+    {' · '}{goal.life_area ? lifeAreas[goal.life_area] : 'No life area'}{goal.goal_year == null && ' · No year set'} · {outcomeLabel(goal)}
     {goal.annual_target && <p>Annual target: {goal.annual_target}</p>}
     <div className="planner-add-actions" role="group" aria-label={`Decide on ${goal.title}`}>
       <button type="button" className="btn-secondary" disabled={carried || busy} onClick={() => once.start(() => carry.mutate())}>
         {carried ? `Carried into ${next}` : carry.isPending ? 'Carrying…' : `Carry into ${next}`}</button>
       <Link className="btn-secondary" to={goalsLink(year, goal.id)}>Rework</Link>
-      {goal.goal_status !== 'released' && <button type="button" className="btn-secondary" disabled={busy}
-        onClick={() => release.mutate()}>{release.isPending ? 'Letting go…' : 'Let go'}</button>}
+      <button type="button" className="btn-secondary" disabled={busy}
+        onClick={() => release.mutate()}>{release.isPending ? 'Letting go…' : 'Let go'}</button>
     </div>
     {carry.isError && <p role="alert">Could not carry this goal into {next}. Try again.</p>}
     {release.isError && <p role="alert">Could not let this goal go. Try again.</p>}
@@ -339,7 +344,7 @@ function Preparation({ start, end, next, focus, resolutions }: {
     {entry.isPending && <p role="status">Loading {next} preparation…</p>}
     {entry.isError && <ErrorMessage message={`Could not load your ${next} preparation.`} retryLabel={`Retry ${next} preparation`}
       retrying={entry.isFetching} onRetry={() => void entry.refetch()} />}
-    {entry.isSuccess && <PreparationForm key={`${entry.data.revision}:${entry.data.updated_at}`} entry={entry.data}
+    {entry.isSuccess && <PreparationForm key={entry.data.revision} entry={entry.data}
       id={id} start={start} end={end} next={next} focus={focus} resolutions={resolutions} onSaved={setNotice} />}
     {notice && <p role="status">Saved under “{preparationHeading(next)}” in the annual review write-up.</p>}
   </Section>;
@@ -362,12 +367,7 @@ function PreparationForm({ entry, id, start, end, next, focus, resolutions, onSa
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ?? emptyPreparation());
   const save = useMutation({
     mutationFn: async (value: YearPreparation) => {
-      let latest: JournalEntry;
-      try { latest = await journalApi.entry(id); }
-      catch (error) {
-        if (!isAxiosError(error) || error.response?.status !== 404) throw error;
-        latest = reviewWriteupDraft('yearly', start, end);
-      }
+      const latest = (await journalApi.optionalEntry(id)) ?? reviewWriteupDraft('yearly', start, end);
       if (latest.trashed_at) throw new Error('trashed');
       const { folder_id, kind, title, subtitle } = latest;
       return journalApi.save(id, latest.revision, { folder_id, kind, title, subtitle,

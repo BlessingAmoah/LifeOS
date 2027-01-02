@@ -340,8 +340,8 @@ try {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         await page.setViewportSize({ width: 1280, height: 844 });
       }
-      if (value === 'weekly') assert.equal(await habitCard(name).locator('.habit-consistency-line').textContent(),
-        'This week 1 of 1Weeks met: 1 of 1 (100%)');
+      if (value === 'weekly') assert.deepEqual(await habitCard(name).locator('.habit-consistency-weeks > span')
+        .first().textContent(), '1 of 1 · 100%');
     }
     habits.pop();
     await page.getByRole('button', { name: 'Actions for One-time reminder' }).click();
@@ -358,8 +358,11 @@ try {
     await page.goto(`${origin}/dashboard/planner/habits?frequency=weekly`);
     const gym = habitCard('Gym');
     assert.equal(await gym.locator('.habit-current-status').textContent(), '1 of 3 this week');
-    assert.equal(await gym.locator('.habit-consistency-line').textContent(),
-      'This week 1 of 3 daysWeeks met: No check-ins due yet');
+    assert.equal(await gym.locator('.habit-consistency-line > span').first().textContent(), 'This week 1 of 3 days');
+    assert.equal(await gym.locator('.habit-consistency-weeks > span').first().textContent(), 'Weeks met: No check-ins due yet');
+    await gym.getByRole('button', { name: 'About how Gym consistency is counted' }).click();
+    await gym.getByRole('tooltip').getByText(/^Full weeks: weeks you hit 3 of 3\./).waitFor();
+    await gym.getByRole('button', { name: 'About how Gym consistency is counted' }).click();
     await dueHabits.getByRole('checkbox', { name: 'Complete Gym' }).click();
     await checkedHabits.click();
     await gym.getByText('2 of 3 this week · Done today', { exact: true }).waitFor();
@@ -475,6 +478,8 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Renew membership', exact: true }).count(), 1);
     assert.equal(await page.getByRole('checkbox', { name: 'Complete File overdue forms' }).count(), 0);
     await page.getByRole('link', { name: 'Overdue (1)', exact: true }).waitFor();
+    await page.locator('.planner-overdue-rows li').filter({ hasText: 'File overdue forms' })
+      .locator('.planner-overdue-pill', { hasText: 'Due Dec 22' }).waitFor();
     for (const frequency of ['Monthly', 'Quarterly', 'Yearly']) {
       await page.getByRole('checkbox', { name: `Complete ${frequency} check-in` }).waitFor();
     }

@@ -14,8 +14,13 @@ const durationValidation = body('minimum_minutes').optional({ values: 'null' })
   .custom(value => Number.isInteger(value) && value >= 1 && value <= 1440);
 const mealsValidation = body('minimum_meals_rating').optional({ values: 'null' })
   .custom(value => Number.isInteger(value) && value >= 1 && value <= 5);
+const directionValidation = [
+  body('lower_is_better').optional().isBoolean({ strict: true }),
+  body('start_value').optional({ values: 'null' }).isFloat({ min: 0, max: 99999999.99 }),
+];
+const directionError = 'Only one-time goals without a linked metric can aim for a lower value.';
 const goalFields = `g.id, g.user_id, g.title, g.description, g.target_value, g.unit, g.status, g.period, g.metric,
-  g.minimum_minutes, g.minimum_meals_rating, g.created_at, g.updated_at, CASE WHEN g.period = 'one_time' THEN g.target_date END AS target_date,
+  g.minimum_minutes, g.minimum_meals_rating, g.lower_is_better, g.start_value, g.created_at, g.updated_at, CASE WHEN g.period = 'one_time' THEN g.target_date END AS target_date,
   CASE WHEN g.metric IS NOT NULL THEN activity.current_value
        WHEN g.period = 'one_time' THEN g.current_value ELSE p.current_value END AS current_value`;
 const joinProgress = (date: string) => `LEFT JOIN health_goal_period_progress p
@@ -102,7 +107,7 @@ router.post(
     body('status').optional().isIn(['active', 'completed', 'paused']),
     body('period').optional().isIn(periods),
     body('metric').optional().isIn(Object.keys(metricUnits)),
-    durationValidation, mealsValidation,
+    durationValidation, mealsValidation, ...directionValidation,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -119,20 +124,26 @@ router.post(
         || target_value !== Number(target_value.toFixed(metric === 'sleep_hours' ? 2 : 0)))) {
         return res.status(400).json({ error: 'Enter a valid target for this metric.' });
       }
+      const canAimLower = period === 'one_time' && !metric;
+      if (req.body.lower_is_better && !canAimLower) return res.status(400).json({ error: directionError });
+      const lowerIsBetter = canAimLower && (req.body.lower_is_better
+        ?? (target_value != null && Number(current_value) > Number(target_value)));
+      const startValue = lowerIsBetter ? req.body.start_value ?? current_value : null;
 
       const result = await pool.query(
         `INSERT INTO health_goals (user_id, title, description, target_value, current_value, unit, target_date, status, period,
-          metric, minimum_minutes, minimum_meals_rating)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          metric, minimum_minutes, minimum_meals_rating, lower_is_better, start_value)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING *`,
         [req.userId, title, description, target_value, period === 'one_time' ? current_value : null,
           metric ? metricUnits[metric] : unit, period === 'one_time' ? target_date : null, status, period, metric,
-          minimum_minutes, minimum_meals_rating]
+          minimum_minutes, minimum_meals_rating, lowerIsBetter, startValue]
       );
 
       res.status(201).json(result.rows[0]);
     } catch (error: any) {
       if (error.code === '23505') return res.status(409).json({ error: 'A goal already tracks this metric for this period.' });
+      if (error.constraint === 'health_goals_lower_is_better_check') return res.status(400).json({ error: directionError });
       if (error.constraint === 'health_goals_minimum_minutes_check') {
         return res.status(400).json({ error: 'Only walking and gym goals can have a minimum duration.' });
       }
@@ -159,7 +170,7 @@ router.put(
     body('target_date').optional().isISO8601().toDate(),
     body('status').optional().isIn(['active', 'completed', 'paused']),
     body('period').optional().isIn(periods),
-    durationValidation, mealsValidation,
+    durationValidation, mealsValidation, ...directionValidation,
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -169,6 +180,7 @@ router.put(
       }
 
       const { title, description, target_value, current_value, unit, target_date, status, period } = req.body;
+      if (req.body.lower_is_better && period && period !== 'one_time') return res.status(400).json({ error: directionError });
 
       const result = await pool.query(
         `WITH updated AS (UPDATE health_goals
@@ -182,6 +194,10 @@ router.put(
              period = COALESCE($8, period),
              minimum_minutes = CASE WHEN $12::boolean THEN $13::smallint ELSE minimum_minutes END,
              minimum_meals_rating = CASE WHEN $14::boolean THEN $15::smallint ELSE minimum_meals_rating END,
+             lower_is_better = COALESCE($8, period) = 'one_time' AND COALESCE($16::boolean, lower_is_better),
+             start_value = CASE WHEN COALESCE($8, period) = 'one_time' AND COALESCE($16::boolean, lower_is_better)
+               THEN CASE WHEN $17::boolean AND $18::numeric IS NOT NULL THEN $18::numeric
+                 ELSE COALESCE(start_value, current_value, $4::numeric) END END,
              updated_at = NOW()
          WHERE id = $9 AND user_id = $10 AND (metric IS NULL OR $4::numeric IS NULL)
            AND (metric IS NULL OR $3::numeric IS NULL OR $3::numeric = trunc($3::numeric, CASE WHEN metric = 'sleep_hours' THEN 2 ELSE 0 END))
@@ -189,7 +205,8 @@ router.put(
          SELECT ${goalFields} FROM updated g ${joinProgress('$11')}`,
         [title, description, target_value, current_value, unit, target_date, status, period, req.params.id, req.userId,
           goalDate(req.query.date), req.body.minimum_minutes !== undefined, req.body.minimum_minutes,
-          req.body.minimum_meals_rating !== undefined, req.body.minimum_meals_rating]
+          req.body.minimum_meals_rating !== undefined, req.body.minimum_meals_rating,
+          req.body.lower_is_better ?? null, req.body.start_value !== undefined, req.body.start_value ?? null]
       );
 
       if (result.rows.length === 0) {
@@ -199,6 +216,7 @@ router.put(
       res.json(result.rows[0]);
     } catch (error: any) {
       if (error.code === '23505') return res.status(409).json({ error: 'A goal already tracks this metric for this period.' });
+      if (error.constraint === 'health_goals_lower_is_better_check') return res.status(400).json({ error: directionError });
       if (error.constraint === 'health_goals_minimum_minutes_check') {
         return res.status(400).json({ error: 'Only walking and gym goals can have a minimum duration.' });
       }

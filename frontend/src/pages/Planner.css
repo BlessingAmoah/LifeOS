@@ -310,6 +310,10 @@
 }
 .planner-overdue { border-inline-start: 3px solid var(--caution); background: var(--caution-bg); }
 .planner-overdue a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.planner-overdue-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.planner-overdue-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.planner-overdue-pill { padding: 0.15rem 0.55rem; border-radius: 999px; background: light-dark(#fde8e8, #4a1d1d); color: light-dark(#b42318, #ffb4ab);
+  font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
 .planner-today-disclosure summary {
   min-height: 44px;
   padding-block: .6rem;
@@ -782,3 +786,5 @@
 .planner-add-goal-plan { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0 .6rem; }
 .planner-add-goal-plan :is(select, input) { width: 100%; min-width: 0; }
 @media (max-width: 420px) { .planner-add-goal-plan { grid-template-columns: minmax(0, 1fr); } }
+.planner-repeat-pill { display: inline-block; margin-inline-start: 0.4rem; padding: 0.1rem 0.5rem; border-radius: 999px;
+  background: var(--caution-bg); color: var(--caution); font-size: 0.78rem; font-weight: 700; white-space: nowrap; }

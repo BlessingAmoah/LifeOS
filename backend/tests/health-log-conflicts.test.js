@@ -49,6 +49,7 @@ test('Health date saves merge safely and require a choice for only divergent fie
   await migration('110_add_health_activity_durations');
   await migration('111_add_health_daily_activity_totals');
   await migration('112_add_healthy_meals_and_daily_health_goals');
+  await migration('133_add_lower_is_better_health_goals');
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
   });

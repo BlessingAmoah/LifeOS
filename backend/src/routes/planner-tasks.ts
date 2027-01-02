@@ -109,10 +109,12 @@ const taskFields = [
   body('due_on').optional({ values: 'null' }).custom((value, { req }) =>
     req.body.period === 'todo' && isCalendarDate(value)),
 ];
-const goalPlanFields = (required = false) => {
+const goalPlanFields = (mode: 'create' | 'update' | 'required') => {
+  // Goal plan fields only apply to goals. An update that moves a goal to another plan may resend them; the update clears them.
+  const required = mode === 'required';
   const field = (name: string, valid: (value: unknown) => boolean) =>
     (required ? body(name).exists() : body(name).optional({ values: 'null' }))
-      .custom((value, { req }) => value === null || ((required || req.body.period === 'resolution') && valid(value)));
+      .custom((value, { req }) => value === null || (required || req.body.period === 'resolution' ? valid(value) : mode === 'update'));
   return [
     field('life_area', value => typeof value === 'string' && lifeAreas.includes(value)),
     field('goal_year', value => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 9998),
@@ -147,14 +149,14 @@ router.post('/recurring', [
   } catch (error) { next(error); }
 });
 
-router.post('/', [...taskFields, ...goalPlanFields(), captureIdField()], async (req: AuthRequest, res, next) => {
+router.post('/', [...taskFields, ...goalPlanFields('create'), captureIdField()], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json(goalPlanError(req) ? goalPlanMessage
       : { error: 'Enter a task name, valid period, and valid due date if provided.' });
   }
   const { period, date, title, notes, due_on, repeat_rule, capture_id } = req.body;
   if (repeat_rule !== undefined) return res.status(400).json({ error: 'Use the recurring task endpoint to start a repeat schedule.' });
-  const plan = goalPlan(req.body);
+  const plan: Record<string, unknown> = period === 'resolution' ? goalPlan(req.body) : {};
   try {
     const result = await pool.query(`INSERT INTO planner_tasks (user_id, period, starts_on, title, notes, due_on, id,
         life_area, goal_year, annual_target)
@@ -195,7 +197,7 @@ router.patch('/:id/period-review', [
   } catch (error) { next(error); }
 });
 
-router.put('/:id', [validId(), ...taskFields, ...goalPlanFields(), editScope], async (req: AuthRequest, res, next) => {
+router.put('/:id', [validId(), ...taskFields, ...goalPlanFields('update'), editScope], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) {
     return res.status(400).json(goalPlanError(req) ? goalPlanMessage
       : { error: 'Enter a task name, valid period, and valid due date if provided.' });
@@ -303,7 +305,7 @@ router.patch('/:id/goal-status', [
   } catch (error) { next(error); }
 });
 
-router.patch('/:id/goal-plan', [param('id').isUUID(), ...goalPlanFields(true)], async (req: AuthRequest, res, next) => {
+router.patch('/:id/goal-plan', [param('id').isUUID(), ...goalPlanFields('required')], async (req: AuthRequest, res, next) => {
   if (!validationResult(req).isEmpty()) return res.status(400).json(goalPlanMessage);
   const plan = goalPlan(req.body);
   try {

@@ -293,7 +293,7 @@ function LongerReview({ period, start, end, today, returnMonth }: PeriodBounds &
       <ReviewMetric label="Habit occurrences" progress={habitProgress} failed={habits.isError} skipped={habitProgress?.skipped} />
     </ReviewProgress>
     {period === 'quarterly' && <p>For reflection and commitments, <Link to={`/dashboard/quarterly-audit?${audit}`}>open the matching Quarterly audit</Link>.</p>}
-    {period === 'yearly' && <p>Resolutions are separate. <Link to={`${plannerPaths.tasks}?view=resolution`}>Open Resolutions</Link>.</p>}
+    {period === 'yearly' && <p>My goals are reviewed on their own. <Link to={`${plannerPaths.today}?view=goals&year=${start.slice(0, 4)}`}>Open My goals</Link>.</p>}
     <PlannerPeriodReviewActions period={period} date={start} tasks={items ?? []} ready={query.isSuccess} />
     <ActivityDetails start={start} end={end}>
       <section aria-label="Plan items">

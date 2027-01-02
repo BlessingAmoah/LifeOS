@@ -19,7 +19,7 @@ import { usePaymentReminders } from '../hooks/usePaymentReminders';
 import { useFinancePaymentSchedules } from '../hooks/useFinancePaymentSchedules';
 import { financeReminders, financeReminderTypes } from '../utils/financeReminders';
 import { useHistoryYear } from '../hooks/useHistoryYear';
-import { plannerPaths } from '../utils/planner';
+import { overdueCount, plannerPaths } from '../utils/planner';
 import { useDailyActivity } from '../hooks/useDailyActivity';
 import { DailyProgress, DailyUndo, useDailyActivityActions } from '../components/DailyActivityFeedback';
 import { readLocalWorkspace, useWorkspacePreferences, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
@@ -599,7 +599,7 @@ function DashboardHome({ userId }: { userId: string | undefined }) {
         </ul>
       </header>
       <div className="dashboard-attention">
-        {profile && <DashboardReminders key={today} items={dueToday} snoozed={snoozed} allowSnooze={!!userId}
+        {profile && <DashboardReminders key={today} items={dueToday} overdue={overdueCount(todos.data, today)} snoozed={snoozed} allowSnooze={!!userId}
           error={snoozes.error} ready={reminderSources.every(({ query }) => query.isSuccess && !query.failureCount)}
           next={nextDeadline && <>Next: <Link to={immigrationDeadlinePath(nextDeadline.id)}>{nextDeadline.title}</Link>
             {' · '}{daysToDeadline === 0 ? 'due today' : `in ${daysToDeadline} ${daysToDeadline === 1 ? 'day' : 'days'}`}</>}

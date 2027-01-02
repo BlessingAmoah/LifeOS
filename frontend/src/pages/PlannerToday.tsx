@@ -1,7 +1,11 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams, type To } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import CardActions from '../components/CardActions';
+import ShortHelp from '../components/ShortHelp';
+import api from '../services/api';
+import type { Task } from '../hooks/usePlannerTasks';
 import PlannerConversionButton, { MoveTaskButton } from '../components/PlannerConversionButton';
 import PlannerCheckInLink from '../components/PlannerCheckInLink';
 import DetailPanel from '../components/DetailPanel';
@@ -15,7 +19,36 @@ import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { taskRepeatRules } from '../hooks/usePlannerTasks';
 import { usePlannerLayout } from '../hooks/usePlannerLayout';
 import { habitStreak } from '../utils/habitStats';
+import { flexibleWeek } from '../utils/habitWeek';
+import { overdueTasks } from '../utils/plannerOverdue';
 import { isPlannerCalendarDate, plannerHabitHistoryLink, plannerPaths, plannerTaskLink } from '../utils/planner';
+
+const overdueRows = 5;
+
+function OverdueRow({ task, earlier, busy, complete }: { task: Task; earlier: Task[]; busy: boolean; complete: () => void }) {
+  const queryClient = useQueryClient();
+  // Earlier misses of the same repeat are cleared together, so one row stands for them all.
+  const skip = useMutation({
+    mutationFn: async (all: boolean) => {
+      for (const item of all ? [...earlier, task] : earlier) await api.delete(`/planner-tasks/${item.id}`);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['planner-tasks'] }),
+  });
+  const due = format(parseISO(task.due_on!), 'MMM d');
+  return <li>
+    <span className="planner-row-title">{task.title}</span>
+    <span className="planner-overdue-actions">
+      <span className="planner-overdue-pill">{task.repeat_rule ? `Missed ${due}${earlier.length ? ` · ${earlier.length + 1}×` : ''}` : `Due ${due}`}</span>
+      {task.repeat_rule && <>
+        <button type="button" className="btn-secondary" disabled={busy || skip.isPending} aria-label={`Mark ${task.title} from ${due} done`}
+          onClick={() => { complete(); if (earlier.length) skip.mutate(false); }}>Done</button>
+        <button type="button" className="btn-secondary" disabled={busy || skip.isPending} aria-label={`Skip ${task.title} from ${due}`}
+          onClick={() => skip.mutate(true)}>{skip.isPending ? 'Skipping…' : 'Skip'}</button>
+      </>}
+    </span>
+    {skip.isError && <p role="alert">Could not skip this task. Try again.</p>}
+  </li>;
+}
 
 const filters = [
   ['all', 'All activities'], ['open', 'Needs action'], ['reviewed', 'Completed or skipped'],
@@ -40,8 +73,7 @@ export default function PlannerToday() {
   const daily = useDailyActivity(date);
   const { tasks, todos, habits, todayTasks, checkIns, habitsDone, habitsDue } = daily;
   const actions = useDailyActivityActions();
-  const overdue = (todos.data ?? []).filter(task => !task.completed_at && task.due_on && task.due_on < today)
-    .sort((a, b) => a.due_on!.localeCompare(b.due_on!));
+  const overdue = overdueTasks(todos.data, today);
   const nextTodo = (todos.data ?? []).filter(task => !task.completed_at && task.due_on && task.due_on > today)
     .sort((a, b) => a.due_on!.localeCompare(b.due_on!))[0];
   const selected = todayTasks.find(({ task }) => task.id === params.get('task'));
@@ -135,8 +167,15 @@ export default function PlannerToday() {
       {date === today && (overdue.length > 0 || nextTodo?.due_on || daily.catchUp.length > 0) && <aside className="planner-today-stack"
         aria-label="Follow-up outside today’s progress">
         {overdue.length > 0 && <section className="planner-today-card planner-overdue" aria-labelledby="planner-overdue-title">
-          <h3 id="planner-overdue-title"><Link to={`${plannerPaths.tasks}?view=overdue`}>Overdue ({overdue.length})</Link></h3>
-          <p>{overdue[0].title} · Due {format(parseISO(overdue[0].due_on!), 'MMM d')}</p>
+          <div className="planner-today-card-heading">
+            <h3 id="planner-overdue-title"><Link to={`${plannerPaths.tasks}?view=overdue`}>Overdue ({overdue.length})</Link></h3>
+            <ShortHelp term="overdue tasks">The count matches the rows listed. A missed repeat is its own row, separate from the current one; several misses of the same repeat share one row.</ShortHelp>
+          </div>
+          <ul className="planner-rows planner-overdue-rows" role="list">
+            {overdue.slice(0, overdueRows).map(({ task, earlier }) => <OverdueRow key={task.id} task={task} earlier={earlier}
+              busy={actions.busy} complete={() => actions.changeTask(task, true)} />)}
+          </ul>
+          {overdue.length > overdueRows && <Link to={`${plannerPaths.tasks}?view=overdue`}>View all {overdue.length}</Link>}
         </section>}
         {nextTodo?.due_on && <section className="planner-today-card" aria-labelledby="planner-upcoming">
           <h3 id="planner-upcoming">Upcoming</h3>
@@ -229,7 +268,7 @@ export default function PlannerToday() {
                 </>}
               </DetailPanel>
               <small>{week && `${week.done} of ${week.target} this week${status || dueOn === today ? ' · ' : ''}`}
-                {status || (dueOn === today ? 'Due today' : week ? '' : `Due ${format(parseISO(dueOn), 'MMM d')}`)}</small>
+                {status || (dueOn === today ? 'Due today' : week ? '' : flexibleWeek(habit) ? 'Due by Sunday' : `Due ${format(parseISO(dueOn), 'MMM d')}`)}</small>
             </div>
             <CardActions name={habit.name}>{close => <>
               <PlannerConversionButton kind="habit" id={habit.id} closeActions={close} />

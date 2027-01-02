@@ -303,7 +303,8 @@ router.get('/entries/:id', id, async (req: AuthRequest, res) => {
   if (!valid(req, res)) return;
   try {
     const result = await pool.query(`SELECT ${detail} FROM journal_workspace_entries WHERE user_id = $1 AND id = $2`, [req.userId, req.params.id]);
-    if (!result.rowCount) return notFound(res);
+    // Review write-ups are created on first save; ?optional=1 lets callers check for one without a 404.
+    if (!result.rowCount) return req.query.optional === '1' ? res.json(null) : notFound(res);
     res.json(result.rows[0]);
   } catch (error) { rejected(res, error); }
 });

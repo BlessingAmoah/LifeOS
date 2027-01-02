@@ -11,6 +11,12 @@ export const plannerPaths = {
   shopping: '/dashboard/planner/shopping',
 } as const;
 
+export const seriesOf = (task: Task) => task.repeat_rule ? task.id.split('.')[0] : task.id;
+export const isOverdue = (task: Task, today: string) => !task.completed_at && !!task.due_on && task.due_on < today;
+/** The number of overdue rows: each repeating task counts once however many times it was missed. */
+export const overdueCount = (tasks: Task[] | undefined, today: string) =>
+  new Set(tasks?.filter(task => isOverdue(task, today)).map(seriesOf)).size;
+
 export function dueHabitCheckIns(habits: Habit[] | undefined, date: string) {
   return (habits ?? []).flatMap(habit => {
     const state = habitCheckIn(habit, habit.calendarDataWithStatus ?? [], date);

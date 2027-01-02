@@ -14,7 +14,8 @@ import { useAuthStore } from '../context/AuthContext';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import api from '../services/api';
-import { healthGoalPeriods, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
+import ShortHelp from '../components/ShortHelp';
+import { healthGoalPeriods, healthGoalProgress, type HealthGoalPeriod } from '../utils/healthGoalPeriods';
 
 type Status = 'active' | 'paused' | 'completed';
 type Filter = 'all' | Status;
@@ -32,13 +33,16 @@ type GoalForm = {
   title: string; description: string; unit: string; target_date: string; status: Status;
   period: Period; current_value?: number; target_value?: number; source: Source;
   minimum_minutes: string; minimum_meals_rating: string;
+  direction: 'higher' | 'lower'; start_value?: number;
 };
-type HealthGoal = Omit<GoalForm, 'target_value' | 'current_value' | 'description' | 'unit' | 'target_date' | 'period' | 'source' | 'minimum_minutes' | 'minimum_meals_rating'> & {
+type HealthGoal = Omit<GoalForm, 'target_value' | 'current_value' | 'description' | 'unit' | 'target_date' | 'period' | 'source' | 'minimum_minutes' | 'minimum_meals_rating' | 'direction' | 'start_value'> & {
   id: string; target_value?: number | string | null; current_value?: number | string | null;
   description?: string | null; unit?: string | null; target_date?: string | null; period?: Period;
   metric?: Exclude<Source, 'manual'> | null;
   minimum_minutes?: number | null;
   minimum_meals_rating?: number | null;
+  lower_is_better?: boolean;
+  start_value?: number | string | null;
 };
 type Editor = { mode: 'create' } | { mode: 'edit' | 'progress'; goal: HealthGoal; date: string };
 
@@ -84,10 +88,14 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
       minimum_minutes: goal?.minimum_minutes == null ? '' : String(goal.minimum_minutes),
       minimum_meals_rating: String(goal?.minimum_meals_rating ?? 4),
       current_value: storedNumber(goal?.current_value), target_value: storedNumber(goal?.target_value),
+      direction: goal?.lower_is_better ? 'lower' : 'higher',
+      start_value: storedNumber(goal?.start_value ?? (goal?.lower_is_better ? goal.current_value : undefined)),
     },
   });
   const period = useWatch({ control, name: 'period' });
   const source = useWatch({ control, name: 'source' });
+  const direction = useWatch({ control, name: 'direction' });
+  const [currentInput, targetInput] = useWatch({ control, name: ['current_value', 'target_value'] });
   const automatic = source !== 'manual';
   const water = source === 'water';
   const gym = source === 'gym';
@@ -102,6 +110,13 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
     gym: 'Gym days each week', healthy_meals_rating: 'Days at or above the rating each week', active_energy_kcal: 'Target (active kcal)',
     exercise_minutes: 'Target (minutes)', stand_hours: 'Target (hours)', sleep_hours: 'Target (hours)' };
   const recurring = period !== 'one_time';
+  const directional = !quick && !automatic && !recurring;
+  const lower = directional && direction === 'lower';
+  useEffect(() => {
+    // New goals aim lower when they start above the target, until a direction is picked.
+    if (goal || dirtyFields.direction || currentInput == null || targetInput == null) return;
+    setValue('direction', Number(currentInput) > Number(targetInput) ? 'lower' : 'higher');
+  }, [goal, dirtyFields.direction, currentInput, targetInput, setValue]);
   const waterDuplicate = !goal && water && waterGoals.some(row => row.period === period && row.target_liters !== null);
   const sourceField = register('source');
   const heading = useRef<HTMLHeadingElement>(null);
@@ -124,8 +139,10 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
         return waterGoal({ period: period as HealthGoalPeriod, ...saved,
           logged_liters: waterGoals.find(row => row.period === period)?.logged_liters ?? null });
       }
-      const { title, target_date, current_value, source, minimum_minutes, minimum_meals_rating, ...rest } = data;
-      const values = { ...rest, period, title: title.trim(), target_value: meals && period === 'daily' ? 1 : gym ? Number(data.target_value) : data.target_value,
+      const { title, target_date, current_value, source, minimum_minutes, minimum_meals_rating, direction: aim, start_value, ...rest } = data;
+      const values = { ...rest, period,
+        lower_is_better: directional ? aim === 'lower' : undefined,
+        start_value: lower ? start_value ?? current_value ?? null : undefined, title: title.trim(), target_value: meals && period === 'daily' ? 1 : gym ? Number(data.target_value) : data.target_value,
         current_value: recurring ? undefined : current_value, target_date: recurring ? undefined : target_date || undefined,
         minimum_meals_rating: meals ? Number(minimum_meals_rating) : undefined,
         minimum_minutes: timedActivity ? minimum_minutes ? Number(minimum_minutes) : goal?.minimum_minutes != null ? null : undefined : undefined };
@@ -135,6 +152,8 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
       if (!isDirty) return goal;
       const updates = Object.fromEntries(Object.entries(values)
         .filter(([field, value]) => value !== undefined && (dirtyFields[field as keyof GoalForm]
+          || (field === 'lower_is_better' && dirtyFields.direction)
+          || (field === 'start_value' && (dirtyFields.direction || dirtyFields.start_value))
           || (field === 'target_value' && meals && dirtyFields.period))));
       return (await api.put<HealthGoal>(`/health-goals/${goal.id}`, updates, { params: { date: today } })).data;
     },
@@ -233,6 +252,20 @@ function GoalEditor({ editor, today, waterGoals, waterAvailable, onSaved, onCanc
           </div>}
         </>}
       </div>
+      {directional && <div className="form-row">
+        <fieldset className="form-group health-goal-direction">
+          <legend>Direction <ShortHelp term="goal direction">
+            Lower is better counts down from the starting value to the target, for goals like weight or screen time.
+          </ShortHelp></legend>
+          <label><input type="radio" value="higher" {...register('direction')} /> Higher is better</label>
+          <label><input type="radio" value="lower" {...register('direction')} /> Lower is better</label>
+        </fieldset>
+        {lower && <div className="form-group">
+          <label htmlFor="health-goal-start">Starting value</label>
+          <input id="health-goal-start" type="number" step=".01" min="0" max="99999999.99"
+            {...register('start_value', { setValueAs: valueAsNumber })} />
+        </div>}
+      </div>}
       {!quick && !water && <div className="form-row">
         {!recurring && <div className="form-group">
           <label htmlFor="health-goal-date">Target date</label>
@@ -267,10 +300,12 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
   const current = storedNumber(goal.current_value);
   const target = storedNumber(goal.target_value);
   const unit = goal.unit ? ` ${goal.unit}` : '';
-  const hasProgress = target !== undefined && target > 0 && current !== undefined;
-  const ratio = hasProgress ? current / target : undefined;
-  const reached = goal.status === 'active' && goal.period != null && goal.period !== 'one_time' && ratio !== undefined && ratio >= 1;
-  const values = target !== undefined ? `${current ?? 'Not logged'} / ${target}${unit}`
+  const result = healthGoalProgress(goal);
+  const ratio = result?.ratio;
+  const hasProgress = ratio !== undefined;
+  const lower = !!goal.lower_is_better;
+  const reached = goal.status === 'active' && ((goal.period != null && goal.period !== 'one_time') || lower) && !!result?.done;
+  const values = target !== undefined ? lower ? `${current ?? 'Not logged'} → ${target}${unit}` : `${current ?? 'Not logged'} / ${target}${unit}`
     : current !== undefined && current !== 0 ? `${current}${unit} · No target set` : 'No numeric target set';
   return <li id={goalId(goal.id)} tabIndex={-1} className="health-goal">
     <div className="health-card-heading">
@@ -279,11 +314,14 @@ function GoalItem({ goal, busy, onEdit, onRemove }: {
         {reached ? 'Target met' : statuses[goal.status]}
       </span>
     </div>
-    <p className="health-goal-meta">{goalPeriods[goal.period ?? 'one_time']} · {goalSources[goal.metric ?? 'manual']}</p>
+    <p className="health-goal-meta">{goalPeriods[goal.period ?? 'one_time']} · {goalSources[goal.metric ?? 'manual']}
+      {lower && <> · ↓ Lower is better <ShortHelp term={`direction for ${goal.title}`}>
+        {`Progress counts down from ${storedNumber(goal.start_value) ?? current}${unit} to ${target}${unit}.`}
+      </ShortHelp></>}</p>
     <div className="health-goal-reading">
       <strong>{values}</strong>
-      {ratio !== undefined && <span>{formatProgress.format(ratio)}</span>}
-      {hasProgress && <progress max={target} value={Math.max(0, Math.min(current, target))}
+      {ratio !== undefined && <span>{lower && !result?.done ? `${result?.remaining}${unit} to go` : formatProgress.format(ratio)}</span>}
+      {hasProgress && <progress max={lower ? 1 : target} value={lower ? ratio : Math.max(0, Math.min(current ?? 0, target ?? 0))}
         aria-label={`Progress for ${goal.title}`} aria-valuetext={values} />}
     </div>
     {goal.minimum_minutes != null && <p className="health-goal-rule">At least {goal.minimum_minutes} minutes per day</p>}
