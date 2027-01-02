@@ -9,7 +9,7 @@ type DeadlineScope = 'open' | 'overdue' | 'upcoming' | 'completed';
 type DeadlineSource = 'manual' | 'status' | 'documents' | 'uploads';
 
 const sourceLabels: Record<DeadlineSource, string> = {
-  manual: 'Manual deadline',
+  manual: 'Deadline',
   status: 'Status expiration',
   documents: 'Checklist expiration',
   uploads: 'Upload expiration',

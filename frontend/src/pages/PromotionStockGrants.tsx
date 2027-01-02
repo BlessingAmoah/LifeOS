@@ -1,3 +1,4 @@
+import CurrencySelect from '../components/CurrencySelect';
 import { useId, useState } from 'react';
 import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
@@ -59,7 +60,8 @@ function GrantForm({ row, today, currency, onDone }: { row?: StockGrant; today: 
         <select {...field('grant_type')}>{Object.entries(grantTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
       <div><label htmlFor={`${id}-granted_on`}>Grant date</label><input type="date" required {...field('granted_on')} /></div>
       <div><label htmlFor={`${id}-amount`}>Grant value</label><input type="number" inputMode="decimal" step="0.01" min="0" required {...field('amount')} /></div>
-      <div><label htmlFor={`${id}-currency`}>Currency</label><input required maxLength={3} pattern="[A-Za-z]{3}" {...field('currency')} /></div>
+      <div><label htmlFor={`${id}-currency`}>Currency</label>
+        <CurrencySelect id={`${id}-currency`} value={draft.currency} onChange={value => setDraft(current => ({ ...current, currency: value }))} /></div>
       <div><label htmlFor={`${id}-first_vest_months`}>First vest after (months)</label>
         <input type="number" inputMode="numeric" min="0" max="120" step="1" required {...field('first_vest_months')} /></div>
       <div><label htmlFor={`${id}-vest_every_months`}>Then every (months)</label>
@@ -90,7 +92,7 @@ export default function StockGrants({ grants, today, currency, layout }: { grant
   };
   return <section className="promotion-history promotion-bonuses" aria-labelledby="promotion-stock-grants">
     <div className="promotion-section-head"><h3 id="promotion-stock-grants">Stock grants <ShortHelp term="stock grants">Sign-on and other one-off stock grants. Review stock awards vest from each review cycle's settings above.</ShortHelp></h3>
-      {editing !== 'new' && grants.isSuccess && <button type="button" id="promotion-add-grant" className="btn-secondary" onClick={() => setEditing('new')}>Add grant</button>}</div>
+      {editing !== 'new' && grants.isSuccess && <button type="button" id="promotion-add-grant" className="btn-secondary card-actions-trigger" aria-label="Add grant" onClick={() => setEditing('new')}><span aria-hidden="true">+</span></button>}</div>
     {grants.isPending && <p role="status">Loading stock grants…</p>}
     {grants.isError && <ErrorMessage message="Could not load stock grants." onRetry={() => void grants.refetch()} />}
     {editing === 'new' && <GrantForm today={today} currency={currency} onDone={() => finish('new')} />}

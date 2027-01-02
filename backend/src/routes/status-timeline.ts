@@ -188,20 +188,51 @@ router.put(
   }
 );
 
-// Delete an entry
-router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
+// Deadlines a path created for this case. Ones also linked to another case stay, because that case still uses them.
+const casePathDeadlines = `SELECT p.deadline_id FROM immigration_path_steps p
+  WHERE p.case_id = $1 AND p.user_id = $2 AND p.deadline_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM immigration_case_steps s WHERE s.deadline_id = p.deadline_id AND s.case_id <> $1)`;
+
+router.get('/:id/delete-impact', authenticate, param('id').isUUID(), async (req: AuthRequest, res, next) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid case.' });
+  try {
+    const { rows } = await pool.query(`SELECT
+        (SELECT COUNT(*)::int FROM (${casePathDeadlines}) path) AS path_deadlines,
+        (SELECT COUNT(*)::int FROM immigration_case_steps s WHERE s.case_id = $1 AND s.deadline_id IS NOT NULL
+          AND s.deadline_id NOT IN (SELECT deadline_id FROM immigration_path_steps WHERE case_id = $1 AND deadline_id IS NOT NULL)) AS kept_deadlines
+      WHERE EXISTS (SELECT 1 FROM status_timeline WHERE id = $1 AND user_id = $2)`, [req.params.id, req.userId]);
+    if (!rows.length) return res.status(404).json({ error: 'Status timeline entry not found' });
+    res.json(rows[0]);
+  } catch (error) { next(error); }
+});
+
+// Deleting a case also removes the deadlines its paths created (and their reminders); deadlines linked by hand are kept.
+router.delete('/:id', authenticate, param('id').isUUID(), async (req: AuthRequest, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(404).json({ error: 'Status timeline entry not found' });
+  const client = await pool.connect();
   try {
     const { id } = req.params;
-    const result = await pool.query('DELETE FROM status_timeline WHERE id = $1 AND user_id = $2 RETURNING *', [id, req.userId]);
-
+    await client.query('BEGIN');
+    const { rows: pathDeadlines } = await client.query(`${casePathDeadlines}
+      AND EXISTS (SELECT 1 FROM status_timeline WHERE id = $1 AND user_id = $2) FOR UPDATE OF p`, [id, req.userId]);
+    const result = await client.query('DELETE FROM status_timeline WHERE id = $1 AND user_id = $2 RETURNING id', [id, req.userId]);
     if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Status timeline entry not found' });
     }
-
-    res.json({ message: 'Status timeline entry deleted successfully' });
+    const deadlineIds = pathDeadlines.map(row => row.deadline_id);
+    if (deadlineIds.length) {
+      await client.query(`DELETE FROM notifications WHERE user_id = $1 AND type = 'deadline' AND related_id = ANY($2::uuid[])`, [req.userId, deadlineIds]);
+      await client.query('DELETE FROM deadlines_reminders WHERE user_id = $1 AND id = ANY($2::uuid[])', [req.userId, deadlineIds]);
+    }
+    await client.query('COMMIT');
+    res.json({ message: 'Status timeline entry deleted successfully', deleted_deadlines: deadlineIds.length });
   } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => undefined);
     console.error('Error deleting status timeline entry:', error);
     res.status(500).json({ error: 'Failed to delete status timeline entry' });
+  } finally {
+    client.release();
   }
 });
 

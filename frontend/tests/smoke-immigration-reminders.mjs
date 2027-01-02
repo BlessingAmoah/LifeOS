@@ -239,7 +239,8 @@ try {
       }
       if (path === '/deadlines-reminders/new-manual' && request.method() === 'PUT') {
         const data = request.postDataJSON();
-        assert.deepEqual(data, { completed: true, completed_date: '2026-12-21' });
+        assert.ok([true, false].includes(data.completed));
+        assert.deepEqual(data, data.completed ? { completed: true, completed_date: '2026-12-21' } : { completed: false, completed_date: null });
         const saved = deadlines.find(deadline => deadline.id === 'new-manual');
         Object.assign(saved, data);
         return route.fulfill({ json: saved });
@@ -443,7 +444,9 @@ try {
     await currentStatus.getByText(/^Next deadline:/).getByRole('link', { name: upcoming.title }).click();
     const sharedDeadline = page.locator('.deadline-card[data-highlighted="true"]');
     await sharedDeadline.getByRole('heading', { name: upcoming.title }).waitFor();
-    await sharedDeadline.getByRole('button', { name: 'Mark complete' }).click();
+    // Mark complete lives in the card's ⋯ menu.
+    await sharedDeadline.getByRole('button', { name: `Actions for ${upcoming.title}` }).click();
+    await page.getByRole('dialog', { name: `Actions for ${upcoming.title}` }).getByRole('button', { name: 'Mark complete' }).click();
     const sharedWarning = page.getByRole('alertdialog', { name: `Continue with ${upcoming.title}?` });
     await sharedWarning.getByText(/Changes affect these cases: .*Example renewal/).waitFor();
     await sharedWarning.getByRole('button', { name: 'Cancel' }).click();
@@ -634,11 +637,21 @@ try {
     await form.getByLabel('Title *', { exact: true }).fill('File evidence packet');
     await form.getByRole('button', { name: 'Add deadline', exact: true }).click();
     const manual = queue.locator('.deadline-card').filter({ hasText: 'File evidence packet' });
-    await manual.getByRole('button', { name: 'Mark complete' }).click();
+    // A manual deadline is labelled by its type, not "Manual deadline".
+    await manual.getByText(/^Filing · /).waitFor();
+    assert.equal(await manual.getByRole('button', { name: 'Mark complete' }).count(), 0, 'Mark complete is behind the ⋯ menu');
+    const manualActions = page.getByRole('dialog', { name: 'Actions for File evidence packet' });
+    await manual.getByRole('button', { name: 'Actions for File evidence packet' }).click();
+    await manualActions.getByRole('button', { name: 'Mark complete' }).click();
     await page.getByText('Deadline completed. Find it under Completed.', { exact: true }).waitFor();
     await queue.getByRole('heading', { name: 'Deadline queue' }).and(page.locator(':focus')).waitFor();
     await shortcuts.getByRole('button', { name: 'Completed (2)' }).click();
     await manual.getByText('Completed Dec 21, 2026').waitFor();
+    await manual.getByRole('button', { name: 'Actions for File evidence packet' }).click();
+    const reopen = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/deadlines-reminders/new-manual'));
+    await manualActions.getByRole('button', { name: 'Mark not done' }).click();
+    assert.deepEqual((await reopen).postDataJSON(), { completed: false, completed_date: null });
+    await page.getByText('Deadline marked not done.', { exact: true }).waitFor();
 
     deadlines = [{ ...overdue, completed: true }];
     statuses[0].end_date = '2026-12-21';

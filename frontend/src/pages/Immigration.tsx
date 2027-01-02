@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import { useState, useMemo, useRef, useCallback, useEffect, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -55,6 +55,14 @@ interface DocumentChecklistForm {
   notes: string;
 }
 
+const deadlineDefaults = { deadline_type: '', deadline_date: '', title: '', description: '', is_critical: false, notes: '' };
+// "STEM OPT path" for deadlines a path created; otherwise the type the user entered, in sentence case.
+const deadlineSource = (deadline: { path_label?: string | null; deadline_type: string | null }) => {
+  if (deadline.path_label) return `${deadline.path_label} path`;
+  const type = deadline.deadline_type?.trim() ?? '';
+  return type ? type[0].toUpperCase() + type.slice(1) : 'Deadline';
+};
+
 interface DeadlineForm {
   deadline_type: string;
   deadline_date: string;
@@ -103,6 +111,8 @@ interface Deadline {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** Set when an immigration path created this deadline. */
+  path_label?: string | null;
 }
 
 interface UploadedDocument {
@@ -345,14 +355,7 @@ const Immigration = () => {
   });
 
   const { register: registerDeadline, handleSubmit: handleDeadlineSubmit, reset: resetDeadline, setValue: setDeadlineValue } = useForm<DeadlineForm>({
-    defaultValues: {
-      deadline_type: '',
-      deadline_date: new Date().toISOString().split('T')[0],
-      title: '',
-      description: '',
-      is_critical: false,
-      notes: '',
-    },
+    defaultValues: { ...deadlineDefaults, deadline_date: today },
   });
 
   // Upload form uses native FormData, not react-hook-form
@@ -387,6 +390,10 @@ const Immigration = () => {
     mutationFn: (id: string) => api.delete(`/status-timeline/${id}`),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['status-timeline'] });
+      // The case's path deadlines and links go with it.
+      void queryClient.invalidateQueries({ queryKey: ['deadlines-reminders'] });
+      void queryClient.invalidateQueries({ queryKey: ['immigration-case-steps'] });
+      void queryClient.invalidateQueries({ queryKey: ['immigration-path-steps'] });
       if (viewMode === 'status' && document.activeElement === document.body) focusImmigrationStatus();
       setNotice('status', { error: false, message: 'Status timeline entry deleted.' });
     },
@@ -443,11 +450,11 @@ const Immigration = () => {
   });
 
   const updateDeadlineMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<DeadlineForm & { completed?: boolean; completed_date?: string }> }) => api.put(`/deadlines-reminders/${id}`, data),
+    mutationFn: ({ id, data }: { id: string; data: Partial<DeadlineForm & { completed?: boolean; completed_date?: string | null }> }) => api.put(`/deadlines-reminders/${id}`, data),
     onSuccess: (_, { data }) => {
       queryClient.invalidateQueries({ queryKey: ['deadlines-reminders'] });
-      if (data.completed) {
-        setNotice('deadlines', { error: false, message: 'Deadline completed. Find it under Completed.' });
+      if (data.completed !== undefined) {
+        setNotice('deadlines', { error: false, message: data.completed ? 'Deadline completed. Find it under Completed.' : 'Deadline marked not done.' });
         if (locationRef.current === attachmentLocation) document.getElementById('deadline-queue-title')?.focus();
         return;
       }
@@ -576,7 +583,7 @@ const Immigration = () => {
     const uploadData: any = {
       document_type: (form.querySelector('[name="document_type"]') as HTMLInputElement)?.value || '',
       linked_stage: (form.querySelector('[name="linked_stage"]') as HTMLInputElement)?.value || '',
-      uploaded_date: (form.querySelector('[name="uploaded_date"]') as HTMLInputElement)?.value || new Date().toISOString().split('T')[0],
+      uploaded_date: (form.querySelector('[name="uploaded_date"]') as HTMLInputElement)?.value || today,
       expiry_date: (form.querySelector('[name="expiry_date"]') as HTMLInputElement)?.value || '',
       notes: (form.querySelector('[name="notes"]') as HTMLTextAreaElement)?.value || '',
     };
@@ -647,11 +654,12 @@ const Immigration = () => {
       to: viewSearch('appointments', { key: 'appointment', id: nextAppointment.id }),
     }] : []),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
-  const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline(); };
+  const startDeadline = () => { setShowDeadlineForm(true); setIsEditing(false); setSelectedDeadline(null); resetDeadline({ ...deadlineDefaults, deadline_date: today }); };
   const recordActions = (record: { id: string }, name: string, title: string | null,
     mutation: { isPending: boolean; mutate: (id: string) => void },
-    edit?: () => void, consequence = 'This cannot be undone.') => (
+    edit?: () => void, consequence = 'This cannot be undone.', extra?: (close: () => void) => ReactNode) => (
     <CardActions name={title || name}>{close => <>
+      {extra?.(close)}
       {edit && <button type="button" className="btn-secondary" disabled={mutation.isPending}
         onClick={() => { close(); edit(); }}>Edit</button>}
       <ConfirmButton className="btn-secondary" disabled={mutation.isPending}
@@ -809,7 +817,7 @@ const Immigration = () => {
       <header className="deadline-header">
         <div>
           <h3>{deadline.title}</h3>
-          <p className="deadline-meta">{['Manual deadline', deadline.deadline_type?.trim()].filter(Boolean).join(' · ')} · <time dateTime={deadlineDate(deadline)}>
+          <p className="deadline-meta">{deadlineSource(deadline)} · <time dateTime={deadlineDate(deadline)}>
             {!deadline.completed && deadlineDate(deadline) === today ? 'Today' : deadlineLabel(deadline)}
           </time></p>
           {deadline.completed_date && deadline.completed && <p className="deadline-meta">
@@ -824,11 +832,12 @@ const Immigration = () => {
       {deadline.description && <p>{deadline.description}</p>}
       {deadline.notes && <p className="deadline-meta">{deadline.notes}</p>}
       <div className="daily-actions deadline-actions">
-        {!deadline.completed && <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending || checkSharedEdit.isPending}
-          onClick={() => confirmSharedEdit('deadline', deadline.id, deadline.title,
-            () => updateDeadlineMutation.mutate({ id: deadline.id, data: { completed: true, completed_date: today } }))}>Mark complete</button>}
         {recordActions(deadline, 'deadline', deadline.title, deleteDeadlineMutation,
-          () => confirmSharedEdit('deadline', deadline.id, deadline.title, () => handleEditDeadline(deadline)), 'This also removes its reminder.')}
+          () => confirmSharedEdit('deadline', deadline.id, deadline.title, () => handleEditDeadline(deadline)), 'This also removes its reminder.',
+          close => <button type="button" className="btn-secondary" disabled={updateDeadlineMutation.isPending || checkSharedEdit.isPending}
+            onClick={() => { close(); confirmSharedEdit('deadline', deadline.id, deadline.title, () => updateDeadlineMutation.mutate({ id: deadline.id,
+              data: deadline.completed ? { completed: false, completed_date: null } : { completed: true, completed_date: today } })); }}>
+            {deadline.completed ? 'Mark not done' : 'Mark complete'}</button>)}
       </div>
     </article>
   );
@@ -1036,8 +1045,8 @@ const Immigration = () => {
               <div className="immigration-case-focus-cards" data-layout={caseLayout}>
                 <section aria-labelledby="case-next-deadline">
                   <h3 id="case-next-deadline">Next deadline</h3>
-                  {caseDeadline ? renderFocusRecords([caseDeadline]) : <p>No upcoming deadline linked to this case.</p>}
                   {caseOverdue.length > 0 && <><h4>Overdue ({caseOverdue.length})</h4>{renderFocusRecords(caseOverdue)}</>}
+                  {caseDeadline ? renderFocusRecords([caseDeadline]) : !caseOverdue.length && <p>No deadline linked to this case.</p>}
                 </section>
                 <section aria-labelledby="case-next-appointment">
                   <h3 id="case-next-appointment">Next appointment</h3>

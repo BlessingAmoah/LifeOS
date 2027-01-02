@@ -675,7 +675,8 @@
 .immigration-path-bar i { flex: 1; height: .55rem; border-radius: 999px; background: var(--muted-bg); border: 1px solid var(--border-strong); }
 .immigration-path-bar i[data-state='completed'] { background: var(--success); border-color: var(--success); }
 .immigration-path-bar i[data-state='skipped'] { background: repeating-linear-gradient(45deg, var(--border-strong) 0 3px, transparent 3px 6px); }
-.immigration-path-bar i[data-state='next'] { background: var(--primary); border-color: var(--primary); }
+/* Outlined, not filled: the next step is not done yet. */
+.immigration-path-bar i[data-state='next'] { border: 2px solid var(--primary); }
 .immigration-path-next {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem;
   margin: 0; padding: .6rem .75rem; border: 1px solid var(--primary); border-radius: .55rem; background: var(--info-bg);

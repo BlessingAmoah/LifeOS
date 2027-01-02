@@ -1,14 +1,15 @@
 import express from 'express';
-import multer from 'multer';
 import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
+import { isCalendarDate } from '../utils/financeValidation';
+import { memoryUpload } from '../utils/memoryUpload';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getContainerClient, generateBlobSASUrl } from '../config/azure';
 import { randomUUID } from 'node:crypto';
 import { storedFilePreview } from './stored-file-preview';
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = memoryUpload();
 
 // Get all uploaded documents
 router.get(
@@ -168,7 +169,9 @@ router.put(
     body('document_type').optional().trim(),
     body('linked_stage').optional().trim(),
     body('uploaded_date').optional().isISO8601().toDate(),
-    body('expiry_date').optional().matches(/^\d{4}-\d{2}-\d{2}$/).isISO8601({ strict: true }),
+    // null (or an emptied field) clears the expiry date.
+    body('expiry_date').optional({ values: 'null' }).customSanitizer(value => value === '' ? null : value)
+      .custom(value => value === null || isCalendarDate(value)),
     body('notes').optional().trim(),
   ],
   async (req: AuthRequest, res) => {

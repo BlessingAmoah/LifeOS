@@ -52,7 +52,7 @@ const progressText = (group: PathGroup) =>
   `${group.done} of ${group.steps.length} steps${group.skipped ? ` · ${group.skipped} skipped` : ''}`;
 
 function PathProgressBar({ group }: { group: PathGroup }) {
-  return <span className="immigration-path-bar" aria-hidden="true">
+  return <span className="immigration-path-bar" role="img" aria-label={`${group.done} of ${group.steps.length} done`}>
     {group.steps.map(step => <i key={step.id}
       data-state={step.status === 'open' ? (step === group.next ? 'next' : 'open') : step.status} />)}
   </span>;

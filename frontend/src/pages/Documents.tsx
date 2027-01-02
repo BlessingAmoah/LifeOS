@@ -721,7 +721,7 @@ const Documents = () => {
                   }}>{isPinned(folderLink(folder.id)) ? 'Unpin folder' : 'Pin folder'}</button>
                   <ConfirmButton className="btn-danger"
                     confirmationTitle={`Delete folder "${folder.name}"?`}
-                    consequence="This also deletes the documents inside this folder."
+                    help="Documents inside, including those in its subfolders, are kept and moved to Library root. Subfolders are removed."
                     confirmLabel="Delete folder" disabled={deleteFolderMutation.isPending}
                     onConfirm={() => { close(); deleteFolderMutation.mutate(folder.id); }}>Delete folder</ConfirmButton></>}
                 </CardActions>

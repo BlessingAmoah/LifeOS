@@ -1,7 +1,7 @@
 import express from 'express';
-import multer from 'multer';
 import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
+import { memoryUpload } from '../utils/memoryUpload';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getContainerClient } from '../config/azure';
 import { randomUUID } from 'node:crypto';
@@ -9,7 +9,7 @@ import { storedFilePreview } from './stored-file-preview';
 import { readWritingUpload, writingUploadField } from '../services/writingUpload';
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = memoryUpload();
 const findUploadedFile = async (id: string, userId: string | undefined) => {
   const { rows } = await pool.query<{ blob_url: string; file_name: string }>(
     `SELECT blob_url, file_name FROM documents WHERE id = $1 AND user_id = $2 AND document_type = 'file'`,

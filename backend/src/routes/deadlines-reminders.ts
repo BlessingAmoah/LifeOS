@@ -24,7 +24,8 @@ router.get(
 
       const { is_critical, completed, upcoming } = req.query;
 
-      let query = `SELECT *, TO_CHAR(deadline_date, 'YYYY-MM-DD') AS deadline_calendar_date
+      let query = `SELECT *, TO_CHAR(deadline_date, 'YYYY-MM-DD') AS deadline_calendar_date,
+        (SELECT p.path_label FROM immigration_path_steps p WHERE p.deadline_id = deadlines_reminders.id) AS path_label
         FROM deadlines_reminders WHERE user_id = $1`;
       const params: any[] = [req.userId];
       let paramIndex = 2;
@@ -116,7 +117,7 @@ router.put(
     body('description').optional().trim(),
     body('is_critical').optional().isBoolean(),
     body('completed').optional().isBoolean(),
-    body('completed_date').optional().isISO8601().toDate(),
+    body('completed_date').optional({ values: 'null' }).isISO8601().toDate(), // null clears it when a deadline is marked not done
     body('notes').optional().trim(),
   ],
   async (req: AuthRequest, res) => {
@@ -192,7 +193,11 @@ router.put(
 router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
   try {
     const { id } = req.params;
-    const result = await pool.query('DELETE FROM deadlines_reminders WHERE id = $1 AND user_id = $2 RETURNING *', [id, req.userId]);
+    const result = await pool.query(`WITH removed AS (
+        DELETE FROM deadlines_reminders WHERE id = $1 AND user_id = $2 RETURNING id
+      ), reminders AS (
+        DELETE FROM notifications WHERE user_id = $2 AND type = 'deadline' AND related_id IN (SELECT id FROM removed)
+      ) SELECT id FROM removed`, [id, req.userId]);
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Deadline not found' });

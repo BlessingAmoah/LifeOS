@@ -440,7 +440,12 @@ try {
     await folderActions.click();
     const actions = page.getByRole('dialog', { name: 'Actions for Records' });
     await actions.getByRole('button', { name: 'Delete folder' }).click();
-    await page.getByRole('alertdialog', { name: 'Delete folder "Records"?' }).getByRole('button', { name: 'Cancel' }).click();
+    const folderDelete = page.getByRole('alertdialog', { name: 'Delete folder "Records"?' });
+    const folderHelp = folderDelete.getByRole('button', { name: 'About this action' });
+    await folderHelp.click();
+    await folderDelete.getByText(/Documents inside, including those in its subfolders, are kept and moved to Library root/).waitFor();
+    await folderHelp.click();
+    await folderDelete.getByRole('button', { name: 'Cancel' }).click();
     await actions.getByRole('button', { name: 'Delete folder' }).and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await folderActions.and(page.locator(':focus')).waitFor();

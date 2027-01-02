@@ -77,7 +77,8 @@ a { color: var(--link); }
 }
 .section-help { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
 .section-help > :is(h2, h3, h4, label, p) { margin: 0; }
-.section-help .short-help > [role="tooltip"] {
+/* Overlaid so opening ⓘ never moves nearby buttons. */
+:is(.section-help, .confirm-dialog) .short-help > [role="tooltip"] {
   position: absolute;
   z-index: 1;
   inset-inline-start: 0;

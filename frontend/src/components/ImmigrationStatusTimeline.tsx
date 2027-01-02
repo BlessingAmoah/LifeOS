@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { daysFromReportingDate } from '../utils/reportingPeriod';
@@ -7,7 +9,8 @@ import { getImmigrationStatus, statusDate, type TimelineDates } from '../utils/i
 import HistoryYearPicker from './HistoryYearPicker';
 import DetailPanel from './DetailPanel';
 import CardActions from './CardActions';
-import ConfirmButton from './ConfirmButton';
+import ConfirmationDialog from './ConfirmationDialog';
+import ShortHelp from './ShortHelp';
 import LoadingSpinner from './LoadingSpinner';
 
 export type StatusRecord = TimelineDates & { notes: string | null };
@@ -15,6 +18,27 @@ const filters = [['all', 'All records'], ['active', 'Active'], ['pending', 'Pend
 const recordId = (id: string) => `immigration-status-record-${id}`;
 const recordsTitleId = 'immigration-status-records';
 const focusLinked = (element: HTMLLIElement | null) => element?.focus();
+
+type DeleteImpact = { path_deadlines: number; kept_deadlines: number };
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// Deleting a case removes the deadlines its paths created; the ⓘ says how many before the user confirms.
+function DeleteStatusButton({ record, disabled, onConfirm }: { record: StatusRecord; disabled: boolean; onConfirm: () => void }) {
+  const [open, setOpen] = useState(false);
+  const impact = useQuery({ queryKey: ['status-timeline', record.id, 'delete-impact'], enabled: open, gcTime: 0, staleTime: 0,
+    queryFn: ({ signal }) => api.get<DeleteImpact>(`/status-timeline/${record.id}/delete-impact`, { signal }).then(response => response.data) });
+  const details = impact.data ? [
+    impact.data.path_deadlines ? `Also deletes ${plural(impact.data.path_deadlines, 'path deadline')} and their reminders.` : '',
+    impact.data.kept_deadlines ? `${plural(impact.data.kept_deadlines, 'deadline')} you linked yourself ${impact.data.kept_deadlines === 1 ? 'is' : 'are'} kept.` : '',
+  ].filter(Boolean).join(' ') : impact.isError ? 'Could not check which deadlines are linked to this entry.' : 'Checking linked deadlines…';
+  return <>
+    <button type="button" className="btn-secondary" aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(true)}>Delete</button>
+    {open && <ConfirmationDialog title={`Delete status entry "${record.case_type}"?`} confirmLabel="Delete status entry"
+      confirmDisabled={impact.isPending}
+      help={<ShortHelp term="deleting this entry">{`Permanently removes the entry and its status expiration reminder. ${details}`}</ShortHelp>}
+      onCancel={() => setOpen(false)} onConfirm={() => { setOpen(false); onConfirm(); }} />}
+  </>;
+}
 
 export function focusImmigrationStatus(id?: string) {
   const record = id ? document.getElementById(recordId(id)) : null;
@@ -99,12 +123,7 @@ export default function ImmigrationStatusTimeline({ records, today, year, highli
               close();
               edit(record, document.getElementById(actionsId), true);
             }}>Edit expiry date</button>}
-          <ConfirmButton className="btn-secondary" disabled={!ready || deleting}
-            confirmationTitle={`Delete status entry "${record.case_type}"?`}
-            consequence="This permanently removes the entry and its status expiration reminder if one exists."
-            confirmLabel="Delete status entry" onConfirm={() => { close(); remove(record.id); }}>
-            Delete
-          </ConfirmButton>
+          <DeleteStatusButton record={record} disabled={!ready || deleting} onConfirm={() => { close(); remove(record.id); }} />
         </>}
       </CardActions>
       </div>

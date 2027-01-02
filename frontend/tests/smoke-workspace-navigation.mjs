@@ -2652,10 +2652,13 @@ try {
         competencies: ['Technical skills', 'Scope and impact', 'Collaboration'].map((name, index) =>
           ({ id: `competency-${index}`, name, rating: index ? 'developing' : 'meeting', evidence: index === 1 ? 'Led migration\nMentored peers' : '',
             next_step: '' })) },
-      '/promotion/compensation': ['2026 annual', '2025 annual'].map((cycle, index) => ({ id: `cycle-${index}`, cycle,
+      '/promotion/compensation': [{ id: 'cycle-future', cycle: 'FY27 review', effective_date: '2027-04-01', currency: 'USD', level: '62',
+        base_salary: null, merit_increase_percent: null, cash_reward: null, stock_reward: null, reward_rating: '', notes: '',
+        stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 },
+      ...['2026 annual', '2025 annual'].map((cycle, index) => ({ id: `cycle-${index}`, cycle,
         effective_date: `${2026 - index}-04-01`, currency: 'USD', level: '59', base_salary: '150000.00', merit_increase_percent: '4.00',
         cash_reward: '10000.00', stock_reward: '20000.00', reward_rating: 'Exceeds', notes: '',
-        stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 })),
+        stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 }))],
       '/promotion/stock-grants': [{ id: 'grant-sign-on', grant_type: 'sign_on', granted_on: '2026-03-01', currency: 'USD', amount: '40000.00',
         first_vest_months: 6, vest_every_months: 12, vest_count: 4, notes: '' }],
       '/promotion/bonuses': [
@@ -2698,6 +2701,12 @@ try {
       }
     }
     const currentPackage = page.getByLabel('Current package', { exact: true });
+    // A review that takes effect later waits as Upcoming instead of replacing the current package.
+    await currentPackage.getByRole('heading', { name: 'Current package · 2026 annual' }).waitFor();
+    const upcomingReview = page.getByLabel('Upcoming FY27 review', { exact: true });
+    await upcomingReview.getByText('Takes effect Apr 1, 2027 · Level 62', { exact: true }).waitFor();
+    await upcomingReview.getByRole('button', { name: 'Actions for FY27 review' }).waitFor();
+    assert.equal((await page.getByRole('button', { name: 'Add review cycle', exact: true }).textContent()).trim(), '+');
     assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Cash bonuses, last 12 months') }).locator('dd').textContent(), /7,000/);
     // FY2027 (Sep 2026 – Aug 2027): two 2,500 review vests per cycle plus the Sep 1, 2026 sign-on vest of 10,000.
     assert.match(await currentPackage.locator('dl > div', { has: page.getByText('Stock vesting in FY2027', { exact: true }) }).locator('dd').textContent(), /20,000/);
@@ -2747,7 +2756,16 @@ try {
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     const bonusForm = page.getByRole('form', { name: 'Edit Spot bonus' });
     assert.equal(await bonusForm.getByLabel('Amount').inputValue(), '5000.00');
+    assert.deepEqual(await bonusForm.getByLabel('Currency').locator('option').allTextContents(),
+      ['USD', 'GHS', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'CHF', 'JPY']);
+    await bonusForm.getByLabel('Amount').fill('5100');
     await bonusForm.getByRole('button', { name: 'Cancel' }).click();
+    const discardBonus = page.getByRole('alertdialog', { name: 'Discard changes?' });
+    await discardBonus.getByRole('button', { name: 'Keep editing' }).click();
+    assert.equal(await bonusForm.getByLabel('Amount').inputValue(), '5100', 'Keep editing leaves the change in place');
+    await bonusForm.getByRole('button', { name: 'Cancel' }).click();
+    await discardBonus.getByRole('button', { name: 'Discard', exact: true }).click();
+    await bonusForm.waitFor({ state: 'detached' });
     await page.locator('#promotion-bonus-actions-bonus-spot:focus').waitFor();
     await currentPackage.getByText('Stock award (RSU grant)', { exact: true }).waitFor();
     assert.equal(await page.getByText('Total this cycle').count(), 0);
@@ -2761,6 +2779,8 @@ try {
     }), 'Promotion labels and borders use the app theme colors');
     const history = page.getByRole('region', { name: 'Compensation history' });
     await history.getByRole('heading', { name: '2025 annual' }).waitFor();
+    const futureCard = history.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'FY27 review' }) });
+    assert.equal(await futureCard.getByText('Base salary', { exact: true }).count(), 0, 'History cards list only filled fields');
     await history.getByRole('button', { name: 'Actions for 2025 annual' }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
     await page.keyboard.press('Escape');

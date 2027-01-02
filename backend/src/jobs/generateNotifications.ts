@@ -14,41 +14,25 @@ export async function generateNotifications() {
     for (const user of users) {
       const userId = user.id;
 
-      // 1. Check for upcoming deadlines (next 7 days)
-      const deadlinesResult = await pool.query(
-        `SELECT id, title, deadline_date, is_critical
-         FROM deadlines_reminders
-         WHERE user_id = $1 
-           AND completed = false
-           AND deadline_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days'
-           AND id NOT IN (
-             SELECT related_id FROM notifications 
-             WHERE user_id = $1 
-               AND type = 'deadline' 
-               AND related_module = 'immigration'
-               AND scheduled_for >= CURRENT_DATE
+      // 1. Upcoming deadlines (next 7 days). One reminder per deadline and date, even after that date passes,
+      // so the hourly run never repeats one; moving the deadline to a new date earns a new reminder.
+      await pool.query(
+        `INSERT INTO notifications (user_id, type, title, message, related_module, related_id, priority, scheduled_for)
+         SELECT d.user_id, 'deadline',
+           CASE WHEN d.is_critical THEN '⚠️ Critical: ' ELSE '⏰ Upcoming: ' END || d.title,
+           'Deadline: ' || TO_CHAR(d.deadline_date, 'Mon FMDD, YYYY'), 'immigration', d.id,
+           CASE WHEN d.is_critical THEN 'urgent' ELSE 'high' END, d.deadline_date
+         FROM deadlines_reminders d
+         WHERE d.user_id = $1
+           AND d.completed = false
+           AND d.deadline_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '7 days'
+           AND NOT EXISTS (
+             SELECT 1 FROM notifications n
+             WHERE n.user_id = $1 AND n.type = 'deadline' AND n.related_id = d.id
+               AND n.scheduled_for::date = d.deadline_date
            )`,
         [userId]
       );
-
-      for (const deadline of deadlinesResult.rows) {
-        await pool.query(
-          `INSERT INTO notifications (
-            user_id, type, title, message, related_module, related_id,
-            priority, scheduled_for
-          ) VALUES ($1, 'deadline', $2, $3, 'immigration', $4, $5, $6)
-          ON CONFLICT DO NOTHING`,
-          [
-            userId,
-            deadline.is_critical ? `⚠️ Critical: ${deadline.title}` : `⏰ Upcoming: ${deadline.title}`,
-            `Deadline: ${new Date(deadline.deadline_date).toLocaleDateString()}`,
-            deadline.id,
-            deadline.is_critical ? 'urgent' : 'high',
-            deadline.deadline_date,
-          ]
-        );
-      }
-
 
       // 3. Check for upcoming career tasks/interviews
       const interviewsResult = await pool.query(
@@ -57,11 +41,12 @@ export async function generateNotifications() {
          WHERE user_id = $1
            AND outcome = 'pending'
            AND interview_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '3 days'
-           AND id NOT IN (
-             SELECT related_id FROM notifications
-             WHERE user_id = $1
-               AND type = 'career_task'
-               AND related_module = 'career'
+           AND NOT EXISTS (
+             SELECT 1 FROM notifications n
+             WHERE n.user_id = $1
+               AND n.type = 'career_task'
+               AND n.related_module = 'career'
+               AND n.related_id = interview_prep.id
            )`,
         [userId]
       );

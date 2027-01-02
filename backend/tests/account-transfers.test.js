@@ -198,6 +198,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('086_add_quarterly_commitment_actions.sql');
   await migrate('078_add_core_identity_records.sql');
   await migrate('024_add_immigration_module.sql');
+  await migrate('123_add_immigration_path_steps.sql');
   await migrate('032_add_financial_accounts.sql');
   await migrate('033_add_insurance_policies.sql');
   const [user, other, checking, savings, card, cedi, otherAccount, legacy] = Array.from({ length: 8 }, () => randomUUID());

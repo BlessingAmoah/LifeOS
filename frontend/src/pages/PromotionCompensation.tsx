@@ -1,13 +1,16 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { format, parseISO, subYears } from 'date-fns';
 import CardActions from '../components/CardActions';
 import DetailPanel from '../components/DetailPanel';
 import ConfirmButton from '../components/ConfirmButton';
+import ConfirmationDialog from '../components/ConfirmationDialog';
+import { useDraftNavigationWarning } from '../components/DraftNavigationGuard';
 import ErrorMessage from '../components/ErrorMessage';
 import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
 import api from '../services/api';
 import { financeMoney } from '../utils/finance';
+import CurrencySelect from '../components/CurrencySelect';
 import ShortHelp from '../components/ShortHelp';
 import VestScheduleFields, { draftVests, validVests, type VestDraft } from '../components/VestScheduleFields';
 import { fiscalYear, scheduledVests, vestedBetween, vestProgress, type SavedVest } from '../utils/stockVesting';
@@ -23,6 +26,13 @@ const key = ['promotion', 'compensation'] as const;
 const amountFields = [['base_salary', 'Base salary'], ['cash_reward', 'Cash reward (bonus)'], ['stock_reward', 'Stock reward (RSU value)']] as const;
 const money = (row: Compensation, value: string | null) => value == null ? '—' : financeMoney(row.currency, value);
 const percent = (value: string | null) => value == null ? '—' : `${Number(value)}%`;
+// Optional history columns; Stock reward always shows because it holds the vesting button.
+const historyColumns = [
+  ['level', 'Level', (row: Compensation) => row.level || null],
+  ['base_salary', 'Base salary', (row: Compensation) => row.base_salary == null ? null : money(row, row.base_salary)],
+  ['merit', 'Merit', (row: Compensation) => row.merit_increase_percent == null ? null : percent(row.merit_increase_percent)],
+  ['cash_reward', 'Cash reward', (row: Compensation) => row.cash_reward == null ? null : money(row, row.cash_reward)],
+] as const;
 const cashTotal = (row: Compensation) => [row.base_salary, row.cash_reward].reduce((sum, value) => sum + Number(value ?? 0), 0);
 
 type Bonus = { id: string; bonus_type: BonusType; received_on: string; currency: string; amount: string; notes: string };
@@ -45,6 +55,19 @@ const reviewVests = (row: Compensation) => row.stock_reward == null ? [] : sched
 type VestingDraft = { stock_reward: string; stock_first_vest_months: string; stock_vest_every_months: string; stock_vest_count: string };
 const vestingFields = [['stock_first_vest_months', 'First vest after (months)', 0, 120], ['stock_vest_every_months', 'Then every (months)', 1, 60],
   ['stock_vest_count', 'Number of vests', 1, 60]] as const;
+
+const discardLabels = { cancel: 'Keep editing', confirm: 'Discard' };
+// Cancel and leaving the page both ask before dropping edits to an open form.
+function useDiscardGuard(dirty: boolean, onDone: () => void, term: string): { cancel: () => void; dialog: ReactNode } {
+  const [asking, setAsking] = useState(false);
+  useDraftNavigationWarning(dirty ? `Discard your changes to this ${term}?` : null, undefined, undefined, undefined, discardLabels);
+  return {
+    cancel: () => dirty ? setAsking(true) : onDone(),
+    dialog: asking && <ConfirmationDialog title="Discard changes?" cancelLabel="Keep editing" confirmLabel="Discard"
+      help={<ShortHelp term="discarding changes">{`Your changes to this ${term} have not been saved.`}</ShortHelp>}
+      onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDone(); }} />,
+  };
+}
 
 const CalendarIcon = () => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
   strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18M8 14h2M14 14h2M8 18h2" /></svg>;
@@ -97,7 +120,10 @@ const vestingButton = (row: Compensation) => <DetailPanel title={`Stock vesting 
 function BonusForm({ row, today, currency, onDone }: { row?: Bonus; today: string; currency: string; onDone: () => void }) {
   const client = useQueryClient();
   const id = useId();
-  const [draft, setDraft] = useState<Omit<Bonus, 'id'>>(row ?? { bonus_type: 'spot', received_on: today, currency, amount: '', notes: '' });
+  const [initial] = useState<Omit<Bonus, 'id'>>(() => row ? { bonus_type: row.bonus_type, received_on: row.received_on, currency: row.currency,
+    amount: row.amount, notes: row.notes } : { bonus_type: 'spot', received_on: today, currency, amount: '', notes: '' });
+  const [draft, setDraft] = useState(initial);
+  const guard = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(initial), onDone, 'bonus');
   const save = useMutation({
     mutationFn: (value: Omit<Bonus, 'id'>) => row ? api.put(`/promotion/bonuses/${row.id}`, value) : api.post('/promotion/bonuses', value),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: bonusKey }); onDone(); },
@@ -112,15 +138,17 @@ function BonusForm({ row, today, currency, onDone }: { row?: Bonus; today: strin
         <select {...field('bonus_type')}>{Object.entries(bonusTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
       <div><label htmlFor={`${id}-received_on`}>Date received</label><input type="date" required {...field('received_on')} /></div>
       <div><label htmlFor={`${id}-amount`}>Amount</label><input type="number" inputMode="decimal" step="0.01" min="0" required {...field('amount')} /></div>
-      <div><label htmlFor={`${id}-currency`}>Currency</label><input required maxLength={3} pattern="[A-Za-z]{3}" {...field('currency')} /></div>
+      <div><label htmlFor={`${id}-currency`}>Currency</label>
+        <CurrencySelect id={`${id}-currency`} value={draft.currency} onChange={value => setDraft(current => ({ ...current, currency: value }))} /></div>
     </div>
     <label htmlFor={`${id}-notes`}>Notes</label>
     <input maxLength={1000} placeholder="What it was for, or tax withheld" {...field('notes')} />
     <div className="promotion-actions">
       <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : row ? 'Save changes' : 'Save bonus'}</button>
-      <button type="button" className="btn-secondary" onClick={onDone}>Cancel</button>
+      <button type="button" className="btn-secondary" onClick={guard.cancel}>Cancel</button>
       {save.isError && <p role="alert">Could not save this bonus. Check the date, currency, and amount.</p>}
     </div>
+    {guard.dialog}
   </form>;
 }
 
@@ -138,7 +166,7 @@ function CashBonuses({ bonuses, today, currency, layout }: { bonuses: UseQueryRe
   };
   return <section className="promotion-history promotion-bonuses" aria-labelledby="promotion-bonuses">
     <div className="promotion-section-head"><h3 id="promotion-bonuses">Cash bonuses <ShortHelp term="cash bonuses">Sign-on, spot, referral, and retention bonuses paid outside a review cycle. Bonuses received in the last 12 months count toward the current package total.</ShortHelp></h3>
-      {editing !== 'new' && bonuses.isSuccess && <button type="button" id="promotion-add-bonus" className="btn-secondary" onClick={() => setEditing('new')}>Add bonus</button>}</div>
+      {editing !== 'new' && bonuses.isSuccess && <button type="button" id="promotion-add-bonus" className="btn-secondary card-actions-trigger" aria-label="Add bonus" onClick={() => setEditing('new')}><span aria-hidden="true">+</span></button>}</div>
     {bonuses.isPending && <p role="status">Loading bonuses…</p>}
     {bonuses.isError && <ErrorMessage message="Could not load cash bonuses." onRetry={() => void bonuses.refetch()} />}
     {editing === 'new' && <BonusForm today={today} currency={currency} onDone={() => finish('new')} />}
@@ -168,9 +196,15 @@ function CashBonuses({ bonuses, today, currency, layout }: { bonuses: UseQueryRe
 function CompensationForm({ row, today, level, onDone }: { row?: Compensation; today: string; level: string; onDone: () => void }) {
   const client = useQueryClient();
   const id = useId();
-  const [draft, setDraft] = useState<Draft>(row ?? { cycle: '', effective_date: today, currency: 'USD', level, base_salary: null,
-    merit_increase_percent: null, cash_reward: null, stock_reward: null, reward_rating: '', notes: '',
-    stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 });
+  const [initial] = useState<Draft>(() => {
+    if (!row) return { cycle: '', effective_date: today, currency: 'USD', level, base_salary: null,
+      merit_increase_percent: null, cash_reward: null, stock_reward: null, reward_rating: '', notes: '',
+      stock_first_vest_months: 6, stock_vest_every_months: 6, stock_vest_count: 8 };
+    const { id: _id, ...saved } = row;
+    return saved;
+  });
+  const [draft, setDraft] = useState<Draft>(initial);
+  const guard = useDiscardGuard(JSON.stringify(draft) !== JSON.stringify(initial), onDone, 'review cycle');
   const save = useMutation({
     // A new stock value or start date makes saved vests stale, so they return to the schedule.
     mutationFn: (value: Draft) => row ? api.put(`/promotion/compensation/${row.id}`, value.stock_reward !== row.stock_reward
@@ -190,7 +224,8 @@ function CompensationForm({ row, today, level, onDone }: { row?: Compensation; t
       <div><label htmlFor={`${id}-cycle`}>Review cycle</label><input {...text('cycle')} required maxLength={60} placeholder="e.g. FY26 annual review" /></div>
       <div><label htmlFor={`${id}-effective_date`}>Effective date</label><input type="date" required {...text('effective_date')} /></div>
       <div><label htmlFor={`${id}-level`}>Level</label><input {...text('level')} maxLength={60} placeholder="e.g. 60" /></div>
-      <div><label htmlFor={`${id}-currency`}>Currency</label><input {...text('currency')} required maxLength={3} pattern="[A-Za-z]{3}" /></div>
+      <div><label htmlFor={`${id}-currency`}>Currency</label>
+        <CurrencySelect id={`${id}-currency`} value={draft.currency} onChange={value => setDraft(current => ({ ...current, currency: value }))} /></div>
       {amountFields.map(([field, label]) => <div key={field}><label htmlFor={`${id}-${field}`}>{label}</label><input {...number(field)} min="0" /></div>)}
       <div><label htmlFor={`${id}-merit_increase_percent`}>Merit increase (%)</label><input {...number('merit_increase_percent')} min="-100" max="1000" /></div>
       <div><label htmlFor={`${id}-reward_rating`}>Reward rating</label><input {...text('reward_rating')} maxLength={60} placeholder="e.g. 140%, Exceeded" /></div>
@@ -199,9 +234,10 @@ function CompensationForm({ row, today, level, onDone }: { row?: Compensation; t
     <input {...text('notes')} maxLength={1000} placeholder="Promo adjustment or manager comments" />
     <div className="promotion-actions">
       <button type="submit" className="btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : row ? 'Save changes' : 'Save record'}</button>
-      <button type="button" className="btn-secondary" onClick={onDone}>Cancel</button>
+      <button type="button" className="btn-secondary" onClick={guard.cancel}>Cancel</button>
       {save.isError && <p role="alert">Could not save this record. Check the cycle, date, currency, and amounts.</p>}
     </div>
+    {guard.dialog}
   </form>;
 }
 
@@ -215,7 +251,9 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
     queryFn: ({ signal }) => api.get<Bonus[]>('/promotion/bonuses', { signal }).then(response => response.data) });
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/promotion/compensation/${id}`),
     onSuccess: () => client.invalidateQueries({ queryKey: key }) });
-  const [current, previous] = records.data ?? [];
+  // A record takes over as the current package on its effective date; later ones wait as upcoming.
+  const [current, previous] = (records.data ?? []).filter(row => row.effective_date <= today);
+  const upcoming = (records.data ?? []).filter(row => row.effective_date > today).reverse();
   const grants = useQuery({ queryKey: grantKey,
     queryFn: ({ signal }) => api.get<StockGrant[]>('/promotion/stock-grants', { signal }).then(response => response.data) });
   const currentBonuses = current ? recentBonuses(current, bonuses.data ?? [], today) : [];
@@ -234,16 +272,22 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
       consequence="This removes this compensation record." confirmLabel="Delete record"
       onConfirm={() => { close(); remove.mutate(row.id); }}>Delete</ConfirmButton>
   </>}</CardActions>;
+  const tableColumns = historyColumns.filter(([, , value]) => (records.data ?? []).some(row => value(row) != null));
+  const showRating = (records.data ?? []).some(row => row.reward_rating);
   const finishEditing = (id: string | 'new') => {
     setEditing(null);
     requestAnimationFrame(() => document.getElementById(id === 'new' ? 'promotion-add-cycle' : `promotion-compensation-actions-${id}`)?.focus());
   };
   return <section className="dashboard-section promotion-compensation" aria-labelledby="promotion-compensation">
     <header className="promotion-section-head"><h2 id="promotion-compensation">Compensation <ShortHelp term="compensation">Record each review cycle. The latest effective record is your current package.</ShortHelp></h2>
-      {editing !== 'new' && records.isSuccess && <button type="button" id="promotion-add-cycle" className="btn-primary" onClick={() => setEditing('new')}>Add review cycle</button>}</header>
+      {editing !== 'new' && records.isSuccess && <button type="button" id="promotion-add-cycle" className="btn-secondary card-actions-trigger" aria-label="Add review cycle" onClick={() => setEditing('new')}><span aria-hidden="true">+</span></button>}</header>
     {records.isPending && <p role="status">Loading compensation…</p>}
     {records.isError && <ErrorMessage message="Could not load compensation." onRetry={() => void records.refetch()} />}
     {editing === 'new' && <CompensationForm today={today} level={level} onDone={() => finishEditing('new')} />}
+    {upcoming.map(row => editing === row.id ? null : <div key={row.id} className="promotion-package promotion-upcoming" aria-label={`Upcoming ${row.cycle}`}>
+      <div className="promotion-card-head"><h3>Upcoming · {row.cycle}</h3>{rowActions(row)}</div>
+      <p className="promotion-muted">Takes effect {format(parseISO(row.effective_date), 'PP')}{row.level ? ` · Level ${row.level}` : ''}</p>
+    </div>)}
     {current && <div className="promotion-package" aria-label="Current package">
       <h3>Current package · {current.cycle}</h3>
       <dl>
@@ -257,21 +301,24 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
         <div><dt>Stock vesting in {fy.label}</dt><dd>{fyVested ? financeMoney(current.currency, String(fyVested)) : '—'}</dd></div>
         <div><dt>Stock vested to date</dt><dd>{stock.vested ? financeMoney(current.currency, stock.vested.toFixed(2)) : '—'}</dd></div>
         <div><dt>Stock left to vest</dt><dd>{stock.left ? financeMoney(current.currency, stock.left.toFixed(2)) : '—'}</dd></div>
-        <div><dt><span>Total compensation</span> <ShortHelp term="total compensation">{`Base + cash reward + cash bonuses from the last 12 months + stock vesting in ${fy.label} (${format(parseISO(fy.start), 'PP')} – ${format(parseISO(fy.end), 'PP')}). Grant values are not added; only what vests.`}</ShortHelp></dt><dd>{financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses) + fyVested))}</dd></div>
+        <div><dt><span>Total compensation</span> <ShortHelp term="total compensation">{`Base + cash reward + cash bonuses from the last 12 months + stock vesting in ${fy.label} (${format(parseISO(fy.start), 'PP')} – ${format(parseISO(fy.end), 'PP')}). Grant values are not added; only what vests.`}</ShortHelp></dt><dd>{current.base_salary == null && current.cash_reward == null && !currentBonuses.length && !fyVested ? '—'
+          : financeMoney(current.currency, String(cashTotal(current) + sumBonuses(currentBonuses) + fyVested))}</dd></div>
       </dl>
       <p className="promotion-muted">Effective {format(parseISO(current.effective_date), 'PP')}{current.level ? ` · Level ${current.level}` : ''}</p>
     </div>}
     {records.isSuccess && !records.data.length && editing !== 'new' && <p className="promotion-muted">No compensation recorded yet.</p>}
     {!!records.data?.length && layout === 'list' && <div className="promotion-table-wrap"><table className="promotion-table">
       <caption>Compensation history</caption>
-      <thead><tr><th scope="col">Cycle</th><th scope="col">Effective</th><th scope="col">Level</th><th scope="col">Base salary</th>
-        <th scope="col">Merit</th><th scope="col">Cash reward</th><th scope="col">Stock reward</th><th scope="col">Rating</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Cycle</th><th scope="col">Effective</th>
+        {tableColumns.map(([field, label]) => <th key={field} scope="col">{label}</th>)}
+        <th scope="col">Stock reward</th>{showRating && <th scope="col">Rating</th>}<th scope="col">Actions</th></tr></thead>
       <tbody>{records.data.map(row => editing === row.id
-        ? <tr key={row.id}><td colSpan={9}><CompensationForm row={row} today={today} level={level} onDone={() => finishEditing(row.id)} /></td></tr>
+        ? <tr key={row.id}><td colSpan={5 + tableColumns.length + (showRating ? 1 : 0)}><CompensationForm row={row} today={today} level={level} onDone={() => finishEditing(row.id)} /></td></tr>
         : <tr key={row.id}>
-          <th scope="row">{row.cycle}</th><td>{format(parseISO(row.effective_date), 'PP')}</td><td>{row.level || '—'}</td>
-          <td>{money(row, row.base_salary)}</td><td>{percent(row.merit_increase_percent)}</td><td>{money(row, row.cash_reward)}</td>
-          <td><span className="promotion-stock-cell">{money(row, row.stock_reward)}{vestingButton(row)}</span></td><td>{row.reward_rating || '—'}</td>
+          <th scope="row">{row.cycle}</th><td>{format(parseISO(row.effective_date), 'PP')}</td>
+          {tableColumns.map(([field, , value]) => <td key={field}>{value(row) ?? '—'}</td>)}
+          <td><span className="promotion-stock-cell">{money(row, row.stock_reward)}{vestingButton(row)}</span></td>
+          {showRating && <td>{row.reward_rating || '—'}</td>}
           <td className="promotion-row-actions">{rowActions(row)}</td>
         </tr>)}</tbody>
     </table></div>}
@@ -282,12 +329,10 @@ export default function PromotionCompensation({ level, layout = 'list' }: { leve
           <div className="promotion-card-head"><h4>{row.cycle}</h4>{rowActions(row)}</div>
           <p className="promotion-muted">Effective {format(parseISO(row.effective_date), 'PP')}{row.level ? ` · Level ${row.level}` : ''}</p>
           <dl>
-            <div><dt>Base salary</dt><dd>{money(row, row.base_salary)}</dd></div>
-            <div><dt>Merit</dt><dd>{percent(row.merit_increase_percent)}</dd></div>
-            <div><dt>Cash reward</dt><dd>{money(row, row.cash_reward)}</dd></div>
+            {historyColumns.slice(1).map(([field, label, value]) => value(row) != null && <div key={field}><dt>{label}</dt><dd>{value(row)}</dd></div>)}
             <div><dt>Stock reward</dt><dd className="promotion-stock-cell">{money(row, row.stock_reward)}{vestingButton(row)}</dd></div>
             {row.stock_reward != null && <div><dt>Stock vesting</dt><dd>{row.stock_vest_count} vests, every {row.stock_vest_every_months} mo</dd></div>}
-            <div><dt>Rating</dt><dd>{row.reward_rating || '—'}</dd></div>
+            {row.reward_rating && <div><dt>Rating</dt><dd>{row.reward_rating}</dd></div>}
           </dl>
         </>}
       </li>)}</ul>
