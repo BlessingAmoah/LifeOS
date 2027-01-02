@@ -67,6 +67,18 @@ try {
           pathSteps.push(...created);
           return route.fulfill({ status: 201, json: { steps: created } });
         }
+        const addTo = path.match(/^\/immigration-paths\/cases\/status\/paths\/([a-z0-9_]+)\/steps$/);
+        if (addTo && request.method() === 'POST') {
+          const siblings = pathSteps.filter(item => item.path_key === addTo[1]);
+          const id = `path-added-${pathSteps.length}`;
+          const deadline_id = body.due_date ? `${id}-deadline` : null;
+          if (deadline_id) deadlines.push({ id: deadline_id, title: body.title, deadline_type: siblings[0].path_label,
+            deadline_date: body.due_date, deadline_calendar_date: body.due_date, completed: false, is_critical: false });
+          const added = { ...siblings[0], id, step_key: id.replace(/-/g, '_'), position: siblings.length, title: body.title,
+            documents_needed: null, follow_up: null, critical: false, status: 'open', completed_date: null, deadline_id, due_date: body.due_date };
+          pathSteps.push(added);
+          return route.fulfill({ status: 201, json: added });
+        }
         const step = pathSteps.find(item => `/immigration-paths/steps/${item.id}` === path);
         if (!step) return route.fulfill({ status: 404, json: { error: 'Path step not found' } });
         const dropDeadline = () => {
@@ -273,8 +285,17 @@ try {
     const summary = page.getByRole('region', { name: 'Cases and status' });
     const currentStatus = summary.getByRole('article', { name: 'Example', exact: true });
     const pendingCases = summary.getByRole('article', { name: 'Example renewal', exact: true });
-    const manageActive = currentStatus.getByRole('button', { name: 'Manage steps: Example', exact: true });
-    const managePending = pendingCases.getByRole('button', { name: 'Manage steps: Example renewal', exact: true });
+    // Path and step panels open from each case card's actions icon rather than separate buttons.
+    const caseAction = (card, name, action) => ({
+      trigger: card.getByRole('button', { name: `Actions for ${name}`, exact: true }),
+      waitFor(options) { return this.trigger.waitFor(options); },
+      async click() {
+        await this.trigger.click();
+        await page.getByRole('dialog', { name: `Actions for ${name}`, exact: true }).getByRole('button', { name: action, exact: true }).click();
+      },
+    });
+    const manageActive = caseAction(currentStatus, 'Example', 'Manage steps');
+    const managePending = caseAction(pendingCases, 'Example renewal', 'Manage steps');
     const activeSteps = page.getByRole('dialog', { name: 'Steps for Example', exact: true });
     const pendingSteps = page.getByRole('dialog', { name: 'Steps for Example renewal', exact: true });
     const documentsCard = page.getByRole('region', { name: 'Document checklist' });
@@ -404,7 +425,7 @@ try {
     await createStep.getByRole('button', { name: 'Save and link to case' }).click();
     await pendingSteps.getByRole('link', { name: 'Open case appointment' }).waitFor();
     await page.keyboard.press('Escape');
-    await managePending.and(page.locator(':focus')).waitFor();
+    await managePending.trigger.and(page.locator(':focus')).waitFor();
     await pendingCases.getByText(/^Next appointment:/).getByRole('link', { name: 'Open case appointment' }).waitFor();
     assert.equal(createdCaseSteps, 1);
     await managePending.click();
@@ -1244,26 +1265,41 @@ try {
     await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
     const exampleCase = summary.getByRole('article', { name: 'Example', exact: true });
     await summary.getByRole('article', { name: 'Example renewal', exact: true })
-      .getByRole('button', { name: 'Start a path: Example renewal', exact: true }).waitFor();
-    await exampleCase.getByRole('button', { name: 'Start a path: Example', exact: true }).click();
+      .getByRole('button', { name: 'Actions for Example renewal', exact: true }).waitFor();
+    assert.equal(await summary.locator('.immigration-path-trigger').count(), 0, 'Cases without a path show no path summary');
+    // Adding a case is available from the Overview, not only from the Status timeline.
+    await summary.getByRole('button', { name: 'Add case', exact: true }).click();
+    const addCase = page.getByRole('dialog', { name: 'Add status', exact: true });
+    await addCase.waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('view'), 'status');
+    await page.keyboard.press('Escape');
+    await addCase.waitFor({ state: 'hidden' });
+    await page.goto(`${origin}/dashboard/immigration?view=dashboard`);
+    await caseAction(exampleCase, 'Example', 'Start a path').click();
     const paths = page.getByRole('dialog', { name: 'Paths for Example', exact: true });
-    await paths.getByRole('note').getByText('Planning template, not legal advice — confirm with your DSO.', { exact: true }).waitFor();
-    const pathChoice = paths.getByLabel('Path', { exact: true });
-    await pathChoice.waitFor();
-    assert.deepEqual(await pathChoice.locator('option').allTextContents(), ['STEM OPT extension', 'H-1B', 'Green card']);
-    for (const option of ['h1b', 'green_card']) {
-      await pathChoice.selectOption(option);
-      await paths.getByRole('note').getByText("Planning template, not legal advice — confirm with your employer's immigration attorney.",
-        { exact: true }).waitFor();
+    const disclaimer = () => paths.locator('.immigration-path-note [role="tooltip"]').textContent();
+    // A case type no template fits opens on Custom path and points to a general adviser, not a DSO.
+    await paths.getByRole('button', { name: 'Custom path', exact: true, pressed: true }).waitFor();
+    assert.equal(await paths.getByRole('button', { name: /^Suggested/ }).count(), 0);
+    assert.equal(await disclaimer(),
+      'Planning template, not legal advice — confirm with an official government source or a licensed immigration adviser.');
+    await paths.getByRole('button', { name: 'All templates', exact: true }).click();
+    assert.deepEqual(await paths.getByRole('list', { name: 'All templates' }).locator('li > div > strong').allTextContents(),
+      ['STEM OPT extension', 'H-1B', 'Green card']);
+    for (const option of ['H-1B', 'Green card']) {
+      await paths.getByRole('button', { name: `Use ${option} template`, exact: true }).click();
+      assert.equal(await disclaimer(), "Planning template, not legal advice — confirm with your employer's immigration attorney.");
     }
-    await pathChoice.selectOption('h1b');
-    await paths.getByRole('list', { name: 'H-1B steps to add' }).getByText('Employer submits H-1B cap registration', { exact: true }).waitFor();
-    await pathChoice.selectOption('stem_opt');
+    await paths.getByRole('button', { name: 'Use H-1B template', exact: true }).click();
+    assert.match(await paths.getByRole('list', { name: 'H-1B steps to add', includeHidden: true }).textContent(),
+      /Employer submits H-1B cap registration/);
+    await paths.getByRole('button', { name: 'Use STEM OPT extension template', exact: true }).click();
+    assert.equal(await disclaimer(), 'Planning template, not legal advice — confirm with your DSO.');
     await paths.getByLabel('Current OPT end date (optional)', { exact: true }).fill('2027-03-31');
     await paths.getByLabel('I-765 filing date (optional)', { exact: true }).fill('2027-01-15');
     await paths.getByLabel('STEM OPT start date (optional)', { exact: true }).fill('2027-04-01');
-    const stemPreview = paths.getByRole('list', { name: 'STEM OPT extension steps to add' });
-    assert.equal(await stemPreview.getByRole('listitem').count(), 6);
+    const stemPreview = paths.getByRole('list', { name: 'STEM OPT extension steps to add', includeHidden: true });
+    assert.equal(await stemPreview.locator('li').count(), 6);
     assert.deepEqual(await stemPreview.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
       ['2027-03-31', '2027-02-14', '2028-04-01', '2029-04-01']);
     assert.ok(await paths.evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'Path panel overflows at 320px');
@@ -1292,32 +1328,27 @@ try {
           follow_up: 'Also due if you leave the employer early. Confirm the exact date with your DSO.', critical: false },
       ],
     } }]);
-    const drawerSteps = paths.getByRole('list', { name: 'STEM OPT extension steps', exact: true });
-    const drawerI765 = drawerSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
-    await drawerI765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
-    await drawerI765.getByText('Critical', { exact: false }).waitFor();
-    assert.equal(await drawerSteps.getByRole('listitem').count(), 6);
-    assert.equal(await pathChoice.locator('option', { hasText: 'STEM OPT extension (already started)' }).count(), 1);
-    await paths.getByRole('button', { name: 'Start STEM OPT extension path', exact: true }).click();
-    await paths.getByText('This case already has the STEM OPT extension path. Edit its steps above instead of starting it again.').waitFor();
-    assert.equal(pathRequests.length, 1, 'Starting the same path twice must not send another request');
+    await paths.getByRole('heading', { name: 'Add another path', exact: true }).waitFor();
+    await paths.getByRole('button', { name: 'All templates', exact: true }).click();
+    assert.equal(await paths.getByRole('button', { name: 'Use STEM OPT extension template' }).count(), 0,
+      'A started template cannot be started again');
     assert.equal(pathSteps.length, 6);
     assert.equal(deadlines.length, 4);
-    await page.keyboard.press('Escape');
-    await paths.waitFor({ state: 'hidden' });
 
-    // The checklist is open directly on the case card, with one "Mark done" for the next step.
-    const stemPath = exampleCase.getByRole('region', { name: 'STEM OPT extension path', exact: true });
+    // The checklist lives in the panel, collapsed, with one "Mark done" for the next step.
+    const stemPath = paths.getByRole('region', { name: 'STEM OPT extension path', exact: true });
     const stemSteps = stemPath.getByRole('list', { name: 'STEM OPT extension steps', exact: true });
     const i765 = stemSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
-    const pathStatus = exampleCase.getByRole('status');
+    const pathStatus = paths.getByRole('status');
     const stepAction = async (title, action) => {
       await stemSteps.getByRole('button', { name: `Actions for ${title}`, exact: true }).click();
       await page.getByRole('dialog', { name: `Actions for ${title}`, exact: true }).getByRole('button', { name: action, exact: true }).click();
     };
     await stemPath.getByText('0 of 6 steps', { exact: true }).waitFor();
-    await exampleCase.getByRole('note').getByText('Planning template, not legal advice — confirm with your DSO.', { exact: true }).waitFor();
+    assert.equal(await stemSteps.isVisible(), false, 'The checklist starts collapsed');
+    await stemPath.getByText('Checklist (6 steps)', { exact: true }).click();
     await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
+    await i765.getByText('Critical', { exact: false }).waitFor();
     assert.equal(await stemSteps.getByRole('listitem').count(), 6);
     assert.equal(await stemPath.getByRole('button', { name: /^Mark done/ }).count(), 1, 'Only the next step has a visible Mark done button');
     pathRequests.length = 0;
@@ -1365,10 +1396,54 @@ try {
     await stepAction('File Form I-765 for the STEM OPT extension', 'Reopen step');
     await pathStatus.getByText('Step reopened.').waitFor();
     await i765.getByText(/· In deadline queue$/).waitFor();
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Path checklist overflows the page at 320px');
     await stemPath.getByText('1 of 5 steps · 1 skipped', { exact: true }).waitFor();
-    await exampleCase.getByRole('button', { name: 'Manage paths: Example', exact: true }).waitFor();
-    await page.getByRole('list', { name: 'Path progress' }).getByText('STEM OPT extension path · 1 of 5 steps · 1 skipped', { exact: true }).waitFor();
+
+    // Steps can be added to a started path.
+    pathRequests.length = 0;
+    await stemPath.getByRole('button', { name: 'Add step to STEM OPT extension path', exact: true }).click();
+    const addStep = stemPath.getByRole('form', { name: 'Add step to STEM OPT extension' });
+    await addStep.getByLabel('Step title', { exact: true }).fill('Book travel signature appointment');
+    await addStep.getByLabel('Due date (optional)', { exact: true }).fill('2027-03-10');
+    await addStep.getByRole('button', { name: 'Add step', exact: true }).click();
+    await pathStatus.getByText('Step added. It is in the deadline queue.').waitFor();
+    await stemSteps.getByRole('listitem').filter({ hasText: 'Book travel signature appointment' }).getByText(/Due Mar 10, 2027/).waitFor();
+    await stemPath.getByText('1 of 6 steps · 1 skipped', { exact: true }).waitFor();
+    assert.deepEqual(pathRequests, [{ method: 'POST', path: '/immigration-paths/cases/status/paths/stem_opt/steps',
+      body: { title: 'Book travel signature appointment', due_date: '2027-03-10' } }]);
+
+    // A custom path with your own steps.
+    pathRequests.length = 0;
+    await paths.getByRole('button', { name: 'Custom path', exact: true }).click();
+    const custom = paths.getByRole('form', { name: 'Custom path' });
+    await custom.getByLabel('Path name', { exact: true }).fill('Visitor visa');
+    await custom.getByLabel('Step 1 title', { exact: true }).fill('Gather passport and bank statements');
+    await custom.getByRole('button', { name: '+ Add step', exact: true }).click();
+    await custom.getByLabel('Step 2 title', { exact: true }).fill('Submit biometrics');
+    await custom.getByLabel('Step 2 due date (optional)', { exact: true }).fill('2027-03-03');
+    assert.ok(await paths.evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'Custom path form overflows at 320px');
+    await custom.getByRole('button', { name: 'Start path', exact: true }).click();
+    await pathStatus.getByText('Visitor visa path added to Example. Dated steps are in the deadline queue.').waitFor();
+    assert.deepEqual(pathRequests, [{ method: 'POST', path: '/immigration-paths/cases/status', body: {
+      path: 'custom_visitor_visa', label: 'Visitor visa', steps: [
+        { step_key: 'step_1', title: 'Gather passport and bank statements', due_date: null, documents_needed: null, follow_up: null, critical: false },
+        { step_key: 'step_2', title: 'Submit biometrics', due_date: '2027-03-03', documents_needed: null, follow_up: null, critical: false },
+      ] } }]);
+    await paths.getByRole('region', { name: 'Visitor visa path', exact: true }).getByText('0 of 2 steps', { exact: true }).waitFor();
+    assert.equal(await disclaimer(), 'Planning template, not legal advice — confirm with your DSO or an official government source or a licensed immigration adviser.');
+    await page.keyboard.press('Escape');
+    await paths.waitFor({ state: 'hidden' });
+    await exampleCase.getByRole('button', { name: 'Actions for Example', exact: true }).and(page.locator(':focus')).waitFor();
+
+    // The case card stays compact: no checklist, just progress and the next step.
+    const cardPaths = exampleCase.getByRole('group', { name: 'Paths for Example: 1 of 8 steps', exact: true });
+    await cardPaths.getByText('2 paths', { exact: true }).waitFor();
+    await cardPaths.getByText('Next: Complete and sign Form I-983 training plan with your employer', { exact: true }).waitFor();
+    assert.equal(await exampleCase.locator('.immigration-path-steps:not(dialog .immigration-path-steps)').count(), 0, 'The case card does not show the checklist');
+    await exampleCase.getByRole('button', { name: 'Actions for Example', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Actions for Example', exact: true }).getByRole('button', { name: 'Manage paths', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Case card overflows the page at 320px');
+    await page.getByRole('list', { name: 'Path progress' }).getByText('STEM OPT extension path · 1 of 6 steps · 1 skipped', { exact: true }).waitFor();
     await page.goto(`${origin}/dashboard/immigration?view=deadlines`);
     await page.getByRole('heading', { name: 'File Form I-765 for the STEM OPT extension', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Save the I-797C receipt notice', exact: true }).waitFor();

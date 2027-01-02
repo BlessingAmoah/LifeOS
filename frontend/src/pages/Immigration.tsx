@@ -15,7 +15,7 @@ import ImmigrationAppointments from '../components/ImmigrationAppointments';
 import { formatAppointmentTime, isUpcomingAppointment, useImmigrationAppointments } from '../hooks/useImmigrationAppointments';
 import ImmigrationAttachment, { documentAttachmentKeys } from '../components/ImmigrationAttachment';
 import ImmigrationCaseStepForm from '../components/ImmigrationCaseStepForm';
-import ImmigrationCasePaths, { CasePathSummary } from '../components/ImmigrationCasePaths';
+import ImmigrationCasePaths, { CasePathMenuItem, CasePathSummary } from '../components/ImmigrationCasePaths';
 import ImmigrationDeadlineQueue, { type DeadlineQueueItem } from '../components/ImmigrationDeadlineQueue';
 import ImmigrationStatusTimeline, { focusImmigrationStatus, type StatusRecord } from '../components/ImmigrationStatusTimeline';
 import StoredDocumentPreview from '../components/StoredDocumentPreview';
@@ -171,6 +171,7 @@ const Immigration = () => {
   });
   const [statusEditor, setStatusEditor] = useState<{ record?: StatusRecord; trigger: HTMLElement | null; expiry?: boolean }>();
   const statusDialog = useRef<HTMLDialogElement>(null);
+  const caseMenuTargets = useRef(new Map<string, HTMLButtonElement>());
   const [showDocumentForm, setShowDocumentForm] = useState(false);
   const [showDeadlineForm, setShowDeadlineForm] = useState(false);
   const [showUploadForm, setShowUploadForm] = useState(false);
@@ -683,6 +684,16 @@ const Immigration = () => {
     })),
   ].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
     a.orderTime.localeCompare(b.orderTime) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  const setCaseMenuTarget = (key: string, element: HTMLButtonElement | null) => {
+    if (element) caseMenuTargets.current.set(key, element); else caseMenuTargets.current.delete(key);
+  };
+  // Focus the ⋯ trigger first so the panel opened from the menu returns focus there when it closes.
+  const openFromCaseMenu = (close: () => void, key: string) => {
+    const opener = document.activeElement?.closest('dialog')?.previousElementSibling;
+    close();
+    if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    caseMenuTargets.current.get(key)?.click();
+  };
   const renderOverviewCase = (status: StatusTimeline, isActive: boolean) => {
     const links = caseSteps.data?.filter(link => link.case_id === status.id) ?? [];
     const linked = availableSteps.filter(item => links.some(link => link.kind === item.kind && link.record_id === item.id));
@@ -700,10 +711,11 @@ const Immigration = () => {
           : next ? <p>Next {next.kind}: <Link to={next.to}>{next.title}</Link>
             {next.date && ` · ${calendarLabel(next.date)}`}{next.time && ` · ${next.time}`}</p>
             : <p>No open steps linked to this case.</p>}
-        <ImmigrationCasePaths caseId={status.id} caseType={status.case_type} today={today} />
+        <ImmigrationCasePaths caseId={status.id} caseType={status.case_type} today={today}
+          openRef={element => setCaseMenuTarget(`${status.id}:paths`, element)} />
         <div className="daily-actions">
-        {!loading && !loadFailed && <DetailPanel title={`Steps for ${status.case_type}`} trigger="Manage steps"
-          triggerLabel={`Manage steps: ${status.case_type}`}>{close => <div className="immigration-case-steps">
+        {!loading && !loadFailed && <DetailPanel title={`Steps for ${status.case_type}`} trigger="Manage steps" hiddenTrigger
+          triggerRef={element => setCaseMenuTarget(`${status.id}:steps`, element)}>{close => <div className="immigration-case-steps">
           <h4 tabIndex={-1}>Linked steps</h4>
           {saveCaseStep.variables?.caseId === status.id && notices.dashboard?.error &&
             <ErrorMessage message={notices.dashboard.message} onDismiss={() => setNotice('dashboard')} />}
@@ -752,13 +764,16 @@ const Immigration = () => {
             <button type="submit" className="btn-secondary" disabled={saveCaseStep.isPending}>Link to this case</button>
           </form> : <p>No other open steps to link.</p>}
         </div>}</DetailPanel>}
-        <CardActions name={status.case_type}>{close => (
+        <CardActions name={status.case_type}>{close => <>
+        <CasePathMenuItem caseId={status.id} onClick={() => openFromCaseMenu(close, `${status.id}:paths`)} />
+        {!loading && !loadFailed && <button type="button" className="btn-secondary"
+          onClick={() => openFromCaseMenu(close, `${status.id}:steps`)}>Manage steps</button>}
         <button type="button" className="btn-secondary" onClick={() => {
           close();
           handleEditStatus(status);
           setSearchParams(viewSearch('status', { key: 'status', id: status.id }));
         }}>Edit case</button>
-        )}</CardActions>
+        </>}</CardActions>
         </div>
       </article>
     </li>
@@ -1046,7 +1061,13 @@ const Immigration = () => {
           <section className="dashboard-section" aria-labelledby="immigration-overview">
             <div className="immigration-overview-bar">
               <h2 id="immigration-overview">Cases and status</h2>
-              <Link className="btn-secondary" to={viewSearch('status')}>Open status timeline</Link>
+              <div className="daily-actions">
+                <button type="button" className="btn-primary" onClick={event => {
+                  startStatus(event.currentTarget);
+                  setViewMode('status');
+                }}>Add case</button>
+                <Link className="btn-secondary" to={viewSearch('status')}>Open status timeline</Link>
+              </div>
             </div>
             <div className="daily-actions immigration-case-filters" role="group" aria-label="Case filter">
               {([['all', 'All open cases'], ['active', 'Active status'], ['pending', 'Pending cases']] as const).map(([id, label]) =>

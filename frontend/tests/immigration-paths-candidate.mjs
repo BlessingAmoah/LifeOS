@@ -47,6 +47,18 @@ export async function verifyImmigrationPaths(request, peer) {
 
   const [undated, filing, receipt] = started.data;
   const step = id => `/immigration-paths/steps/${id}`;
+  const addStep = `/immigration-paths/cases/${caseId}/paths/stem_opt/steps`;
+  assert.equal((await peer(addStep, 'POST', { title: 'Peer step' })).status, 404, 'Another user cannot add steps to this case');
+  assert.equal((await request(`/immigration-paths/cases/${caseId}/paths/h1b/steps`, 'POST', { title: 'No path' })).status, 404,
+    'Steps can only be added to a path the case already has');
+  for (const invalid of [{ title: ' ' }, { title: 'Bad date', due_date: '2027-02-30' }]) {
+    assert.equal((await request(addStep, 'POST', invalid)).status, 400);
+  }
+  const added = await request(addStep, 'POST', { title: 'Book biometrics', due_date: '2027-03-03' });
+  assert.deepEqual([added.status, added.data.title, added.data.path_label, added.data.due_date, added.data.position, added.data.status],
+    [201, 'Book biometrics', 'STEM OPT extension', '2027-03-03', 3, 'open']);
+  assert.ok((await deadlines()).some(item => item.id === added.data.deadline_id), 'An added dated step joins the deadline queue');
+  assert.equal((await request(step(added.data.id), 'DELETE')).status, 204);
   assert.equal((await peer(step(filing.id), 'PUT', { status: 'completed' })).status, 404);
   assert.equal((await peer(step(filing.id), 'DELETE')).status, 404);
   for (const invalid of [{}, { status: 'done' }, { due_date: '2027-13-01' }, { title: '' }, { completed_date: '2027-01-01' }]) {

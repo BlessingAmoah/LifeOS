@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import express from 'express';
 import type { PoolClient } from 'pg';
 import pool from '../config/db';
@@ -11,6 +12,7 @@ const pathKey = key(40);
 const stepKey = key(80);
 const maxText = 4000;
 const statuses = ['open', 'completed', 'skipped'];
+const maxPathSteps = 50;
 
 const stepColumns = `s.id, s.case_id, s.path_key, s.path_label, s.step_key, s.position, s.title,
   s.documents_needed, s.follow_up, s.is_critical AS critical,
@@ -105,6 +107,39 @@ router.post('/cases/:caseId', authenticate, async (req: AuthRequest, res, next) 
     if ((error as { code?: string }).code === '23505') {
       return res.status(409).json({ error: 'This path was already started on this case. Refresh to see its steps.' });
     }
+    next(error);
+  }
+});
+
+router.post('/cases/:caseId/paths/:path/steps', authenticate, async (req: AuthRequest, res, next) => {
+  const { title, due_date, documents_needed, follow_up } = req.body ?? {};
+  const invalid = !uuid.test(req.params.caseId) || !pathKey.test(req.params.path) || !validTitle(title) || !validDue(due_date)
+    || !optionalText(documents_needed) || !optionalText(follow_up);
+  if (invalid) return res.status(400).json({ error: 'Enter a step title and a calendar due date.' });
+  try {
+    const created = await inTransaction(async client => {
+      const owned = await client.query('SELECT id FROM status_timeline WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [req.params.caseId, req.userId]);
+      if (!owned.rowCount) throw new HttpError(404, 'Case not found.');
+      const { rows: [path] } = await client.query(`SELECT MIN(path_label) AS path_label, COUNT(*)::int AS steps,
+          COALESCE(MAX(position), -1) + 1 AS position
+        FROM immigration_path_steps WHERE case_id = $1 AND path_key = $2 AND user_id = $3`,
+      [req.params.caseId, req.params.path, req.userId]);
+      if (!path.steps) throw new HttpError(404, 'Path not found on this case.');
+      if (path.steps >= maxPathSteps) throw new HttpError(400, `A path can have up to ${maxPathSteps} steps.`);
+      const record = { case_id: req.params.caseId, path_label: path.path_label as string, title, is_critical: false };
+      const deadlineId = due_date ? await createDeadline(client, req.userId!, record, due_date) : null;
+      const { rows: [saved] } = await client.query(`INSERT INTO immigration_path_steps
+          (user_id, case_id, path_key, path_label, step_key, position, title, documents_needed, follow_up, is_critical, deadline_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10) RETURNING id`, [
+        req.userId, req.params.caseId, req.params.path, record.path_label, `added_${randomUUID().replace(/-/g, '').slice(0, 16)}`,
+        path.position, title.trim(), cleanText(documents_needed), cleanText(follow_up), deadlineId,
+      ]);
+      return (await readSteps(client, 's.id = $1', [saved.id])).rows[0];
+    });
+    res.status(201).json(created);
+  } catch (error) {
+    if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
     next(error);
   }
 });

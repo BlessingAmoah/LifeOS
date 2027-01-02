@@ -4,8 +4,9 @@ import { addDays, addMonths, format, parseISO } from 'date-fns';
 // DSOs advise only F-1 students (including STEM OPT); employer-sponsored paths go through the employer's immigration attorney.
 const pathAdvisors: Record<string, string> = { stem_opt: 'your DSO', h1b: "your employer's immigration attorney",
   green_card: "your employer's immigration attorney" };
+const generalAdvisor = 'an official government source or a licensed immigration adviser';
 export function immigrationPathDisclaimer(pathKeys: string[]) {
-  const advisors = [...new Set(pathKeys.map(key => pathAdvisors[key] ?? 'your immigration attorney'))];
+  const advisors = [...new Set((pathKeys.length ? pathKeys : ['custom']).map(key => pathAdvisors[key] ?? generalAdvisor))];
   return `Planning template, not legal advice — confirm with ${advisors.join(' or ')}.`;
 }
 
@@ -23,6 +24,8 @@ export type PathTemplate = {
   key: string;
   label: string;
   summary: string;
+  /** Case types this template is suggested for. */
+  fits: RegExp;
   anchors: { key: string; label: string }[];
   steps: PathTemplateStep[];
 };
@@ -32,6 +35,7 @@ export const immigrationPaths: PathTemplate[] = [
     key: 'stem_opt',
     label: 'STEM OPT extension',
     summary: 'DSO recommendation, signed I-983, I-765 filing, receipt notice, and I-983 evaluations.',
+    fits: /\b(f-?1|opt|stem)\b/i,
     anchors: [
       { key: 'opt_end_date', label: 'Current OPT end date' },
       { key: 'i765_filed_date', label: 'I-765 filing date' },
@@ -78,6 +82,7 @@ export const immigrationPaths: PathTemplate[] = [
     key: 'h1b',
     label: 'H-1B',
     summary: 'Cap registration and lottery, I-129 petition, approval, then change of status or visa stamping.',
+    fits: /\bh-?1-?b\b/i,
     anchors: [
       { key: 'filing_deadline', label: 'Petition filing deadline on selection notice' },
       { key: 'start_date', label: 'Requested H-1B start date' },
@@ -121,6 +126,7 @@ export const immigrationPaths: PathTemplate[] = [
     key: 'green_card',
     label: 'Green card',
     summary: 'PERM labor certification, I-140, priority date and Visa Bulletin checks, then I-485 with EAD and advance parole.',
+    fits: /\b(green card|perm|i-?140|i-?485|eb-?[123])\b/i,
     anchors: [{ key: 'perm_certified_date', label: 'PERM certification date' }],
     steps: [
       {
@@ -164,6 +170,16 @@ export const immigrationPaths: PathTemplate[] = [
 ];
 
 export const findImmigrationPath = (key: string) => immigrationPaths.find(path => path.key === key);
+export const suggestedImmigrationPaths = (caseType: string) => immigrationPaths.filter(path => path.fits.test(caseType));
+
+/** Builds a stable `custom_<slug>` key that the API accepts and that does not clash with paths already on the case. */
+export function customPathKey(name: string, taken: string[]) {
+  const slug = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 26) || 'path';
+  const base = `custom_${slug}`;
+  let key = base;
+  for (let n = 2; taken.includes(key); n += 1) key = `${base}_${n}`;
+  return key;
+}
 
 const dateText = (date: Date) => format(date, 'yyyy-MM-dd');
 export const pathWindowOpens = (dueDate: string, windowDays: number) => dateText(addDays(parseISO(dueDate), -windowDays));

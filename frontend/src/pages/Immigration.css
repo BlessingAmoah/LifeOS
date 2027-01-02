@@ -637,13 +637,36 @@
 .immigration-paths,
 .immigration-path-step,
 .immigration-path-start { min-width: 0; overflow-wrap: anywhere; }
-.immigration-path-note {
-  border-inline-start: .2rem solid var(--warning);
-  padding: .4rem .65rem;
+.immigration-paths { display: grid; gap: .85rem; }
+.immigration-path-note { display: flex; align-items: center; gap: .35rem; margin: 0; color: var(--text-light); font-size: .9rem; }
+.immigration-path-trigger {
+  display: grid; gap: .35rem; width: 100%; margin: .5rem 0 .65rem; padding: .55rem .7rem;
+  border: 1px solid var(--border); border-radius: .55rem; background: var(--surface);
 }
-.immigration-status-summary > .immigration-overview-case:has(.immigration-paths-inline) { grid-column: 1 / -1; }
-.immigration-paths-inline { display: grid; gap: .6rem; margin: .5rem 0 .65rem; }
-.immigration-paths-inline > :is(p, div) { margin: 0; }
+.immigration-path-trigger-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; font-weight: 650; min-width: 0; }
+.immigration-path-trigger .deadline-meta { overflow-wrap: anywhere; }
+.immigration-path-new { display: grid; gap: .6rem; border-top: 1px solid var(--border); padding-top: .75rem; min-width: 0; }
+.immigration-path-new h4 { margin: 0; font-size: 1rem; }
+.immigration-path-new > p { margin: 0; }
+.immigration-path-tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.immigration-path-tabs button { min-height: 44px; }
+.immigration-path-templates { display: grid; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.immigration-path-template { border: 1px solid var(--border); border-radius: .5rem; padding: .45rem .6rem; background: var(--surface); }
+.immigration-path-template-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+.immigration-path-template-head > :last-child { margin-inline-start: auto; }
+.immigration-path-template-head button { min-height: 44px; }
+.immigration-path-rows { display: grid; gap: .4rem; margin: 0 0 .5rem; padding: 0; list-style: none; }
+.immigration-path-rows li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) 44px; gap: .4rem; }
+.immigration-path-rows button { min-height: 44px; }
+@media (max-width: 480px) {
+  .immigration-path-rows li { grid-template-columns: minmax(0, 1fr) 44px; }
+  .immigration-path-rows li > input[type='date'] { grid-column: 1; grid-row: 2; }
+}
+.immigration-path-start legend { display: flex; align-items: center; gap: .35rem; font-weight: 650; }
+.immigration-path-add { display: grid; gap: .4rem; }
+.immigration-path-add label { display: grid; gap: .25rem; }
+.immigration-path-add input { width: 100%; min-width: 0; box-sizing: border-box; }
+.immigration-path-checklist > button, .immigration-path-add button { min-height: 44px; }
 .immigration-case-path { display: grid; gap: .5rem; min-width: 0; }
 .immigration-case-path h4 { margin: 0; font-size: 1rem; }
 .immigration-path-progress { display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; gap: .5rem .8rem; align-items: center; }
@@ -684,7 +707,7 @@
   .immigration-path-progress { grid-template-columns: minmax(0, 1fr) auto; }
   .immigration-path-progress .immigration-path-bar { grid-column: 1 / -1; grid-row: 2; }
 }
-.immigration-path-start { border-top: 1px solid var(--border); padding-top: .75rem; }
+.immigration-path-start { display: grid; gap: .5rem; }
 .immigration-path-start label,
 .immigration-path-edit label { display: grid; gap: .25rem; margin-bottom: .5rem; }
 .immigration-path-start :is(input, select),
@@ -693,3 +716,9 @@
 .immigration-path-preview { margin: .5rem 0 .75rem; padding-inline-start: 1.25rem; }
 .immigration-path-start select,
 .immigration-path-edit textarea { margin-bottom: .5rem; }
+/* Path tooltips float so hovering an ⓘ never shifts the form under the pointer. */
+:is(.immigration-path-note, .immigration-path-template-head, .immigration-path-start legend) { position: relative; }
+.immigration-paths .short-help > [role="tooltip"] {
+  position: absolute; z-index: 2; inset-block-start: 100%; inset-inline-start: 0; width: min(18rem, 100%);
+  border: 1px solid var(--border); box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+}
