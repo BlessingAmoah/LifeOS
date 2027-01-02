@@ -13,6 +13,7 @@ import ShortHelp from './ShortHelp';
 import ConfirmationDialog from './ConfirmationDialog';
 import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
+import { DeleteAccountForm, LinkAccountForm, canLink, choseManual, linkState } from './AccountLinking';
 import './FinancialAccounts.css';
 
 const accountTypes = [
@@ -80,6 +81,8 @@ interface Account extends Record<CardAmountField, string | null> {
   holdings_as_of?: string | null;
   holdings_count?: number;
   tab_linked?: boolean;
+  manual_balance?: boolean;
+  net_worth_source?: 'holdings' | 'balance' | 'cash_and_holdings' | null;
   credit_utilization: string | null;
   credit_utilization_over_target: boolean;
   payment_due_date: string | null;
@@ -125,11 +128,10 @@ const supportsContributions = (type: AccountGroup) => type === 'savings' || type
 type BalanceSource = 'savings_tab' | 'debt_tab' | 'holdings' | 'manual' | 'unlinked';
 const autoSources: BalanceSource[] = ['savings_tab', 'debt_tab', 'holdings'];
 function sourceOf(account: Account): BalanceSource {
-  if (account.account_type === 'investment') return account.balance_mode !== 'balance' && (account.holdings_count ?? 0) > 0 ? 'holdings' : 'unlinked';
+  if (account.account_type === 'investment' && account.net_worth_source !== 'balance')
+    return account.balance_mode !== 'balance' && (account.holdings_count ?? 0) > 0 ? 'holdings' : 'unlinked';
   if (account.balance_source === 'savings_tab' || account.balance_source === 'debt_tab') return account.balance_source;
-  if (account.account_type === 'savings') return account.tab_linked ? 'savings_tab' : 'unlinked';
-  if (account.account_type === 'loan' || account.account_type === 'credit_card') return account.tab_linked ? 'debt_tab' : 'unlinked';
-  return 'manual';
+  return linkState(account);
 }
 const isAuto = (account: Account) => autoSources.includes(sourceOf(account));
 const shownBalance = (account: Account) => {
@@ -207,6 +209,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
   const [form, setForm] = useState(newForm);
   const [observation, setObservation] = useState({ balance: '', balance_as_of: today() });
   const [notice, setNotice] = useState('');
+  const [menuPanel, setMenuPanel] = useState<{ id: string; kind: 'link' | 'delete' } | null>(null);
   const accounts = useQuery<Account[]>({
     queryKey: ['financial-accounts', true],
     queryFn: () => api.get('/financial-accounts?include_archived=true').then(response => response.data),
@@ -369,16 +372,26 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               <small className="account-history-link">Balance history</small>
             </span>
           </button>
-          <CardActions name={account.name} triggerRef={node => {
+          <CardActions name={account.name} onOpen={() => setMenuPanel(null)} triggerRef={node => {
             if (node) actionRefs.current.set(account.id, node);
             else actionRefs.current.delete(account.id);
-          }}>{close => <>
+          }}>{close => menuPanel?.id === account.id ? <>
+            {menuPanel.kind === 'link' ? <LinkAccountForm account={account} close={() => { setMenuPanel(null); close(); }} />
+              : <DeleteAccountForm account={account} onDeleted={() => {
+                setMenuPanel(null); close();
+                if (selectedId === account.id) closeDetails(false);
+                setNotice(`${account.name} deleted.`);
+              }} />}
+            <button type="button" className="btn-secondary" onClick={() => setMenuPanel(null)}>Back</button>
+          </> : <>
+            {canLink(account) && ['unlinked', 'manual'].includes(sourceOf(account)) && <button type="button" className="btn-secondary"
+              disabled={editingBlocked} onClick={() => setMenuPanel({ id: account.id, kind: 'link' })}>Link…</button>}
             {!account.is_archived && sourceOf(account) !== 'holdings' && <button type="button" className="btn-secondary"
               disabled={editingBlocked} onClick={() => {
                 close();
                 const trigger = actionRefs.current.get(account.id);
                 if (trigger) openDetails(account, trigger, true);
-              }}>{isAuto(account) ? 'Correct balance' : 'Record balance'}</button>}
+              }}>{isAuto(account) ? 'Correct balance' : choseManual(account) ? 'Update balance' : 'Record balance'}</button>}
             {!account.is_archived && <button type="button" className="btn-secondary"
               disabled={editingBlocked || balancesHidden}
               onClick={() => { close(); closeDetails(false); openForm(account); }}>Edit account</button>}
@@ -389,6 +402,8 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               }}>
               {account.is_archived ? 'Restore account' : 'Archive account'}
             </button>
+            <button type="button" className="btn-secondary" disabled={editingBlocked}
+              onClick={() => setMenuPanel({ id: account.id, kind: 'delete' })}>Delete account</button>
           </>}</CardActions>
         </div>
   );
@@ -411,7 +426,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
         </div>
       </div>
       <p>Auto and manual balances
-        <ShortHelp term="account balances">Auto: savings follow the Savings tab, loans and cards follow the Debt tab, and investments use linked holdings. Correct balance sets a new starting point. Manual: checking, cash and other accounts. Live net worth uses the latest dated balance.</ShortHelp>
+        <ShortHelp term="account balances">Auto: savings follow the Savings tab, loans and cards follow the Debt tab, and investments use linked holdings. Correct balance sets a new starting point. Manual: checking, cash and other accounts, plus any account you chose to update yourself. Not linked: use Link… in the account menu. Live net worth uses the latest dated balance.</ShortHelp>
       </p>
       {balancesHidden && <p>Balances are hidden on this page. Show balances to edit existing account details.</p>}
       {showForm && (

@@ -683,6 +683,54 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await applyRoll(1);
     assert.deepEqual((await request(`/budgets/planner/targets${monthly('2029-05-01')}`)).data
       .map(row => [row.category, row.planned]), [[rollIncome.category, '120.00']]);
+
+    const stripSavings = await request('/financial-accounts', 'POST', { name: 'Fixture strip savings', account_type: 'savings',
+      currency: 'USD', balance: '500.00', balance_as_of: '2026-01-01' });
+    assert.equal(stripSavings.status, 201, JSON.stringify(stripSavings.data));
+    const stripRow = { category: 'Fixture strip savings', account: '' };
+    assert.equal((await peer(`${workspace}/rows/savings`, 'DELETE', stripRow)).status, 404);
+    assert.equal((await peer(`/financial-accounts/${stripSavings.data.id}/delete-impact`)).status, 404);
+    await page.goto(`${frontend}/dashboard/finance?view=budgets&budget=savings&budget_mode=workspace`);
+    const notLinked = page.getByRole('group', { name: 'Savings accounts not linked' });
+    await notLinked.getByRole('button', { name: 'Link Fixture strip savings' }).click();
+    const linkDialog = page.getByRole('dialog', { name: 'Link Fixture strip savings' });
+    await linkDialog.getByLabel('New Savings row “Fixture strip savings”').check();
+    await linkDialog.getByRole('button', { name: 'Link', exact: true }).click();
+    await linkDialog.waitFor({ state: 'hidden' });
+    await notLinked.getByRole('button', { name: 'Link Fixture strip savings' }).waitFor({ state: 'detached' });
+    const linkedRow = (await request(`${workspace}/rows/savings`)).data.find(row => row.category === stripRow.category);
+    assert.equal(linkedRow.financial_account_id, stripSavings.data.id);
+    await add(savings, { ...stripRow, date: '2026-02-01', amount: '40.00' });
+    assert.deepEqual(await request(`${workspace}/rows/savings/usage`, 'POST', stripRow).then(result => result.data),
+      { entries: 1, linked_account: 'Fixture strip savings' });
+    assert.equal((await request(`/financial-accounts/${stripSavings.data.id}`)).data.account.balance, '540.00');
+
+    await page.reload();
+    await page.getByRole('group', { name: 'Budget period' }).getByRole('button', { name: 'Yearly' }).click();
+    await page.getByLabel('Year', { exact: true }).selectOption('2026');
+    const stripRowActions = `Actions for ${stripRow.category}`;
+    await page.getByRole('button', { name: stripRowActions, exact: true }).first().click();
+    const rowMenu = page.getByRole('dialog', { name: stripRowActions });
+    await rowMenu.getByRole('button', { name: 'Delete', exact: true }).click();
+    await rowMenu.getByText('Removes the row and its 1 entry in every period.').waitFor();
+    await rowMenu.getByText('Fixture strip savings keeps its last balance and becomes Manual.').waitFor();
+    await rowMenu.getByRole('button', { name: 'Delete', exact: true }).click();
+    await rowMenu.waitFor({ state: 'hidden' });
+    assert.equal((await request(`${workspace}/rows/savings`)).data.some(row => row.category === stripRow.category), false);
+    const manualAccount = (await request(`/financial-accounts/${stripSavings.data.id}`)).data.account;
+    assert.deepEqual([manualAccount.balance, manualAccount.manual_balance], ['540.00', true]);
+    assert.equal(await notLinked.getByRole('button', { name: 'Link Fixture strip savings' }).count(), 0,
+      'A row delete leaves the account Manual, not Not linked');
+
+    await page.goto(`${frontend}/dashboard/finance?view=accounts`);
+    await page.getByRole('button', { name: 'Actions for Fixture strip savings', exact: true }).click();
+    const accountMenu = page.getByRole('dialog', { name: 'Actions for Fixture strip savings' });
+    await accountMenu.getByRole('button', { name: 'Update balance', exact: true }).waitFor();
+    await accountMenu.getByRole('button', { name: 'Delete account', exact: true }).click();
+    await accountMenu.getByText(/Removes the account and its \d+ balance updates?\./).waitFor();
+    await accountMenu.getByRole('button', { name: 'Delete account', exact: true }).click();
+    await accountMenu.waitFor({ state: 'hidden' });
+    assert.equal((await request(`/financial-accounts/${stripSavings.data.id}`)).status, 404);
   } finally {
     await browser.close();
   }

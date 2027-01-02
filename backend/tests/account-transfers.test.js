@@ -238,6 +238,7 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('100_add_budget_row_management.sql');
   await migrate('101_add_custom_budget_spending_groups.sql');
   await migrate('135_add_tab_account_balances.sql');
+  await migrate('136_add_manual_account_balances.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));

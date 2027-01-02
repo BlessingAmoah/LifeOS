@@ -355,4 +355,161 @@ router.post('/:id/balances', [
   }
 });
 
+const manualTypes = ['investment', 'savings', 'loan', 'credit_card'];
+
+/** Chooses between tab/holdings updates and a balance the user updates themselves. */
+router.put('/:id/balance-updates', [
+  param('id').isUUID(), fields(['manual']), body('manual').custom(value => typeof value === 'boolean'),
+], validate, async (req: AuthRequest, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [account] } = await client.query<{ account_type: string }>(
+      `SELECT account_type FROM financial_accounts WHERE id = $1 AND user_id = $2 AND NOT is_archived FOR UPDATE`,
+      [req.params.id, req.userId]);
+    if (!account) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Active account not found' });
+    }
+    if (!manualTypes.includes(account.account_type)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'This account is always updated manually' });
+    }
+    const manual = req.body.manual as boolean;
+    if (account.account_type === 'investment') {
+      await client.query(`UPDATE financial_accounts SET net_worth_source = $3, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1 AND user_id = $2`, [req.params.id, req.userId, manual ? 'balance' : null]);
+    } else {
+      if (manual) {
+        // Keep the latest tab balance as the starting manual balance before the tab link is removed.
+        await client.query(`UPDATE financial_account_balances SET source = 'manual' WHERE id = (
+            SELECT id FROM financial_account_balances WHERE account_id = $1 ORDER BY balance_as_of DESC, id DESC LIMIT 1
+          ) AND source <> 'manual'`, [req.params.id]);
+        await client.query(`UPDATE budget_workspace_rows SET financial_account_id = NULL, account_link_chosen = true
+          WHERE user_id = $2 AND financial_account_id = $1`, [req.params.id, req.userId]);
+      }
+      await client.query(`UPDATE financial_accounts SET manual_balance = $3, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $1 AND user_id = $2`, [req.params.id, req.userId, manual]);
+    }
+    await refreshTabAccountBalances(req.userId, client);
+    await client.query('COMMIT');
+    res.sendStatus(204);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Change account balance updates error:', error);
+    res.status(500).json({ error: 'Failed to change how this balance is updated' });
+  } finally {
+    client.release();
+  }
+});
+
+/** Links holdings to an investment account; holdings in another account move here. */
+router.put('/:id/holdings', [
+  param('id').isUUID(), fields(['investment_ids']),
+  body('investment_ids').isArray({ min: 1, max: 500 }), body('investment_ids.*').isUUID(),
+], validate, async (req: AuthRequest, res) => {
+  const ids = [...new Set(req.body.investment_ids as string[])];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [account] } = await client.query<{ currency: string }>(
+      `SELECT currency FROM financial_accounts WHERE id = $1 AND user_id = $2 AND account_type = 'investment'
+       AND NOT is_archived FOR UPDATE`, [req.params.id, req.userId]);
+    if (!account) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Active investment account not found' });
+    }
+    const { rows } = await client.query<{ id: string; currency: string }>(
+      'SELECT id, currency FROM investments WHERE user_id = $1 AND id = ANY($2::uuid[]) FOR UPDATE', [req.userId, ids]);
+    if (rows.length !== ids.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'One or more holdings were not found' });
+    }
+    if (rows.some(row => row.currency !== account.currency)) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: `Only ${account.currency} holdings can be linked to this account` });
+    }
+    await client.query(`UPDATE investments SET financial_account_id = $3, updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = $1 AND id = ANY($2::uuid[])`, [req.userId, ids, req.params.id]);
+    await client.query(`UPDATE financial_accounts SET net_worth_source = NULL, updated_at = CURRENT_TIMESTAMP
+      WHERE id = $1 AND user_id = $2 AND net_worth_source = 'balance'`, [req.params.id, req.userId]);
+    await client.query('COMMIT');
+    res.json({ linked: ids.length });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Link account holdings error:', error);
+    res.status(500).json({ error: 'Failed to link holdings' });
+  } finally {
+    client.release();
+  }
+});
+
+const deleteImpact = `SELECT
+  (SELECT COUNT(*)::int FROM financial_account_balances WHERE account_id = a.id) AS balances,
+  (SELECT COUNT(*)::int FROM transactions t WHERE t.user_id = a.user_id AND t.financial_account_id = a.id
+    AND t.type <> 'transfer' AND t.currency = 'USD') AS transactions,
+  (SELECT COUNT(*)::int FROM investments i WHERE i.user_id = a.user_id AND i.financial_account_id = a.id) AS holdings,
+  (SELECT COUNT(*)::int FROM budget_workspace_rows r WHERE r.user_id = a.user_id AND r.financial_account_id = a.id) AS tab_rows,
+  (SELECT COUNT(*)::int FROM savings_goal_allocations g WHERE g.user_id = a.user_id AND g.account_id = a.id) AS goal_allocations,
+  (SELECT COUNT(*)::int FROM account_contributions c WHERE c.account_id = a.id) AS contributions,
+  (SELECT COUNT(*)::int FROM transactions t WHERE t.user_id = a.user_id AND t.type = 'transfer'
+    AND a.id IN (t.financial_account_id, t.destination_account_id)) AS transfers,
+  (SELECT COUNT(*)::int FROM transactions t WHERE t.user_id = a.user_id AND t.financial_account_id = a.id
+    AND t.type <> 'transfer' AND t.currency <> 'USD') AS foreign_transactions,
+  (SELECT COUNT(*)::int FROM statement_import_batches s WHERE s.user_id = a.user_id AND s.account_id = a.id) AS statement_imports
+  FROM financial_accounts a WHERE a.id = $1 AND a.user_id = $2`;
+type DeleteImpact = Record<'balances' | 'transactions' | 'holdings' | 'tab_rows' | 'goal_allocations' | 'contributions'
+  | 'transfers' | 'foreign_transactions' | 'statement_imports', number>;
+const deleteBlocker = (impact: DeleteImpact) => {
+  if (impact.transfers) return 'This account has transfers. Archive it instead so transfer history stays complete.';
+  if (impact.foreign_transactions) return 'This account has non-USD transactions that need an account. Archive it instead.';
+  if (impact.statement_imports) return 'This account has imported statements. Archive it instead.';
+  return null;
+};
+
+router.get('/:id/delete-impact', [param('id').isUUID()], validate, async (req: AuthRequest, res) => {
+  try {
+    const { rows: [impact] } = await pool.query<DeleteImpact>(deleteImpact, [req.params.id, req.userId]);
+    if (!impact) return res.status(404).json({ error: 'Account not found' });
+    res.json({ ...impact, blocked_reason: deleteBlocker(impact) });
+  } catch (error) {
+    console.error('Account delete impact error:', error);
+    res.status(500).json({ error: 'Failed to check what deleting this account removes' });
+  }
+});
+
+/** Deletes an account and its balance history; transactions and holdings stay but lose the account link. */
+router.delete('/:id', [param('id').isUUID()], validate, async (req: AuthRequest, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query('SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [req.params.id, req.userId]);
+    if (!locked.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Account not found' });
+    }
+    const { rows: [impact] } = await client.query<DeleteImpact>(deleteImpact, [req.params.id, req.userId]);
+    const blocked = deleteBlocker(impact);
+    if (blocked) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: blocked });
+    }
+    await client.query(`UPDATE transactions SET financial_account_id = NULL
+      WHERE user_id = $2 AND financial_account_id = $1 AND type <> 'transfer' AND currency = 'USD'`, [req.params.id, req.userId]);
+    await client.query('UPDATE investments SET financial_account_id = NULL WHERE user_id = $2 AND financial_account_id = $1',
+      [req.params.id, req.userId]);
+    await client.query('DELETE FROM financial_accounts WHERE id = $1 AND user_id = $2', [req.params.id, req.userId]);
+    await refreshTabAccountBalances(req.userId, client);
+    await client.query('COMMIT');
+    res.sendStatus(204);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Delete financial account error:', error);
+    res.status(500).json({ error: 'Failed to delete account' });
+  } finally {
+    client.release();
+  }
+});
+
 export default router;

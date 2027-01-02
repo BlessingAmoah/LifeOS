@@ -8,6 +8,7 @@ import CardActions from './CardActions';
 import DetailPanel from './DetailPanel';
 import LoadingSpinner from './LoadingSpinner';
 import ShortHelp from './ShortHelp';
+import { MoveHoldingForm } from './AccountLinking';
 
 export interface Investment {
   id: string;
@@ -398,16 +399,28 @@ export function InvestmentHoldings({ investments, onEdit, renderDelete, grid = f
             {holding.market_value != null && valueDate && <small><time dateTime={valueDate}>{valueDate}</time></small>}
           </td>
           <td role="cell" className="investment-ledger-actions">
-            <CardActions name={holding.name}>{close => <>
-              <button type="button" onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
-              {renderDelete(holding)}
-            </>}</CardActions>
+            <HoldingActions holding={holding} onEdit={onEdit} renderDelete={renderDelete} />
           </td>
         </tr>;
       })}</tbody>
     </table>
     <p className="finance-muted">Recorded prices, not live quotes.</p>
   </>;
+}
+
+function HoldingActions({ holding, onEdit, renderDelete }: {
+  holding: Investment; onEdit: (holding: Investment) => void; renderDelete: (holding: Investment) => ReactNode;
+}) {
+  const [moving, setMoving] = useState(false);
+  return <CardActions name={holding.name} onOpen={() => setMoving(false)}>{close => moving ? <>
+    <MoveHoldingForm holding={holding} close={() => { setMoving(false); close(); }} />
+    <button type="button" className="btn-secondary" onClick={() => setMoving(false)}>Back</button>
+  </> : <>
+    <button type="button" onClick={() => { close(); onEdit(holding); }} className="btn-secondary" aria-label={`Edit ${holding.name}`}>Edit</button>
+    <button type="button" className="btn-secondary" onClick={() => setMoving(true)}>
+      {holding.financial_account_id ? 'Move to account' : 'Assign to account'}</button>
+    {renderDelete(holding)}
+  </>}</CardActions>;
 }
 
 function HoldingDetails({ holding, onEdit }: { holding: Investment; onEdit: () => void }) {

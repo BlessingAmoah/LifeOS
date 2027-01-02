@@ -1,0 +1,32 @@
+.account-link-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  margin-block: .75rem;
+  padding: .6rem .8rem;
+  border: 1px solid #fcd34d;
+  border-radius: .6rem;
+  background: #fffbeb;
+  color: #1f2937;
+}
+.account-link-strip:empty { display: none; }
+.account-link-strip > strong { color: #92400e; }
+.account-link-pill {
+  border: 1px solid #d97706;
+  border-radius: 999px;
+  padding: .25rem .7rem;
+  background: #fff;
+  color: #78350f;
+  font: inherit;
+  cursor: pointer;
+}
+.account-link-pill:hover, .account-link-pill:focus-visible { background: #fef3c7; }
+.account-link-unassigned { display: inline-flex; align-items: center; gap: .35rem; color: #374151; }
+.account-link-form fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.account-link-form legend { font-weight: 600; margin-bottom: .35rem; }
+.account-link-option { display: flex; align-items: flex-start; gap: .5rem; width: 100%; }
+.account-link-option small { color: #4b5563; }
+.account-link-add { display: grid; gap: .5rem; border: 1px solid #e5e7eb !important; border-radius: .5rem; padding: .6rem !important; }
+.account-delete, .budget-row-delete { display: grid; gap: .5rem; width: 100%; }
+.account-delete h4, .budget-row-delete h4 { margin: 0; }

@@ -16,6 +16,7 @@ import { columnCells, columnFields, columnHeads, workspaceApi, type WorkspaceCol
 import { BudgetHiddenRows, BudgetRowActions, HiddenRowsList, MenuPanels, useBudgetHiddenRows } from './BudgetRowActions';
 import { DebtLenders, LinkedMark, PaymentHistory, TotalDebtTerm, lenderKey, linkedAccountPanel, type Lender } from './BudgetDebtLenders';
 import ShortHelp from './ShortHelp';
+import { NotLinkedStrip } from './AccountLinking';
 import BudgetMonthTargets, { monthTargetSummary } from './BudgetMonthTargets';
 import BudgetRollForward from './BudgetRollForward';
 import { AnnualContributions, ContributionsByTarget, type ContributionTools } from './BudgetContributions';
@@ -330,6 +331,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
       {contributions && result.isSuccess && <BudgetRollForward selection={selection} scope={{ tracker }} />}
       </div>}
     </div>
+    {tracker === 'savings' && <NotLinkedStrip kind="savings" />}
     {contributions && <div className="budget-tracker-switch" role="group" aria-label={`${titles[tracker]} view`}>
       <button type="button" className="btn-secondary" aria-pressed={target} onClick={() => setMode('targets')}>Targets</button>
       <button type="button" className="btn-secondary" aria-pressed={!target} onClick={() => setMode('contributions')}>Contributions</button>

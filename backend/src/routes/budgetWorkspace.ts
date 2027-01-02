@@ -4,7 +4,8 @@ import pool from '../config/db';
 import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { budgetPeriodBounds } from '../utils/budgetBalances';
-import { BudgetRowConflict, renameSharedCategory, renameTrackerRow, reusableRowScopes } from '../utils/budgetRowRename';
+import { BudgetRowConflict, deleteSharedCategory, deleteTrackerRow, renameSharedCategory, renameTrackerRow, reusableRowScopes,
+  sharedCategoryUsage, trackerRowUsage } from '../utils/budgetRowRename';
 import { localDate, refreshTabAccountBalances } from '../utils/tabAccountBalances';
 import { userTimeZone } from '../utils/quarterly';
 
@@ -161,23 +162,84 @@ router.get('/rows/:tracker', reusableTracker, validate, handler(async (req, res)
 const linkableTypes: Record<string, string[]> = { savings: ['savings'], debt: ['loan', 'credit_card'] };
 router.put('/rows/:tracker/account', param('tracker').isIn(Object.keys(linkableTypes)), text('category', 1, 100),
   body('account').isString().bail().trim().isLength({ max: 100 }),
-  body('financial_account_id').custom(value => value === null || (typeof value === 'string' && uuid.test(value))), validate,
+  body('financial_account_id').custom(value => value === null || (typeof value === 'string' && uuid.test(value))),
+  body('create').optional().isBoolean({ strict: true }), validate,
   handler(async (req, res) => {
     const tracker = String(req.params.tracker);
-    const { category, account, financial_account_id: accountId } = req.body;
-    if (accountId) {
-      const { rowCount } = await pool.query(`SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2
-        AND NOT is_archived AND account_type = ANY($3::text[]) AND (account_type <> 'savings' OR NOT is_retirement)`,
-      [accountId, req.userId, linkableTypes[tracker]]);
-      if (!rowCount) return res.status(404).json({ error: 'Choose an active matching account.' });
+    const { category, account, financial_account_id: accountId, create } = req.body;
+    const rowAccount = tracker === 'debt' ? category : account;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (accountId) {
+        const { rowCount } = await client.query(`UPDATE financial_accounts SET manual_balance = false
+          WHERE id = $1 AND user_id = $2 AND NOT is_archived AND account_type = ANY($3::text[])
+          AND (account_type <> 'savings' OR NOT is_retirement)`, [accountId, req.userId, linkableTypes[tracker]]);
+        if (!rowCount) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Choose an active matching account.' });
+        }
+      }
+      if (create) {
+        await client.query(`INSERT INTO budget_workspace_rows (user_id, tracker, category, account)
+          VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [req.userId, tracker, category, rowAccount]);
+      }
+      const result = await client.query(`UPDATE budget_workspace_rows SET financial_account_id = $5, account_link_chosen = true
+        WHERE user_id = $1 AND tracker = $2 AND lower(category) = lower($3) AND lower(account) = lower($4)`,
+      [req.userId, tracker, category, rowAccount, accountId]);
+      if (!result.rowCount) {
+        await client.query('ROLLBACK');
+        return res.sendStatus(404);
+      }
+      await refreshTabAccountBalances(req.userId, client);
+      await client.query('COMMIT');
+      res.sendStatus(204);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    const result = await pool.query(`UPDATE budget_workspace_rows SET financial_account_id = $5, account_link_chosen = true
-      WHERE user_id = $1 AND tracker = $2 AND lower(category) = lower($3) AND lower(account) = lower($4)`,
-    [req.userId, tracker, category, tracker === 'debt' ? category : account, accountId]);
-    if (!result.rowCount) return res.sendStatus(404);
-    await refreshTabAccountBalances(req.userId);
-    res.sendStatus(204);
   }));
+const rowIdentity = [text('category', 1, 100), body('account').isString().bail().trim().isLength({ max: 100 })];
+router.post('/rows/:tracker/usage', reusableTracker, ...rowIdentity, validate, handler(async (req, res) => {
+  res.json(await trackerRowUsage(pool, req.userId!, String(req.params.tracker), req.body.category, req.body.account));
+}));
+router.delete('/rows/:tracker', reusableTracker, ...rowIdentity, validate, handler(async (req, res) => {
+  const tracker = String(req.params.tracker);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const removed = await deleteTrackerRow(client, req.userId!, tracker, req.body.category, req.body.account);
+    if (removed && tracker !== 'investments') await refreshTabAccountBalances(req.userId, client);
+    await client.query('COMMIT');
+    res.sendStatus(removed ? 204 : 404);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+const categoryIdentity = [body('kind').isIn(['income', 'expense']), text('category', 1, 100)];
+router.post('/categories/usage', ...categoryIdentity, validate, handler(async (req, res) => {
+  res.json(await sharedCategoryUsage(pool, req.userId!, req.body.kind, req.body.category));
+}));
+router.delete('/categories', ...categoryIdentity, validate, handler(async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`budget-row-rename:${req.userId}`]);
+    const removed = await deleteSharedCategory(client, req.userId!, req.body.kind, req.body.category);
+    await client.query('COMMIT');
+    res.sendStatus(removed ? 204 : 404);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
 router.get('/debt-balances', query('currency').isIn(financialCurrencies), query('as_of').custom(isCalendarDate), validate,
   handler(async (req, res) => {
     const today = localDate(await userTimeZone(req.userId));

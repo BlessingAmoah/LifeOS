@@ -77,7 +77,7 @@ function Actions({ scope, row, reserved, target, panels = [], close }: {
   scope: string; row: Row; reserved: string[]; target?: RowTarget; panels?: RowPanel[]; close: () => void;
 }) {
   const client = useQueryClient();
-  const [editing, setEditing] = useState<'name' | 'account' | 'target' | number>();
+  const [editing, setEditing] = useState<'name' | 'account' | 'target' | 'delete' | number>();
   const [name, setName] = useState(row.category);
   const originalAccount = 'account' in row ? row.account : '';
   const [account, setAccount] = useState(originalAccount);
@@ -104,7 +104,8 @@ function Actions({ scope, row, reserved, target, panels = [], close }: {
       close();
     },
   });
-  const editForm = editing === 'target' ? target?.form : typeof editing === 'number' ? panels[editing]?.render : undefined;
+  const editForm = editing === 'delete' ? (done: () => void) => <DeleteRow row={row} close={done} />
+    : editing === 'target' ? target?.form : typeof editing === 'number' ? panels[editing]?.render : undefined;
   if (editForm) return <>
     {editForm(close)}
     <button type="button" className="btn-secondary" onClick={() => setEditing(undefined)}>Back</button>
@@ -137,8 +138,47 @@ function Actions({ scope, row, reserved, target, panels = [], close }: {
     {(row.kind === 'savings' || row.kind === 'investments') &&
       <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('account')}>Edit bank / account</button>}
     <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => hide.mutate({ row, hidden: true })}>Hide</button>
+    <button type="button" className="btn-secondary" disabled={hide.isPending} onClick={() => setEditing('delete')}>Delete</button>
     {hide.error && <ErrorMessage message={financeErrorMessage(hide.error)} />}
   </>;
+}
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+function DeleteRow({ row, close }: { row: Row; close: () => void }) {
+  const client = useQueryClient();
+  const shared = row.kind === 'income' || row.kind === 'expense';
+  const identity = 'account' in row ? { category: row.category, account: row.account } : { kind: row.kind, category: row.category };
+  const path = 'account' in row ? `${workspaceApi}/rows/${row.kind}` : `${workspaceApi}/categories`;
+  const usage = useQuery({
+    queryKey: ['budget-workspace', 'delete-usage', path, identity],
+    queryFn: async ({ signal }) => (await api.post<{ entries?: number; linked_account?: string | null;
+      targets?: number; actuals?: number; transactions?: number }>(`${path}/usage`, identity, { signal })).data,
+  });
+  const remove = useMutation({
+    mutationFn: () => api.delete(path, { data: identity }),
+    onSuccess: async () => {
+      close();
+      await Promise.all([client.invalidateQueries({ queryKey: ['budget-workspace'] }), refreshFinance(client, 'accounts'),
+        ...(shared ? [refreshFinance(client, 'budgets'), client.invalidateQueries({ queryKey: ['budget-category-groups'] }),
+          client.invalidateQueries({ queryKey: ['budget-planner'] })] : [])]);
+    },
+  });
+  const data = usage.data;
+  return <div className="budget-row-delete">
+    <h4>Delete {row.label}?</h4>
+    {usage.error && <ErrorMessage message={financeErrorMessage(usage.error)} />}
+    {data && (shared ? <>
+      <p>Removes this category and its {plural((data.targets ?? 0) + (data.actuals ?? 0), 'target')} in every period.</p>
+      {(data.transactions ?? 0) > 0 && <p>{plural(data.transactions ?? 0, 'transaction')} keep the category “{row.category}”.</p>}
+    </> : <>
+      <p>Removes the row and its {data.entries ?? 0} {data.entries === 1 ? 'entry' : 'entries'} in every period.</p>
+      {data.linked_account && <p>{data.linked_account} keeps its last balance and becomes Manual.</p>}
+    </>)}
+    <p>Use Hide to keep the entries.</p>
+    <button type="button" className="btn-danger" disabled={!data || remove.isPending} onClick={() => remove.mutate()}>Delete</button>
+    {remove.error && <ErrorMessage message={financeErrorMessage(remove.error)} />}
+  </div>;
 }
 
 const reservedNames = {

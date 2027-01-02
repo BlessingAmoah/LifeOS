@@ -26,6 +26,7 @@ import GoalAllocations from '../components/GoalAllocations';
 import { emptySavingsGoalProgress, LinkedGoalAccount, SavingsGoalContributions, SavingsGoalSourceFields, savingsGoalProgressPayload, savingsGoalUpdatesAutomatically, type SavingsGoalProgressForm } from '../components/SavingsGoalProgress';
 import UsdReport from '../components/UsdReport';
 import BudgetWorkspace, { FinanceReports, budgetGroups, budgetViews, sharedBudgetRoutes, type BudgetView, type ReportFilters } from '../components/BudgetWorkspace';
+import { NotLinkedStrip, UnassignedHoldings } from '../components/AccountLinking';
 import { InvestmentBrowser, InvestmentCashActivity, InvestmentPriceCheck, InvestmentSummary, type Investment, type InvestmentPriceCheckReport, type InvestmentTotals } from '../components/InvestmentValuations';
 import LiveNetWorth from '../components/LiveNetWorth';
 import StatementPreview from '../components/StatementPreview';
@@ -2864,6 +2865,7 @@ const Financial = () => {
             </form>
           )}
 
+          {!showInvestmentForm && showInvestmentPortfolio && <NotLinkedStrip kind="investment"><UnassignedHoldings /></NotLinkedStrip>}
           {!showInvestmentForm && showInvestmentPortfolio && (investmentSummaryLoading ? (
             <LoadingSpinner message="Loading investment summary..." size="medium" />
           ) : investmentSummaryError ? (
