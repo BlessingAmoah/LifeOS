@@ -99,6 +99,20 @@ export class StewardshipService {
     return result.rows[0];
   }
 
+  async updateEvidenceOfGrace(userId: string, id: number, pillar: string, title: string, description: string, testimony?: string | null) {
+    const result = await this.db.query(
+      `UPDATE evidence_of_grace SET pillar = $3, title = $4, description = $5, testimony = $6, updated_at = CURRENT_TIMESTAMP
+       WHERE user_id = $1 AND id = $2 RETURNING *`,
+      [userId, id, pillar, title, description, testimony || null]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async deleteEvidenceOfGrace(userId: string, id: number) {
+    const { rowCount } = await this.db.query('DELETE FROM evidence_of_grace WHERE user_id = $1 AND id = $2', [userId, id]);
+    return Boolean(rowCount);
+  }
+
   /**
    * Get Identity Proofs
    */
@@ -194,64 +208,38 @@ export class StewardshipService {
       nextCommitments?: any[];
     }
   ) {
-    const existing = await this.getQuarterlyAudit(userId, pillar, quarter, year);
-
-    if (existing) {
-      // Update
-      const result = await this.db.query(
-        `UPDATE quarterly_audits 
-         SET vision = $1, reality = $2, gap_delta = $3, root_cause = $4,
-             stop_items = $5, start_items = $6, continue_items = $7, next_commitments = $8,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE user_id = $9 AND pillar = $10 AND quarter = $11 AND year = $12
-         RETURNING *`,
-        [
-          data.vision || null,
-          data.reality || null,
-          data.gapDelta || null,
-          data.rootCause || null,
-          JSON.stringify(data.stopItems || []),
-          JSON.stringify(data.startItems || []),
-          JSON.stringify(data.continueItems || []),
-          JSON.stringify(data.nextCommitments || []),
-          userId,
-          pillar,
-          quarter,
-          year,
-        ]
-      );
-      return result.rows[0];
-    } else {
-      // Create
-      const result = await this.db.query(
-        `INSERT INTO quarterly_audits 
-         (user_id, pillar, quarter, year, vision, reality, gap_delta, root_cause, stop_items, start_items, continue_items, next_commitments)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         RETURNING *`,
-        [
-          userId,
-          pillar,
-          quarter,
-          year,
-          data.vision || null,
-          data.reality || null,
-          data.gapDelta || null,
-          data.rootCause || null,
-          JSON.stringify(data.stopItems || []),
-          JSON.stringify(data.startItems || []),
-          JSON.stringify(data.continueItems || []),
-          JSON.stringify(data.nextCommitments || []),
-        ]
-      );
-      return result.rows[0];
-    }
+    const result = await this.db.query(
+      `INSERT INTO quarterly_audits
+       (user_id, pillar, quarter, year, vision, reality, gap_delta, root_cause, stop_items, start_items, continue_items, next_commitments)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (user_id, pillar, quarter, year) DO UPDATE SET
+         vision = EXCLUDED.vision, reality = EXCLUDED.reality, gap_delta = EXCLUDED.gap_delta, root_cause = EXCLUDED.root_cause,
+         stop_items = EXCLUDED.stop_items, start_items = EXCLUDED.start_items, continue_items = EXCLUDED.continue_items,
+         next_commitments = EXCLUDED.next_commitments, updated_at = CURRENT_TIMESTAMP
+       RETURNING *`,
+      [
+        userId,
+        pillar,
+        quarter,
+        year,
+        data.vision || null,
+        data.reality || null,
+        data.gapDelta || null,
+        data.rootCause || null,
+        JSON.stringify(data.stopItems || []),
+        JSON.stringify(data.startItems || []),
+        JSON.stringify(data.continueItems || []),
+        JSON.stringify(data.nextCommitments || []),
+      ]
+    );
+    return result.rows[0];
   }
 
   /**
    * Complete Quarterly Audit (marks as completed and triggers snapshot)
    */
   async completeQuarterlyAudit(userId: string, pillar: string, quarter: Quarter, year: number) {
-    await this.db.query(
+    const { rowCount } = await this.db.query(
       `UPDATE quarterly_audits 
        SET completed_at = CURRENT_TIMESTAMP
        WHERE user_id = $1 AND pillar = $2 AND quarter = $3 AND year = $4`,
@@ -259,6 +247,6 @@ export class StewardshipService {
     );
 
     // TODO: Trigger snapshot creation when all pillars are completed
-    return { success: true };
+    return rowCount ? { success: true } : null;
   }
 }

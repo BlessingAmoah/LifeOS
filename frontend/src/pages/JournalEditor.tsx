@@ -18,6 +18,7 @@ import { useConfirmDraftDiscard, useDraftNavigationWarning } from '../components
 import NavigationArrow from '../components/NavigationArrow';
 import ConfirmationDialog from '../components/ConfirmationDialog';
 import ErrorMessage from '../components/ErrorMessage';
+import ShortHelp from '../components/ShortHelp';
 import DetailPanel from '../components/DetailPanel';
 import ReviewGuideButton from '../components/ReviewGuideButton';
 import { useQuery } from '@tanstack/react-query';
@@ -153,6 +154,10 @@ function sameContent(first: JSONContent, second: JSONContent) {
   return JSON.stringify(normalize(withMetadata(first, first.attrs))) === JSON.stringify(normalize(withMetadata(second, second.attrs)));
 }
 
+// Network and server errors retry after 5, 10 and 30 seconds, then every minute.
+const retryDelays = [5000, 10000, 30000];
+type SaveFailure = { message: string; conflict: boolean; transient: boolean; attempt: number; draft: JournalDraft };
+
 export default function JournalEditor({ initial, folders, backLabel, onClose, onSaved, onTrash, onReload, recovery, onRecovery, closeNavigates }: {
   initial: JournalEntry;
   folders: JournalFolder[];
@@ -172,7 +177,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const [draft, setDraft] = useState(() => !recovery ? asDraft(record)
     : reviewPeriod ? { ...recovery.draft, content: separateEarlierScorecardNotes(reviewPeriod, recovery.draft.content) } : recovery.draft);
   const [saving, setSaving] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; conflict: boolean } | null>(null);
+  const [failure, setFailure] = useState<SaveFailure | null>(null);
   const [actionError, setActionError] = useState('');
   const [changingTrash, setChangingTrash] = useState(false);
   const [confirmTrash, setConfirmTrash] = useState(false);
@@ -264,15 +269,19 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       const conflict = response?.data?.code === 'JOURNAL_REVISION_CONFLICT';
       const message = response?.status === 413 ? 'This draft exceeds the server’s upload size limit. Your draft is still open.'
         : journalError(error, 'Could not save your entry. Your draft is still open.');
-      setFailure({ conflict, message });
+      const transient = !conflict && (!response || response.status >= 500 || [408, 429].includes(response.status));
+      setFailure(previous => ({ conflict, message, transient, draft,
+        attempt: previous?.transient && transient ? previous.attempt + 1 : 0 }));
     } finally { setSaving(false); }
   }, [draft, record.id, record.revision, onSaved, onRecovery]);
 
   useEffect(() => {
-    if (!dirty || saving || failure || readOnly) return;
-    const timer = window.setTimeout(() => { void save(); }, 750);
+    if (!dirty || saving || readOnly || (failure && !failure.transient)) return;
+    // Typing after a failed save retries soon; otherwise wait for the next backoff step.
+    const delay = failure?.draft === draft ? retryDelays[failure.attempt] ?? 60000 : 750;
+    const timer = window.setTimeout(() => { void save(); }, delay);
     return () => window.clearTimeout(timer);
-  }, [dirty, saving, failure, readOnly, save]);
+  }, [dirty, saving, failure, readOnly, save, draft]);
 
   const reload = () => confirmDiscard(warning, () => {
     setReloading(true);
@@ -303,7 +312,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
   const related = relatedModule(draft.content.attrs?.related);
   const folderName = folders.find(folder => folder.id === draft.folder_id)?.name ??
     (reviewPeriod && initial.revision === 0 ? 'Reflection & Review' : 'Unfiled');
-  const status = readOnly ? 'In trash' : failure ? 'Not saved' : saving ? 'Saving…'
+  const status = readOnly ? 'In trash' : saving ? 'Saving…' : failure ? 'Not saved'
     : dirty ? 'Unsaved changes' : record.revision ? 'Saved' : 'New entry';
   const words = editor?.getText({ blockSeparator: '\n' }).match(/\S+/g)?.length ?? 0;
   const formatting = editor && (() => editor.chain().focus(undefined, { scrollIntoView: false }));
@@ -328,7 +337,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
       </>}</JournalDropdown>}
     </div>
   </header>}>
-    {failure && <ErrorMessage message={failure.message}
+    {failure && !failure.transient && <ErrorMessage message={failure.message}
       onRetry={failure.conflict ? undefined : () => setFailure(null)} />}
     {failure?.conflict && <div className="journal-row">
       <DetailPanel title="Compare Journal versions" trigger="Compare versions">
@@ -480,7 +489,12 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         }} />
     </WritingPages>
     <div className="journal-editor-footer">
-      <span role="status">{status}</span>
+      <span className="journal-save-status"><span role="status">{status}</span>
+        {failure?.transient && !saving && <>
+          <ShortHelp term="saving">Retrying automatically.</ShortHelp>
+          <button type="button" className="journal-retry" aria-label="Retry saving now" title="Retry saving now"
+            onClick={() => void save()}><span aria-hidden="true">↻</span></button>
+        </>}</span>
       <span>{words} {words === 1 ? 'word' : 'words'}</span>
     </div>
     </section>

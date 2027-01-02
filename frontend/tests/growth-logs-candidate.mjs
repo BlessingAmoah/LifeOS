@@ -40,7 +40,7 @@ export async function verifyGrowthLogs(request, peer) {
     [`/prayer-requests/${created.data.id}/reopen`, 'POST'],
     [`/prayer-requests/${created.data.id}`, 'DELETE'],
   ]) assert.equal((await peer(path, method, body)).status, 404, `Another user cannot ${method} ${path}`);
-  const peerPrayer = await peer('/prayer-requests', 'POST', { title: 'Peer prayer' });
+  const peerPrayer = await peer('/prayer-requests', 'POST', { title: 'Peer prayer', started_on: '2026-03-01' });
   await peer(`/prayer-requests/${peerPrayer.data.id}/answer`, 'PUT', { answered_on: '2026-04-02', answer: '' });
   assert.equal((await peer(`/prayer-requests/${peerPrayer.data.id}/testimony`, 'PUT', { testimony_entry_id: grace.data.id })).status, 404,
     'Another user cannot link to this Grace Log entry');

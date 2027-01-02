@@ -3,6 +3,8 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { isCalendarDate } from '../utils/financeValidation';
+import { userTimeZone } from '../utils/quarterly';
+import { localDate } from '../utils/tabAccountBalances';
 
 const router = express.Router();
 router.use(authenticate);
@@ -16,6 +18,7 @@ const requestBody = [
 const requestError = 'Enter a prayer request title of up to 200 characters.';
 const invalid = (req: AuthRequest) => !validationResult(req).isEmpty();
 const notFound = { error: 'Prayer request not found.' };
+const answerRange = { error: 'Choose an answered date between the day you started praying and today.' };
 
 router.get('/', [
   query('status').optional().isIn(['praying', 'answered']),
@@ -66,10 +69,12 @@ router.put('/:id/answer', [
 ], async (req: AuthRequest, res, next) => {
   if (invalid(req)) return res.status(400).json({ error: 'Enter the date this prayer was answered.' });
   try {
+    if (req.body.answered_on > localDate(await userTimeZone(req.userId))) return res.status(400).json(answerRange);
     const { rows } = await pool.query(`UPDATE prayer_requests SET answered_on = $3, answer = $4, updated_at = CURRENT_TIMESTAMP
-      WHERE user_id = $1 AND id = $2 RETURNING ${fields}`, [req.userId, req.params.id, req.body.answered_on, req.body.answer ?? '']);
-    if (!rows.length) return res.status(404).json(notFound);
-    res.json(rows[0]);
+      WHERE user_id = $1 AND id = $2 AND $3::date >= started_on RETURNING ${fields}`, [req.userId, req.params.id, req.body.answered_on, req.body.answer ?? '']);
+    if (rows.length) return res.json(rows[0]);
+    const { rowCount } = await pool.query('SELECT 1 FROM prayer_requests WHERE user_id = $1 AND id = $2', [req.userId, req.params.id]);
+    return rowCount ? res.status(400).json(answerRange) : res.status(404).json(notFound);
   } catch (error) { next(error); }
 });
 

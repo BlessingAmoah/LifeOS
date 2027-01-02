@@ -430,6 +430,11 @@
   background: var(--journal-paper, var(--surface));
 }
 .journal-editor-writing .tiptap:focus-visible { outline-offset: -2px; }
+.journal-save-status { display: inline-flex; align-items: center; gap: .3rem; }
+.journal-retry {
+  display: inline-grid; place-items: center; min-width: 2rem; min-height: 2rem; padding: 0;
+  border: 1px solid var(--border-strong); border-radius: .4rem; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
 .journal-editor-footer {
   justify-content: space-between;
   padding: .4rem .65rem;

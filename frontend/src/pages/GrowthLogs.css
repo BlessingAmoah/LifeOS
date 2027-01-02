@@ -37,6 +37,9 @@
 .growth-log .growth-actions :is(button, a) { min-height: 44px; }
 .growth-log .growth-actions a { display: inline-flex; align-items: center; }
 .growth-log-filter { margin-top: 0; }
+.growth-log-heading { display: flex; align-items: center; gap: .35rem; }
+.growth-log-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-top: .5rem; }
+.growth-log-filter-row select { width: auto; min-width: 0; max-width: 100%; }
 .growth-log .card-actions-list :is(button, a) { min-height: 44px; }
 .growth-log .card-actions-list a { display: inline-flex; align-items: center; }
 .growth-log-actions { flex-wrap: wrap; justify-content: flex-end; }

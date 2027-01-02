@@ -113,6 +113,34 @@ export class StewardshipController {
     }
   }
 
+  async updateEvidenceOfGrace(req: AuthRequest, res: Response) {
+    try {
+      const userId = req.userId;
+      if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+      const { pillar, title, description, testimony } = req.body;
+      const entry = await this.stewardshipService.updateEvidenceOfGrace(userId, Number(req.params.id), pillar, title, description, testimony);
+      if (!entry) return res.status(404).json({ error: 'Grace Log entry not found.' });
+      res.json(entry);
+    } catch (error: any) {
+      console.error('Error updating evidence of grace:', error);
+      res.status(500).json({ error: 'Failed to update evidence of grace' });
+    }
+  }
+
+  async deleteEvidenceOfGrace(req: AuthRequest, res: Response) {
+    try {
+      const userId = req.userId;
+      if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+      if (!await this.stewardshipService.deleteEvidenceOfGrace(userId, Number(req.params.id))) {
+        return res.status(404).json({ error: 'Grace Log entry not found.' });
+      }
+      res.sendStatus(204);
+    } catch (error: any) {
+      console.error('Error deleting evidence of grace:', error);
+      res.status(500).json({ error: 'Failed to delete evidence of grace' });
+    }
+  }
+
   /**
    * GET /api/stewardship/identity-proofs
    * Get Identity Proofs
@@ -204,6 +232,9 @@ export class StewardshipController {
       }
 
       const { pillar, quarter, year } = req.params;
+      if (await this.stewardshipService.isReadOnly(userId, quarter as Quarter, parseInt(year))) {
+        return res.status(409).json({ error: 'Only the current audit can be edited.' });
+      }
       const audit = await this.stewardshipService.saveQuarterlyAudit(
         userId,
         pillar,
@@ -230,12 +261,16 @@ export class StewardshipController {
       }
 
       const { pillar, quarter, year } = req.params;
+      if (await this.stewardshipService.isReadOnly(userId, quarter as Quarter, parseInt(year))) {
+        return res.status(409).json({ error: 'Only the current audit can be edited.' });
+      }
       const result = await this.stewardshipService.completeQuarterlyAudit(
         userId,
         pillar,
         quarter as Quarter,
         parseInt(year)
       );
+      if (!result) return res.status(404).json({ error: 'Save this audit before marking it complete.' });
       res.json(result);
     } catch (error: any) {
       console.error('Error completing quarterly audit:', error);

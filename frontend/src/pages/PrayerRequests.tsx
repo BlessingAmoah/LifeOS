@@ -61,24 +61,26 @@ function AnswerForm({ prayer, onDone }: { prayer: Prayer; onDone: () => void }) 
   const today = useLocalCalendarDate();
   const [answeredOn, setAnsweredOn] = useState(prayer.answered_on ?? today);
   const [answer, setAnswer] = useState(prayer.answer);
+  const outOfRange = Boolean(answeredOn) && (answeredOn < prayer.started_on || answeredOn > today);
   const save = useMutation({
     mutationFn: () => api.put(`/prayer-requests/${prayer.id}/answer`, { answered_on: answeredOn, answer }),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: prayerRequestsKey }); onDone(); },
   });
   return <form className="growth-log-form" aria-label={`Answer for ${prayer.title}`}
-    onSubmit={event => { event.preventDefault(); if (answeredOn) save.mutate(); }}>
+    onSubmit={event => { event.preventDefault(); if (answeredOn && !outOfRange) save.mutate(); }}>
     <div className="growth-log-fields">
       <div><label htmlFor={`${id}-date`}>Answered on</label>
-        <input id={`${id}-date`} type="date" required min="1900-01-01" max="9998-12-31" value={answeredOn}
+        <input id={`${id}-date`} type="date" required min={prayer.started_on} max={today} value={answeredOn}
           onChange={event => setAnsweredOn(event.target.value)} /></div>
     </div>
     <label htmlFor={`${id}-answer`}>How it was answered</label>
     <textarea id={`${id}-answer`} rows={3} maxLength={4000} value={answer} onChange={event => setAnswer(event.target.value)} />
     <div className="growth-actions">
-      <button type="submit" className="btn-primary" disabled={save.isPending || !answeredOn}>
+      <button type="submit" className="btn-primary" disabled={save.isPending || !answeredOn || outOfRange}>
         {save.isPending ? 'Saving…' : prayer.answered_on ? 'Save answer' : 'Mark answered'}</button>
       <button type="button" className="btn-secondary" disabled={save.isPending} onClick={onDone}>Cancel</button>
     </div>
+    {outOfRange && <ErrorMessage message={`Choose a date from ${showDate(prayer.started_on)} to today.`} />}
     {save.isError && <ErrorMessage message="Could not save the answer. Try again." />}
   </form>;
 }
@@ -105,12 +107,13 @@ function PrayerActions({ prayer, close }: { prayer: Prayer; close: () => void })
     <button type="button" className="btn-secondary" disabled={busy} onClick={() => setMode('edit')}>Edit prayer request</button>
     <button type="button" className={prayer.answered_on ? 'btn-secondary' : 'btn-primary'} disabled={busy}
       onClick={() => setMode('answer')}>{prayer.answered_on ? 'Edit answer' : 'Mark answered'}</button>
-    {prayer.answered_on && (prayer.testimony_entry_id
-      ? <Link className="btn-secondary" to="/dashboard/evidence-of-grace?pillar=christian_life" onClick={close}>View testimony</Link>
-      : <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); share(); }}>Share as testimony</button>)}
-    {prayer.answered_on && <button type="button" className="btn-secondary" disabled={busy} onClick={() => reopen.mutate()}>Mark as praying</button>}
+    {prayer.answered_on && !prayer.testimony_entry_id
+      && <button type="button" className="btn-secondary" disabled={busy} onClick={() => { close(); share(); }}>Share as testimony</button>}
+    {prayer.answered_on && <ConfirmButton className="btn-secondary" disabled={busy} confirmationTitle="Move back to Praying?"
+      help="The answer and date are removed. The testimony stays in the Grace Log."
+      confirmLabel="Move to Praying" onConfirm={() => reopen.mutate()}>Mark as praying</ConfirmButton>}
     <ConfirmButton className="btn-secondary" disabled={busy} confirmationTitle={`Delete ${prayer.title}?`}
-      consequence="This removes the prayer request and its answer. A shared Grace Log testimony stays in the Grace Log."
+      help="Removes the prayer request and its answer. A shared testimony stays in the Grace Log."
       confirmLabel="Delete prayer request" onConfirm={() => remove.mutate()}>Delete</ConfirmButton>
     {(reopen.isError || remove.isError) && <ErrorMessage message="Could not update this prayer request. Try again." />}
   </>;
@@ -126,7 +129,8 @@ function PrayerCard({ prayer }: { prayer: Prayer }) {
       {prayer.scripture && <p className="growth-log-meta">Scripture: {prayer.scripture}</p>}
       {prayer.notes && <p className="growth-log-text">{prayer.notes}</p>}
       {prayer.answered_on && prayer.answer && <p className="growth-log-text"><strong>How it was answered:</strong> {prayer.answer}</p>}
-      {prayer.testimony_entry_id && <p className="growth-log-meta">Shared as a testimony in the Grace Log</p>}
+      {prayer.testimony_entry_id && <p className="growth-log-meta">
+        <Link to="/dashboard/evidence-of-grace?pillar=christian_life">Testimony <span aria-hidden="true">↗</span></Link></p>}
     </div>
     <span className="growth-status" data-status={state}>{filterLabels[state]}</span>
     <CardActions name={prayer.title}>{close => <PrayerActions prayer={prayer} close={close} />}</CardActions>

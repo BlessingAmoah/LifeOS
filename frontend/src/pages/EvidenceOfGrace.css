@@ -141,6 +141,8 @@
 
 .grace-list-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); }
 .grace-card { display: grid; align-content: start; justify-items: start; gap: 0.4rem; }
+.grace-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; width: 100%; min-width: 0; }
+.grace-card-top h4 { min-width: 0; overflow-wrap: anywhere; }
 .grace-meta { font-size: 0.875rem; max-width: 100%; min-width: 0; }
 .grace-pillar {
   background: var(--positive-bg);

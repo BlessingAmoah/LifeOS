@@ -971,11 +971,15 @@ try {
 
     let savedGrace;
     let failSave = true;
+    const graceQuarter = await page.evaluate(() => {
+      const today = new Date();
+      return { quarter: `Q${Math.floor(today.getMonth() / 3) + 1}`, year: today.getFullYear() };
+    });
     await page.route(/\/api\/stewardship\/evidence-of-grace(?:\?[^#]*)?$/, async route => {
       if (route.request().method() === 'POST') {
         const draft = route.request().postDataJSON();
         assert.deepEqual(draft, { pillar: 'health', title: 'A new moment',
-          description: 'A saved reflection.', testimony: 'A private testimony.' });
+          description: 'A saved reflection.', testimony: 'A private testimony.', quarter: graceQuarter.quarter, year: graceQuarter.year });
         if (failSave) return route.fulfill({ status: 503, json: { error: 'Fixture unavailable' } });
         savedGrace = { ...draft, id: 'new-grace', created_at: '2026-10-19T07:05:00Z', quarter: 'Q4', year: 2026 };
         return route.fulfill({ status: 201, json: savedGrace });
@@ -1012,6 +1016,35 @@ try {
     await savedReader.getByRole('button', { name: 'Close', exact: true }).click();
     await archive.getByRole('button', { name: 'Read entry: A new moment' }).and(page.locator(':focus')).waitFor();
     await archive.getByText('Entry saved.', { exact: true }).waitFor();
+    const graceWrites = [];
+    await page.route('**/api/stewardship/evidence-of-grace/new-grace', async route => {
+      const method = route.request().method();
+      graceWrites.push([method, route.request().postDataJSON?.() ?? null]);
+      if (method === 'DELETE') { savedGrace = null; return route.fulfill({ status: 204 }); }
+      savedGrace = { ...savedGrace, ...route.request().postDataJSON() };
+      return route.fulfill({ json: savedGrace });
+    });
+    await archive.getByRole('button', { name: 'Actions for A new moment' }).click();
+    const graceActions = page.getByRole('dialog', { name: 'Actions for A new moment' });
+    await graceActions.getByRole('button', { name: 'Edit entry' }).click();
+    const graceEdit = page.getByRole('dialog', { name: 'Edit grace entry' });
+    assert.equal(await graceEdit.getByLabel('Title', { exact: true }).getAttribute('maxlength'), '255');
+    assert.deepEqual(await graceEdit.getByLabel('Pillar').locator('option').allTextContents(), ['Choose a pillar', 'Christian life',
+      'Personal growth', 'Identity', 'Employment', 'Finance', 'Immigration', 'Health', 'Hobbies and lifestyle',
+      'Relationships and community', 'Service, giving and kingdom impact', 'Life systems and stewardship']);
+    await graceEdit.getByLabel('Title', { exact: true }).fill('A renamed moment');
+    await graceEdit.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('dialog', { name: 'A renamed moment' }).getByRole('button', { name: 'Close', exact: true }).click();
+    assert.deepEqual(graceWrites.at(-1), ['PUT', { pillar: 'health', title: 'A renamed moment',
+      description: 'A saved reflection.', testimony: 'A private testimony.' }]);
+    await archive.getByRole('button', { name: 'Actions for A renamed moment' }).click();
+    const renamedActions = page.getByRole('dialog', { name: 'Actions for A renamed moment' });
+    await renamedActions.getByRole('button', { name: 'Delete', exact: true }).click();
+    const deleteGrace = page.getByRole('alertdialog', { name: 'Delete “A renamed moment”?' });
+    await deleteGrace.getByRole('button', { name: 'About this action' }).waitFor();
+    await deleteGrace.getByRole('button', { name: 'Delete entry' }).click();
+    await archive.getByText('Entry deleted.', { exact: true }).waitFor();
+    assert.equal(graceWrites.at(-1)[0], 'DELETE');
     await page.getByRole('button', { name: 'New entry', exact: true }).click();
     await title.fill('Discard me');
     await graceEditor.getByRole('button', { name: 'Cancel' }).click();

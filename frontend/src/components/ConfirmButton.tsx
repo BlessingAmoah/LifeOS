@@ -1,14 +1,16 @@
 import { useState, type ComponentPropsWithoutRef } from 'react';
 import ConfirmationDialog from './ConfirmationDialog';
+import ShortHelp from './ShortHelp';
 
 type Props = Omit<ComponentPropsWithoutRef<'button'>, 'onClick' | 'type'> & {
   confirmationTitle: string;
-  consequence: string;
+  consequence?: string;
+  help?: string;
   confirmLabel: string;
   onConfirm: () => void;
 };
 
-export default function ConfirmButton({ confirmationTitle, consequence, confirmLabel, onConfirm, ...triggerProps }: Props) {
+export default function ConfirmButton({ confirmationTitle, consequence, help, confirmLabel, onConfirm, ...triggerProps }: Props) {
   const [open, setOpen] = useState(false);
 
   return <>
@@ -16,7 +18,7 @@ export default function ConfirmButton({ confirmationTitle, consequence, confirmL
       event.currentTarget.focus({ preventScroll: true });
       setOpen(true);
     }} />
-    {open && <ConfirmationDialog title={confirmationTitle} consequence={consequence} confirmLabel={confirmLabel}
+    {open && <ConfirmationDialog title={confirmationTitle} consequence={consequence} help={help && <ShortHelp term="this action">{help}</ShortHelp>} confirmLabel={confirmLabel}
       onCancel={() => setOpen(false)} onConfirm={() => { setOpen(false); onConfirm(); }} />}
   </>;
 }

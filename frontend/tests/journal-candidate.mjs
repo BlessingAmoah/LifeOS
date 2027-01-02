@@ -403,9 +403,12 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     assert.deepEqual(await createChoices.allTextContents(), ['Diary', 'File', 'Reflection', 'Meditation', 'Trash']);
     await createChoices.getByText('Reflection', { exact: true }).click();
     let interrupted = false;
+    let outage = false;
+    let failedSaves = 0;
     await page.route('**/api/journal/entries/*', async route => {
-      if (route.request().method() === 'PUT' && !interrupted) {
+      if (route.request().method() === 'PUT' && (!interrupted || outage)) {
         interrupted = true;
+        failedSaves++;
         return route.fulfill({ status: 503, json: { error: 'Temporary test outage' } });
       }
       return route.continue();
@@ -629,12 +632,23 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await editWithToolbar('Align center');
     assert.equal(await strikeTarget.evaluate(node => getComputedStyle(node).textAlign), 'center');
     assert.equal(await page.getByRole('button', { name: 'Align center' }).getAttribute('aria-pressed'), 'true');
+    outage = true;
+    const failedBefore = failedSaves;
     await editWithToolbar('Strikethrough');
-    await page.getByRole('alert').getByText(/Could not save your entry/).waitFor();
+    const saveStatus = page.locator('.journal-save-status');
+    await saveStatus.getByRole('status').getByText('Not saved', { exact: true }).waitFor();
+    await saveStatus.getByRole('button', { name: 'About saving' }).waitFor();
+    assert.equal(await page.getByRole('alert').getByText(/Could not save your entry/).count(), 0, 'Network failures retry quietly');
+    for (let waited = 0; failedSaves < failedBefore + 2; waited += 250) {
+      // The first retry waits 5 s, then re-uploads this large entry in parts before its PUT.
+      assert.ok(waited < 20000, `Autosave retries a network failure without typing (${failedSaves - failedBefore} failed saves)`);
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
     assert.match(await editor.innerText(), /Quiet walk/);
     await page.getByRole('button', { name: 'Back to entries' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Keep editing' }).click();
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    outage = false;
+    await saveStatus.getByRole('button', { name: 'Retry saving now' }).click();
     await page.getByRole('status').getByText('Saved', { exact: true }).waitFor();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });

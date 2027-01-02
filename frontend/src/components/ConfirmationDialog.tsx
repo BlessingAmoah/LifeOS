@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import './DetailPanel.css';
 
-export default function ConfirmationDialog({ title, consequence, confirmLabel, confirmIcon, cancelLabel = 'Cancel', confirmDisabled, onConfirm, onCancel }: {
+export default function ConfirmationDialog({ title, consequence, help, confirmLabel, confirmIcon, cancelLabel = 'Cancel', confirmDisabled, onConfirm, onCancel }: {
   title: string;
-  consequence: string;
+  consequence?: string;
+  /** Rendered beside the title, e.g. a ShortHelp ⓘ replacing body text. */
+  help?: ReactNode;
   confirmLabel: string;
   confirmIcon?: ReactNode;
   cancelLabel?: string;
@@ -28,12 +30,12 @@ export default function ConfirmationDialog({ title, consequence, confirmLabel, c
     action();
   };
   return <dialog ref={ref} className="detail-panel detail-panel-centered confirm-dialog"
-    role="alertdialog" aria-labelledby={titleId} aria-describedby={descriptionId}
+    role="alertdialog" aria-labelledby={titleId} aria-describedby={consequence ? descriptionId : undefined}
     onCancel={event => { event.preventDefault(); finish(onCancel); }}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-    <header className="detail-panel-heading"><h3 id={titleId}>{title}</h3></header>
+    <header className="detail-panel-heading"><h3 id={titleId}>{title}</h3>{help}</header>
     <div className="detail-panel-content">
-      <p id={descriptionId}>{consequence}</p>
+      {consequence && <p id={descriptionId}>{consequence}</p>}
       <div className="confirm-dialog-actions">
         <button ref={cancel} type="button" className="btn-secondary" onClick={() => finish(onCancel)}>{cancelLabel}</button>
         <button type="button" className={confirmIcon ? 'btn-danger confirm-dialog-icon' : 'btn-danger'}

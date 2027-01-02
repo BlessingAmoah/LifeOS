@@ -6,10 +6,10 @@ export const gracePillars = [
   { value: 'finance', label: 'Finance' },
   { value: 'immigration', label: 'Immigration' },
   { value: 'health', label: 'Health' },
-  { value: 'hobbies', label: 'Hobbies & Lifestyle' },
-  { value: 'relationships', label: 'Relationships & Community' },
-  { value: 'service', label: 'Service, Giving & Kingdom Impact' },
-  { value: 'life_systems', label: 'Life Systems & Personal Stewardship' },
+  { value: 'hobbies', label: 'Hobbies and lifestyle' },
+  { value: 'relationships', label: 'Relationships and community' },
+  { value: 'service', label: 'Service, giving and kingdom impact' },
+  { value: 'life_systems', label: 'Life systems and stewardship' },
 ] as const;
 
 export const gracePillarLabel = (value: string) => gracePillars.find(pillar => pillar.value === value)?.label ?? value;

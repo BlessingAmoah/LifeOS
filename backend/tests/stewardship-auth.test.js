@@ -15,7 +15,7 @@ test('stewardship routes use the authenticated user ID', async (t) => {
   db.query = async (sql, params) => {
     calls.push(params);
     statements.push(sql);
-    return { rows: [] };
+    return { rows: [], rowCount: 1 };
   };
 
   const app = express();

@@ -31,17 +31,47 @@ router.get(
 // Evidence of Grace
 router.get('/evidence-of-grace', (req, res) => stewardshipController.getEvidenceOfGrace(req, res));
 
+const gracePillarKeys = ['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth',
+  'hobbies', 'relationships', 'service', 'life_systems'];
+const graceFields = [
+  body('pillar').isIn(gracePillarKeys),
+  body('title').isString().bail().trim().isLength({ min: 1, max: 255 }),
+  body('description').isString().bail().trim().notEmpty(),
+  body('testimony').optional({ values: 'null' }).isString(),
+];
+const graceError = 'Choose a Grace pillar and enter a title of up to 255 characters and a reflection.';
+
 router.post(
   '/evidence-of-grace',
   [
-    body('pillar').isIn(['identity', 'employment', 'finance', 'immigration', 'health', 'christian_life', 'personal_growth',
-      'hobbies', 'relationships', 'service', 'life_systems']),
-    body('title').notEmpty().trim(),
-    body('description').notEmpty().trim(),
+    ...graceFields,
+    body('quarter').optional().isIn(['Q1', 'Q2', 'Q3', 'Q4']),
+    body('year').optional().isInt({ min: 1900, max: 9998 }).toInt(),
   ],
   (req: express.Request, res: express.Response) => {
-    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a Grace pillar and enter a title and reflection.' });
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: graceError });
+    if ((req.body.quarter === undefined) !== (req.body.year === undefined)) {
+      return res.status(400).json({ error: 'Send both the quarter and year, or neither.' });
+    }
     return stewardshipController.createEvidenceOfGrace(req, res);
+  }
+);
+
+router.put(
+  '/evidence-of-grace/:id',
+  [param('id').isInt({ min: 1 }).toInt(), ...graceFields],
+  (req: express.Request, res: express.Response) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: graceError });
+    return stewardshipController.updateEvidenceOfGrace(req, res);
+  }
+);
+
+router.delete(
+  '/evidence-of-grace/:id',
+  param('id').isInt({ min: 1 }).toInt(),
+  (req: express.Request, res: express.Response) => {
+    if (!validationResult(req).isEmpty()) return res.status(400).json({ error: 'Choose a valid Grace Log entry.' });
+    return stewardshipController.deleteEvidenceOfGrace(req, res);
   }
 );
 
@@ -58,6 +88,13 @@ router.post(
 );
 
 // Quarterly Audit
+// Reports body errors before auditAccess, which reports only pillar and period errors.
+const auditBody = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const errors = validationResult(req).array().filter(error => error.type === 'field' && error.location === 'body');
+  return errors.length
+    ? res.status(400).json({ error: 'Audit reflections must be text and actions a list of up to 100 short lines.' })
+    : next();
+};
 router.get(
   '/quarterly-audit/:pillar/:quarter/:year',
   [
@@ -74,8 +111,14 @@ router.post(
     param('pillar').custom(auditPillarKey),
     param('quarter').isIn(['Q1', 'Q2', 'Q3', 'Q4']),
     param('year').isInt(),
+    ...['vision', 'reality', 'gapDelta', 'rootCause'].map(field =>
+      body(field).optional({ values: 'null' }).isString().bail().isLength({ max: 20000 })),
+    ...['stopItems', 'startItems', 'continueItems', 'nextCommitments'].flatMap(field => [
+      body(field).optional({ values: 'null' }).isArray({ max: 100 }),
+      body(`${field}.*`).isString().bail().trim().isLength({ min: 1, max: 2000 }),
+    ]),
   ],
-  auditAccess(true), (req, res) => stewardshipController.saveQuarterlyAudit(req, res)
+  auditBody, auditAccess(true), (req, res) => stewardshipController.saveQuarterlyAudit(req, res)
 );
 
 router.post(

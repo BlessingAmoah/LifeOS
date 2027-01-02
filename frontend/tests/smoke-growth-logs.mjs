@@ -123,6 +123,7 @@ try {
       await prayerMenu.getByRole('button', { name: 'Mark answered' }).click();
       const answer = prayerMenu.getByRole('form', { name: 'Answer for Wisdom for the move' });
       assert.equal(await answer.getByLabel('Answered on').inputValue(), '2026-12-21');
+      assert.deepEqual(await answer.getByLabel('Answered on').evaluate(input => [input.min, input.max]), ['2026-12-21', '2026-12-21']);
       await answer.getByLabel('How it was answered').fill('We found a home near church.');
       await answer.getByRole('button', { name: 'Mark answered' }).click();
       await added.getByText('Answered Dec 21, 2026', { exact: false }).waitFor();
@@ -141,6 +142,19 @@ try {
       await expectWrite(writes, ['PUT', '/prayer-requests/added/testimony', { testimony_entry_id: 77 }]);
 
       await page.goto(`${origin}/dashboard/christian-life`);
+      const shared = prayer.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Wisdom for the move' }) });
+      assert.equal(await shared.getByRole('link', { name: 'Testimony' }).getAttribute('href'), '/dashboard/evidence-of-grace?pillar=christian_life');
+      const job = prayer.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'New job' }) });
+      await job.getByRole('button', { name: 'Actions for New job' }).click();
+      const jobMenu = page.getByRole('dialog', { name: 'Actions for New job' });
+      await jobMenu.getByRole('button', { name: 'Mark as praying' }).click();
+      const reopen = page.getByRole('alertdialog', { name: 'Move back to Praying?' });
+      await reopen.getByRole('button', { name: 'About this action' }).waitFor();
+      await reopen.getByRole('button', { name: 'Cancel' }).click();
+      assert.equal(writes.some(([method, path]) => path === '/prayer-requests/done/reopen'), false, 'Cancel keeps the answer');
+      await jobMenu.getByRole('button', { name: 'Mark as praying' }).click();
+      await reopen.getByRole('button', { name: 'Move to Praying' }).click();
+      await expectWrite(writes, ['POST', '/prayer-requests/done/reopen', undefined]);
       await page.getByRole('navigation', { name: 'Faith sections' }).getByRole('link', { name: 'Sermon notes' }).click();
       assert.match(page.url(), /\?section=sermons$/);
       const sermonPanel = page.getByRole('region', { name: 'Sermon notes' });
@@ -184,6 +198,8 @@ try {
 
       await page.goto(`${origin}/dashboard/personal?section=books`);
       const log = page.getByRole('region', { name: 'Learning log' });
+      await log.getByRole('button', { name: 'About the learning log' }).waitFor();
+      assert.equal(await log.getByText(/shown ·/).count(), 0, 'Learning counts live in the chips and the ⓘ note');
       await log.getByRole('button', { name: 'Add learning entry' }).click();
       const entry = log.getByRole('form', { name: 'New learning entry' });
       await entry.getByLabel('Type').selectOption('course');
@@ -205,13 +221,14 @@ try {
       const chips = log.getByRole('group', { name: 'Filter learning by status' });
       for (const name of ['All (2)', 'Planned (1)', 'In progress (0)', 'Completed (0)', 'Applied (1)']) await chips.getByRole('button', { name }).waitFor();
       const learningArchive = log.locator('details.growth-log-archive');
-      assert.equal(await learningArchive.locator('summary').textContent(), 'Archive · 1 applied before 2026');
+      assert.equal(await learningArchive.locator('summary').textContent(), 'Archive · 1 from earlier years');
       assert.equal(await learningArchive.evaluate(node => node.open), false);
       const planned = log.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Negotiation basics' }) });
       assert.equal(await planned.locator('.growth-status').textContent(), 'Planned');
       assert.equal(await planned.getByText('Not applied yet').count(), 0, 'Planned entries do not show an application status');
       await planned.getByRole('button', { name: 'Actions for Negotiation basics' }).click();
       const learningMenu = page.getByRole('dialog', { name: 'Actions for Negotiation basics' });
+      assert.equal(await learningMenu.getByRole('button', { name: 'Mark applied' }).count(), 0, 'Planned entries cannot be marked applied');
       await learningMenu.getByRole('button', { name: 'Mark in progress' }).click();
       await expectWrite(writes, ['PUT', '/learning-log/planned-lesson', { entry_type: 'lesson', title: 'Negotiation basics', source: '',
         status: 'in_progress', progress: '', key_lesson: '', application: '', applied_on: null, career_goal_id: null }]);
@@ -238,9 +255,9 @@ try {
       if (shots) await log.screenshot({ path: `${shots}/learning-log-grid-${width}-${scheme}.png` });
       await page.getByRole('group', { name: 'Reflection layout' }).getByRole('button', { name: 'List' }).click();
       if (shots) await log.screenshot({ path: `${shots}/learning-log-${width}-${scheme}.png` });
-      await log.getByLabel('Show').selectOption('book');
+      await log.getByRole('combobox', { name: 'Type', exact: true }).selectOption('book');
       await log.getByText('No books logged yet.').waitFor();
-      await log.getByLabel('Show').selectOption('course');
+      await log.getByRole('combobox', { name: 'Type', exact: true }).selectOption('course');
       await log.getByRole('heading', { name: 'Writing for clarity' }).waitFor();
       await noOverflow('The learning log');
       await page.goto(`${origin}/dashboard/personal?section=reflections`);

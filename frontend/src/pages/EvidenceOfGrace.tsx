@@ -6,6 +6,10 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import EmptyState from '../components/EmptyState';
 import RecordDialog from '../components/RecordDialog';
+import CardActions from '../components/CardActions';
+import ConfirmButton from '../components/ConfirmButton';
+import { useLocalCalendarDate } from '../hooks/useLocalCalendarDate';
+import { getCalendarQuarter } from '../utils/quarterly';
 import { useAuthStore } from '../context/AuthContext';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
@@ -17,6 +21,7 @@ import './EvidenceOfGrace.css';
 import { graceEntryDate, gracePillarLabel, gracePillars as pillars } from '../utils/graceEntries';
 type Pillar = typeof pillars[number]['value'];
 type EntryDraft = { pillar: string; title: string; description: string; testimony: string };
+type EditorDraft = EntryDraft & { id?: Entry['id'] };
 type Entry = Omit<EntryDraft, 'pillar' | 'testimony'> & {
   id: string;
   pillar: Pillar;
@@ -59,7 +64,7 @@ function EvidenceOfGrace() {
   const savedScope = useRef<Entry | null>(null);
   const readerReturn = useRef<Entry['id'] | null>(null);
   const linkedPrayer = useRef<string | null>(null);
-  const [draft, setDraft] = useState<EntryDraft | null>(null);
+  const [draft, setDraft] = useState<EditorDraft | null>(null);
   const [reading, setReading] = useState<Entry | null>(null);
   const [search, setSearch] = useState('');
   const [jumpTarget, setJumpTarget] = useState('');
@@ -80,9 +85,21 @@ function EvidenceOfGrace() {
     queryFn: () => api.get<Entry[]>(endpoint, { params: selectedPillar ? { pillar: selectedPillar } : {} })
       .then(response => response.data),
   });
+  const today = useLocalCalendarDate();
   const create = useMutation({
-    mutationFn: (entry: EntryDraft) => api.post<Entry>(endpoint, entry).then(response => response.data),
-    onSuccess: saved => {
+    mutationFn: ({ id, ...entry }: EditorDraft) => (id
+      ? api.put<Entry>(`${endpoint}/${id}`, entry)
+      : api.post<Entry>(endpoint, { ...entry, ...(({ quarter, year }) => ({ quarter, year }))(getCalendarQuarter(today)) }))
+      .then(response => response.data),
+    onSuccess: (saved, { id }) => {
+      if (id) {
+        void queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] });
+        setNotice('Entry updated.');
+        readerReturn.current = saved.id;
+        setDraft(null);
+        setReading(saved);
+        return;
+      }
       for (const pillar of ['', saved.pillar]) {
         queryClient.setQueryData<Entry[]>(entryKey(pillar), previous =>
           previous ? [saved, ...previous.filter(entry => entry.id !== saved.id)] : previous);
@@ -104,6 +121,15 @@ function EvidenceOfGrace() {
           .catch(() => setNotice('Entry saved, but it could not be linked to your prayer request.'));
       }
     },
+  });
+  const remove = useMutation({
+    mutationFn: (entry: Entry) => api.delete(`${endpoint}/${entry.id}`),
+    onSuccess: () => {
+      setNotice('Entry deleted.');
+      void queryClient.invalidateQueries({ queryKey: ['evidence-of-grace'] });
+      void queryClient.invalidateQueries({ queryKey: ['prayer-requests'] });
+    },
+    onError: () => setNotice('Could not delete the entry. Try again.'),
   });
   const confirmDiscard = useConfirmDraftDiscard();
   useDraftNavigationWarning(warning, () => setDraft(null), 'pillar', undefined, undefined, create.isPending);
@@ -152,6 +178,13 @@ function EvidenceOfGrace() {
     linkedPrayer.current = null;
     setDraft(emptyDraft(selectedPillar));
   };
+  const openEdit = (entry: Entry) => {
+    setNotice('');
+    setValidation('');
+    create.reset();
+    linkedPrayer.current = null;
+    setDraft({ id: entry.id, pillar: entry.pillar, title: entry.title, description: entry.description, testimony: entry.testimony ?? '' });
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!draft || create.isPending) return;
@@ -162,7 +195,7 @@ function EvidenceOfGrace() {
       return;
     }
     setValidation('');
-    create.mutate({ pillar: draft.pillar, title, description, testimony: draft.testimony.trim() });
+    create.mutate({ id: draft.id, pillar: draft.pillar, title, description, testimony: draft.testimony.trim() });
   };
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = Boolean(selectedPillar || year !== null || terms.length);
@@ -225,13 +258,13 @@ function EvidenceOfGrace() {
       </section>
 
       {draft && (
-        <RecordDialog title="New grace entry" className="grace-dialog" close={cancelEditor}>
+        <RecordDialog title={draft.id ? 'Edit grace entry' : 'New grace entry'} className="grace-dialog" close={cancelEditor}>
           <form className="grace-form" onSubmit={submit}>
             <p>Destination: Grace Log · Pillar, title, and short reflection are required.</p>
             <WritingFocus actions={focusButton => <>
               <fieldset disabled={create.isPending}>
                 <label htmlFor="grace-title">Title</label>
-                <input id="grace-title" required autoFocus value={draft.title} placeholder="Give this moment a short title"
+                <input id="grace-title" required autoFocus maxLength={255} value={draft.title} placeholder="Give this moment a short title"
                   onChange={event => setDraft({ ...draft, title: event.target.value })} />
                 <label htmlFor="grace-pillar">Pillar</label>
                 <select id="grace-pillar" required value={draft.pillar} onChange={event => setDraft({ ...draft, pillar: event.target.value })}>
@@ -250,7 +283,7 @@ function EvidenceOfGrace() {
               {validation && <ErrorMessage message={validation} />}
               {create.isError && <ErrorMessage message="Could not save your entry. Your reflection is still here; try again." />}
               <div className="grace-actions">
-                <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Saving…' : 'Save entry'}</button>
+                <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Saving…' : draft.id ? 'Save changes' : 'Save entry'}</button>
                 <button type="button" className="btn-secondary" disabled={create.isPending} onClick={cancelEditor}>Cancel</button>
                 {focusButton}
               </div>
@@ -309,7 +342,16 @@ function EvidenceOfGrace() {
               {open && <ul className={`grace-list grace-list-${layout} dashboard-card-list`} role="list">
                 {records.map(entry => (
                   <li key={entry.id} className="grace-panel grace-card">
-                    <h4>{entry.title}</h4>
+                    <div className="grace-card-top">
+                      <h4>{entry.title}</h4>
+                      <CardActions name={entry.title}>{close => <>
+                        <button type="button" className="btn-secondary" onClick={() => { close(); openEdit(entry); }}>Edit entry</button>
+                        <ConfirmButton className="btn-secondary" disabled={remove.isPending}
+                          confirmationTitle={`Delete “${entry.title}”?`}
+                          help="Removes it from your Grace Log. A linked prayer keeps its answer."
+                          confirmLabel="Delete entry" onConfirm={() => { close(); remove.mutate(entry); }}>Delete</ConfirmButton>
+                      </>}</CardActions>
+                    </div>
                     <EntryMetadata entry={entry} />
                     <p className="grace-excerpt">{entry.description?.length > 180
                       ? `${entry.description.slice(0, 180).trimEnd()}…` : entry.description}</p>

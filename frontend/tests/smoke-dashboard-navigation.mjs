@@ -553,8 +553,9 @@ try {
     const body = page.getByRole('textbox', { name: 'Entry body' });
     await body.press('ControlOrMeta+a');
     await page.keyboard.insertText('Unsaved fixture draft');
-    await page.getByRole('alert').filter({ hasText: 'Could not save' }).waitFor();
-    assert.equal(journalWrites, 1);
+    await page.locator('.journal-save-status').getByRole('status').getByText('Not saved', { exact: true }).waitFor();
+    const failedJournalWrites = journalWrites;
+    assert.ok(failedJournalWrites >= 1);
     await page.getByRole('button', { name: 'Account options' }).click();
     await page.evaluate(() => localStorage.setItem('fixture-user', 'signed-out'));
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -578,7 +579,7 @@ try {
     await body.press('End');
     await page.keyboard.insertText(' updated');
     await page.getByRole('status').filter({ hasText: /^Saved$/ }).waitFor();
-    assert.equal(journalWrites, 2);
+    assert.equal(journalWrites, failedJournalWrites + 1);
     await go('journal');
     await page.getByRole('button', { name: 'Resume draft' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Entry body' }).innerText(), 'Unsaved fixture draft');
