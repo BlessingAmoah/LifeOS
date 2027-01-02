@@ -419,8 +419,7 @@ interface FinancialPlan {
   notes: string | null;
 }
 
-const goalMoney = (amount: string, currency: string) =>
-  `${currency === 'USD' || !currency ? '$' : `${currency} `}${Number(amount).toFixed(2)}`;
+const goalMoney = (amount: string, currency: string) => financeMoney(currency || 'USD', Number(amount).toFixed(2));
 
 interface InvestmentForm {
   name: string;

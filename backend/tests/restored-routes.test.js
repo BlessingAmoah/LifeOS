@@ -254,7 +254,7 @@ test('financial reporting preserves calendar periods across time zones and surpl
   assert.deepEqual(data.period, {
     month: 2, year: 2024, start_date: '2024-02-01', end_date: '2024-02-29',
   });
-  assert.deepEqual(calls[0].params, [userId, '2024-02-01', '2024-02-29']);
+  assert.deepEqual(calls.find(call => !call.sql.includes('FROM profiles')).params, [userId, '2024-02-01', '2024-02-29']);
   assert.equal(data.overview.savings, 700);
   assert.equal(data.overview.net_cash_flow, 700);
 

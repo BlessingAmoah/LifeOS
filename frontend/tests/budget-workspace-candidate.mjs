@@ -261,6 +261,20 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     const savedTargets = (await request(`${savings}?from=2026-01-01&to=2026-12-31&currency=USD`)).data.filter(entry => entry.kind === 'target');
     assert.deepEqual(savedTargets.map(({ period, date, amount }) => [period, date, amount]).sort(),
       [['monthly', '2026-01-01', '5.00'], ['weekly', '2026-05-18', '14.48'], ['yearly', '2026-01-01', '14.48']]);
+    const reserveTargets = { currency: 'USD', category: 'Fixture reserve', account: 'Fixture bank' };
+    for (const months of [[{ month: '2026-02-01', amount: '7.00' }, { month: '2026-03-01', amount: '-1' }],
+      [{ month: '2026-02-01', amount: '7.00' }, { month: '2026-02-01', amount: '8.00' }],
+      [{ month: '2026-02-15', amount: '7.00' }]]) {
+      assert.equal((await request(`${workspace}/targets/savings`, 'PUT', { ...reserveTargets, months })).status, 400);
+    }
+    assert.equal((await request(`/budgets/planner/months?currency=USD`, 'PUT', { entry_type: 'income', category: 'Bonus',
+      months: [{ month: '2026-07-01', planned: '9.00' }, { month: '2026-08-01', planned: 'x' }] })).status, 400);
+    assert.equal((await request(`${savings}?from=2026-01-01&to=2026-12-31&currency=USD`)).data
+      .filter(entry => entry.kind === 'target').length, 3);
+    assert.equal((await peer(`${workspace}/targets/savings`, 'PUT', { ...reserveTargets, months: [{ month: '2026-01-01', amount: null }] })).status, 204);
+    assert.deepEqual((await peer(`${savings}?from=2026-01-01&to=2026-12-31&currency=USD`)).data, []);
+    assert.equal((await request(`${savings}?from=2026-01-01&to=2026-12-31&currency=USD`)).data
+      .filter(entry => entry.kind === 'target').length, 3);
     await openTab('Debt');
     const lenderRow = page.getByRole('region', { name: 'Debt by lender' }).getByRole('row', { name: /Fixture lender.*\$27\.00.*\$225\.75.*2026-06-01/ });
     await lenderRow.waitFor();

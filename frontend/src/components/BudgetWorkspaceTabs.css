@@ -166,6 +166,7 @@
 .budget-annual-tracker td:nth-child(2) { white-space: normal; min-width: 7.5rem; overflow-wrap: anywhere; }
 .budget-contribution-actions tr > :last-child {
   position: sticky;
+  z-index: 1;
   inset-inline-end: 0;
   border-inline-start: 1px solid var(--border);
   background: var(--surface);

@@ -210,23 +210,15 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     else records.set(key, [entry]);
   }
   const refreshEntries = () => client.invalidateQueries({ queryKey: ['budget-workspace', 'entries', tracker] });
-  const saveMonth = async (row: TrackerRow, month: string, planned: string | null) => {
-    const existing = monthTargets.filter(entry => entry.date === month && trackerRowKey(entry) === trackerRowKey(row));
-    const path = `${workspaceApi}/entries/${tracker}`;
-    const data = { date: month, currency: selection.currency, category: row.category, account: row.account,
-      amount: planned, balance: null, paid: true, kind: 'target', period: 'monthly' };
-    if (planned !== null) {
-      if (existing[0]) await api.put(`${path}/${existing[0].id}`, data);
-      else await api.post(path, { ...data, capture_id: crypto.randomUUID() });
-    }
-    for (const entry of planned === null ? existing : existing.slice(1)) await api.delete(`${path}/${entry.id}`);
-  };
+  const saveMonths = (row: TrackerRow, changes: { month: string; planned: string | null }[]) =>
+    api.put(`${workspaceApi}/targets/${tracker}`, { currency: selection.currency, category: row.category, account: row.account,
+      months: changes.map(({ month, planned }) => ({ month, amount: planned })) });
   const monthsForRow = (row: TrackerRow) => <DetailPanel title={`Monthly targets for ${row.category}`} trigger="Edit months"
     triggerLabel={`Edit monthly targets for ${row.category}${row.account ? ` (${row.account})` : ''}`}>
     {close => <BudgetMonthTargets months={months} currency={selection.currency} close={close} onSaved={refreshEntries}
       initial={Object.fromEntries(months.map(month => [month, monthTargets.find(entry => entry.date === month
         && trackerRowKey(entry) === trackerRowKey(row))?.amount]))}
-      save={(month, planned) => saveMonth(row, month, planned)}><p>{row.category}{row.account ? ` · ${row.account}` : ''}</p></BudgetMonthTargets>}
+      save={changes => saveMonths(row, changes)}><p>{row.category}{row.account ? ` · ${row.account}` : ''}</p></BudgetMonthTargets>}
   </DetailPanel>;
   const rowSettingsKey = (row: TrackerRow) => `tracker:${trackerRowKey(row)}`;
   const savedRows = new Map(names.map(row => [trackerRowKey(row), row]));
@@ -358,7 +350,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
         {target ? <div><dt>Total planned</dt><dd>{money(sum(() => true))}</dd></div> : contributions ? <>
           <div><dt>{totalLabel}</dt><dd>{money(added)}</dd></div>
           <div><dt>Withdrawn</dt><dd>{money(withdrawn)}</dd></div>
-          <div><dt>{tracker === 'savings' ? 'Amount left' : 'Net contributions'}</dt><dd>{money(added - withdrawn)}</dd></div>
+          <div><dt>{tracker === 'savings' ? <>Net saved <ShortHelp term="net saved">Contributions minus withdrawals in this period.</ShortHelp></> : 'Net contributions'}</dt><dd>{money(added - withdrawn)}</dd></div>
         </> : tracker === 'tithe' ? <>
           <div><dt>Total scheduled</dt><dd>{money(sum(() => true))}</dd></div>
           <div><dt>Paid</dt><dd>{money(sum(entry => entry.paid))}</dd></div>

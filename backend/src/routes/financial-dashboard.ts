@@ -3,6 +3,8 @@ import { query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { getBudgetSpending } from '../utils/budgetSpending';
+import { userTimeZone } from '../utils/quarterly';
+import { localDate } from '../utils/tabAccountBalances';
 
 const router = express.Router();
 
@@ -23,11 +25,10 @@ router.get(
       }
 
       const { month, year } = req.query;
-      const now = new Date();
-      let targetYear = year ? Number(year) : now.getUTCFullYear();
-      const currentYear = now.getUTCFullYear();
-      let targetMonth = month ? Number(month) : targetYear < currentYear ? 12 : targetYear > currentYear ? 1 : now.getUTCMonth() + 1;
-      const today = now.toISOString().slice(0, 10);
+      const today = localDate(await userTimeZone(req.userId));
+      const currentYear = Number(today.slice(0, 4));
+      let targetYear = year ? Number(year) : currentYear;
+      let targetMonth = month ? Number(month) : targetYear < currentYear ? 12 : targetYear > currentYear ? 1 : Number(today.slice(5, 7));
       if (req.query.latest_if_empty === 'true' && month === undefined) {
         const monthEnd = new Date(Date.UTC(targetYear, targetMonth, 0)).toISOString().slice(0, 10);
         const { rows: [latest] } = await pool.query<{ month: number | null; year: number | null }>(`

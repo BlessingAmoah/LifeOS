@@ -6,6 +6,8 @@ import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { receiptKindSql } from '../utils/receiptRouting';
 import { loadTransactionCategoryMatcher, uncategorizedSql, type CategoryTitle } from '../utils/transactionCategoryMatching';
+import { userTimeZone } from '../utils/quarterly';
+import { localDate } from '../utils/tabAccountBalances';
 
 const router = express.Router();
 const transactionTypes = ['income', 'expense', 'transfer'];
@@ -393,7 +395,7 @@ const saveTransaction = async (req: AuthRequest, res: express.Response) => {
 
     const values = [
       data.type, data.amount, transfer ? 'Transfer' : data.category, data.description || null,
-      data.transaction_date ?? new Date().toISOString().slice(0, 10), transfer ? null : data.payment_method || null,
+      data.transaction_date ?? localDate(await userTimeZone(userId)), transfer ? null : data.payment_method || null,
       data.tags ?? [], transfer ? false : data.is_recurring ?? false,
       transfer ? null : data.frequency || null, transfer ? null : data.account || null,
       source ?? null, destination ?? null, currency, data.allocation_kind ?? null,
@@ -541,7 +543,9 @@ router.post('/:id/refunds', authenticate, [
   param('id').isUUID(),
   body('amount').custom(value => isDecimalAmount(value) && Number(value) > 0 && value.split('.')[0].length <= 10)
     .withMessage('Enter a positive refund amount with at most two decimal places.'),
-  body('transaction_date').custom(value => isCalendarDate(value) && value <= new Date().toISOString().slice(0, 10))
+  body('transaction_date').custom(async (value, { req }) => {
+    if (!isCalendarDate(value) || value > localDate(await userTimeZone((req as AuthRequest).userId))) throw new Error('future');
+  })
     .withMessage('Enter a valid posting date that is not in the future.'),
 ], async (req: AuthRequest, res) => {
   const errors = validationResult(req);

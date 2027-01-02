@@ -241,6 +241,50 @@ const saveEntry = handler(async (req, res) => {
   if (req.params.tracker === 'savings' || req.params.tracker === 'debt') await refreshTabAccountBalances(req.userId);
   res.status(req.params.id || !saved ? 200 : 201).json(row);
 });
+router.put('/targets/:tracker', param('tracker').isIn(['savings', 'investments']), body('currency').isIn(financialCurrencies),
+  text('category', 1, 100), text('account', 0, 100),
+  body('months').isArray({ min: 1, max: 12 }).bail()
+    .custom((months: { month?: unknown }[]) => new Set(months.map(item => item?.month)).size === months.length),
+  body('months.*.month').custom(value => typeof value === 'string' && isCalendarDate(value) && value.endsWith('-01')),
+  body('months.*.amount').custom(value => value === null || amount(value)), validate, handler(async (req, res) => {
+    const { currency, category, account, months } = req.body as {
+      currency: string; category: string; account: string; months: { month: string; amount: string | null }[];
+    };
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const { month, amount: planned } of months) {
+        const match = [req.userId, req.params.tracker, currency, category, account, month];
+        const { rows } = await client.query<{ id: string }>(`SELECT id FROM budget_workspace_entries
+          WHERE user_id = $1 AND tracker = $2 AND currency = $3 AND lower(btrim(category)) = lower(btrim($4))
+            AND lower(btrim(account)) = lower(btrim($5)) AND kind = 'target' AND period = 'monthly' AND entry_on = $6::date
+          ORDER BY id FOR UPDATE`, match);
+        const [keep, ...extra] = planned === null ? [undefined, ...rows] : rows;
+        if (extra.length) await client.query(`WITH removed AS (
+            DELETE FROM budget_workspace_entries WHERE user_id = $1 AND id = ANY($2::uuid[]) RETURNING id
+          ) DELETE FROM budget_workspace_cells v USING budget_workspace_columns c, removed
+          WHERE c.id = v.column_id AND c.user_id = $1 AND c.scope = $3 AND v.row_key = removed.id::text`,
+        [req.userId, extra.map(row => row.id), req.params.tracker]);
+        if (planned === null) continue;
+        if (keep) await client.query('UPDATE budget_workspace_entries SET amount = $3 WHERE user_id = $1 AND id = $2',
+          [req.userId, keep.id, planned]);
+        else await client.query(`INSERT INTO budget_workspace_entries
+            (user_id, entry_on, currency, period, tracker, kind, category, account, amount, balance, paid)
+          VALUES ($1, $6::date, $3, 'monthly', $2, 'target', $4, $5, $7, NULL, true)`, [...match, planned]);
+      }
+      if (months.some(item => item.amount !== null)) await client.query(`INSERT INTO budget_workspace_rows
+        (user_id, tracker, category, account) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [req.userId, req.params.tracker, category, account]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+    if (req.params.tracker === 'savings') await refreshTabAccountBalances(req.userId);
+    res.sendStatus(204);
+  }));
 router.post('/entries/:tracker', trackerParam, body('capture_id').optional().isUUID(), entryFields, validate, saveEntry);
 router.put('/entries/:tracker/:id', trackerParam, param('id').isUUID(), entryFields, validate, saveEntry);
 router.delete('/entries/:tracker/:id', trackerParam, param('id').isUUID(), validate, handler(async (req, res) => {

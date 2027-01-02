@@ -1,11 +1,25 @@
 import express from 'express';
-import { body, query, validationResult } from 'express-validator';
+import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import liveNetWorth from './live-net-worth';
 
 const router = express.Router();
 router.use('/live', liveNetWorth);
+
+const maxAmount = 9999999999.99;
+const validId = param('id').isUUID();
+const itemFields = (name: 'assets' | 'liabilities') => [
+  body(name).optional().isArray({ max: 200 }),
+  body(`${name}.*.category`).isString().bail().trim().isLength({ min: 1, max: 100 }),
+  body(`${name}.*.amount`).isFloat({ min: 0, max: maxAmount }),
+  body(`${name}.*.description`).optional({ values: 'null' }).isString().isLength({ max: 2000 }),
+];
+const rejectInvalidId = (req: AuthRequest, res: express.Response) => {
+  if (validationResult(req).isEmpty()) return false;
+  res.status(400).json({ error: 'Invalid net worth snapshot id' });
+  return true;
+};
 
 // Get all net worth snapshots
 router.get(
@@ -73,8 +87,9 @@ router.get('/latest', authenticate, async (req: AuthRequest, res) => {
 });
 
 // Get single net worth snapshot with details
-router.get('/:id', authenticate, async (req: AuthRequest, res) => {
+router.get('/:id', authenticate, validId, async (req: AuthRequest, res) => {
   try {
+    if (rejectInvalidId(req, res)) return;
     const { id } = req.params;
     
     // Get snapshot
@@ -116,12 +131,12 @@ router.post(
   '/',
   authenticate,
   [
-    body('snapshot_date').isISO8601().toDate(),
-    body('total_assets').isFloat({ min: 0 }),
-    body('total_liabilities').isFloat({ min: 0 }),
-    body('notes').optional().isString(),
-    body('assets').optional().isArray(),
-    body('liabilities').optional().isArray(),
+    body('snapshot_date').isISO8601({ strict: true }).toDate(),
+    body('total_assets').isFloat({ min: 0, max: maxAmount }),
+    body('total_liabilities').isFloat({ min: 0, max: maxAmount }),
+    body('notes').optional({ values: 'null' }).isString(),
+    ...itemFields('assets'),
+    ...itemFields('liabilities'),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -133,12 +148,11 @@ router.post(
       const { snapshot_date, total_assets, total_liabilities, notes, assets, liabilities } = req.body;
       const net_worth = total_assets - total_liabilities;
 
-      // Start transaction
-      await pool.query('BEGIN');
-
+      const client = await pool.connect();
       try {
+        await client.query('BEGIN');
         // Create snapshot
-        const snapshotResult = await pool.query(
+        const snapshotResult = await client.query(
           `INSERT INTO net_worth_snapshots (user_id, snapshot_date, total_assets, total_liabilities, net_worth, notes)
            VALUES ($1, $2, $3, $4, $5, $6)
            RETURNING *`,
@@ -158,7 +172,7 @@ router.post(
         // Insert assets if provided
         if (assets && Array.isArray(assets)) {
           for (const asset of assets) {
-            await pool.query(
+            await client.query(
               `INSERT INTO net_worth_assets (snapshot_id, category, amount, description)
                VALUES ($1, $2, $3, $4)`,
               [snapshotId, asset.category, asset.amount, asset.description || null]
@@ -169,7 +183,7 @@ router.post(
         // Insert liabilities if provided
         if (liabilities && Array.isArray(liabilities)) {
           for (const liability of liabilities) {
-            await pool.query(
+            await client.query(
               `INSERT INTO net_worth_liabilities (snapshot_id, category, amount, description)
                VALUES ($1, $2, $3, $4)`,
               [snapshotId, liability.category, liability.amount, liability.description || null]
@@ -177,14 +191,14 @@ router.post(
           }
         }
 
-        await pool.query('COMMIT');
+        await client.query('COMMIT');
 
         // Fetch complete snapshot with details
-        const assetsResult = await pool.query(
+        const assetsResult = await client.query(
           'SELECT * FROM net_worth_assets WHERE snapshot_id = $1',
           [snapshotId]
         );
-        const liabilitiesResult = await pool.query(
+        const liabilitiesResult = await client.query(
           'SELECT * FROM net_worth_liabilities WHERE snapshot_id = $1',
           [snapshotId]
         );
@@ -195,8 +209,10 @@ router.post(
           liabilities: liabilitiesResult.rows,
         });
       } catch (error: any) {
-        await pool.query('ROLLBACK');
+        await client.query('ROLLBACK').catch(() => undefined);
         throw error;
+      } finally {
+        client.release();
       }
     } catch (error: any) {
       if (error.code === '23505') { // Unique constraint violation
@@ -213,10 +229,11 @@ router.put(
   '/:id',
   authenticate,
   [
-    body('snapshot_date').optional().isISO8601().toDate(),
-    body('total_assets').optional().isFloat({ min: 0 }),
-    body('total_liabilities').optional().isFloat({ min: 0 }),
-    body('notes').optional().isString(),
+    validId,
+    body('snapshot_date').optional().isISO8601({ strict: true }).toDate(),
+    body('total_assets').optional().isFloat({ min: 0, max: maxAmount }),
+    body('total_liabilities').optional().isFloat({ min: 0, max: maxAmount }),
+    body('notes').optional({ values: 'null' }).isString(),
   ],
   async (req: AuthRequest, res) => {
     try {
@@ -282,6 +299,9 @@ router.put(
 
       res.json(result.rows[0]);
     } catch (error: any) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'Net worth snapshot already exists for this date' });
+      }
       console.error('Update net worth snapshot error:', error);
       res.status(500).json({ error: 'Failed to update net worth snapshot' });
     }
@@ -289,8 +309,9 @@ router.put(
 );
 
 // Delete net worth snapshot
-router.delete('/:id', authenticate, async (req: AuthRequest, res) => {
+router.delete('/:id', authenticate, validId, async (req: AuthRequest, res) => {
   try {
+    if (rejectInvalidId(req, res)) return;
     const { id } = req.params;
     const result = await pool.query(
       'DELETE FROM net_worth_snapshots WHERE id = $1 AND user_id = $2 RETURNING *',

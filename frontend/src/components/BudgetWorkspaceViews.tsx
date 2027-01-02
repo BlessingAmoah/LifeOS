@@ -207,8 +207,8 @@ function CategoryMonthsForm({ selection, initial, choices, close }: {
   if (!row) return <p>No categories are available.</p>;
   return <BudgetMonthTargets key={key} months={workspaceMonths(selection.date, selection.period)} initial={row.monthPlans ?? {}}
     currency={selection.currency} close={close}
-    save={(month, planned) => api.put('/budgets/planner', { category: row.category, entry_type: row.entry_type, planned },
-      { params: { period: 'monthly', date: month, currency: selection.currency } })}
+    save={changes => api.put('/budgets/planner/months', { category: row.category, entry_type: row.entry_type, months: changes },
+      { params: { currency: selection.currency } })}
     onSaved={() => Promise.all(['budget-planner', 'budget-activity'].map(item => client.invalidateQueries({ queryKey: [item] })))}>
     {initial ? <p>{initial.category}</p> : <label>Category<select value={key} onChange={event => setKey(event.target.value)}>
       {choices!.map(choice => <option key={rowKey(choice)} value={rowKey(choice)}>{choice.category} ({choice.entry_type})</option>)}

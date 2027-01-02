@@ -12,7 +12,7 @@ export const monthTargetSummary = (planned: number, months: number) =>
 
 export default function BudgetMonthTargets({ months, initial, currency, save, onSaved, close, ready = true, children }: {
   months: string[]; initial: Record<string, string | null | undefined>; currency: string;
-  save: (month: string, planned: string | null) => Promise<unknown>; onSaved: () => Promise<unknown>; close: () => void;
+  save: (changes: { month: string; planned: string | null }[]) => Promise<unknown>; onSaved: () => Promise<unknown>; close: () => void;
   ready?: boolean; children?: ReactNode;
 }) {
   const [baseline, setBaseline] = useState(() => Object.fromEntries(months.map(month => [month, initial[month] ?? ''])));
@@ -38,21 +38,18 @@ export default function BudgetMonthTargets({ months, initial, currency, save, on
     if (!changes.length) return close();
     setPending(true);
     setError('');
-    let saved = 0;
+    let saved = false;
     try {
-      for (const month of changes) {
-        const value = values[month].trim();
-        await save(month, value || null);
-        saved += 1;
-        setBaseline(current => ({ ...current, [month]: value }));
-      }
+      await save(changes.map(month => ({ month, planned: values[month].trim() || null })));
+      saved = true;
+      setBaseline(current => ({ ...current, ...Object.fromEntries(changes.map(month => [month, values[month].trim()])) }));
     } catch (failure) {
-      setError(`${saved ? `Saved ${saved} of ${changes.length} changed months. ` : ''}Could not save ${monthLabel(changes[saved])}: ${financeErrorMessage(failure)}`);
+      setError(`Could not save monthly targets: ${financeErrorMessage(failure)} Nothing was changed.`);
     } finally {
       await onSaved().catch(() => undefined);
       setPending(false);
     }
-    if (saved === changes.length) close();
+    if (saved) close();
   }}>
     {children}
     <p>Each month saves as a normal monthly target, so Overview and the Budget planner show the same numbers. Leave a month blank for no target.</p>

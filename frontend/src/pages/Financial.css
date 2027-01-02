@@ -1641,6 +1641,7 @@ section:has(> .transaction-result-bar .finance-layout-toggle) .transaction-ledge
 .transaction-ledger .transaction-ledger-amount,
 .transaction-ledger thead th:nth-last-child(2) { text-align: end; }
 .transaction-ledger-amount { font-variant-numeric: tabular-nums; }
+.transaction-ledger-amount strong { white-space: nowrap; }
 .transaction-ledger-amount small { display: block; color: var(--text-light); }
 .transaction-ledger .transaction-ledger-actions { width: 1%; text-align: end; }
 .transaction-ledger thead th:last-child { white-space: nowrap; }

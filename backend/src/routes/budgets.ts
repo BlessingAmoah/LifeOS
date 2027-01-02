@@ -7,6 +7,8 @@ import { budgetPeriodBounds, getBudgetBalances } from '../utils/budgetBalances';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import budgetReports from './budgetReports';
 import budgetWorkspace from './budgetWorkspace';
+import { userTimeZone } from '../utils/quarterly';
+import { localDate } from '../utils/tabAccountBalances';
 
 const router = express.Router();
 router.use('/report', budgetReports);
@@ -385,7 +387,7 @@ router.get('/planner/balances', authenticate, [
   }
   try {
     const ids = [...new Set(accounts.toLowerCase().split(','))];
-    const result = await getBudgetBalances(req.userId, date, currency, period, ids, new Date().toISOString().slice(0, 10));
+    const result = await getBudgetBalances(req.userId, date, currency, period, ids, localDate(await userTimeZone(req.userId)));
     if (!result) return res.status(404).json({ error: 'One or more selected cash accounts are unavailable in this currency.' });
     return res.json(result);
   } catch (error) {
@@ -453,6 +455,52 @@ router.put('/planner/bulk', authenticate, [
   }
 });
 
+const deletePlanSql = `WITH bounds AS (${budgetPeriodBounds})
+         DELETE FROM budget_plans USING bounds WHERE user_id = $1 AND period_start = start_date AND currency = $3
+         AND period = $4 AND entry_type = $5 AND category_key = LOWER(BTRIM($6))`;
+const monthStart = (value: unknown) => typeof value === 'string' && isCalendarDate(value) && value.endsWith('-01');
+
+router.put('/planner/months', authenticate, [
+  query('currency').isString().isIn(financialCurrencies),
+  body('entry_type').isString().isIn(['income', 'expense']),
+  body('category').isString().bail().trim().isLength({ min: 1, max: 100 }),
+  body('months').isArray({ min: 1, max: 12 }).bail()
+    .custom((months: { month?: unknown }[]) => new Set(months.map(item => item?.month)).size === months.length),
+  body('months.*.month').custom(monthStart),
+  body('months.*.planned').custom(value => value === null || nonnegativePlanAmount(value)),
+], async (req: AuthRequest, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
+  const { entry_type, category, months } = req.body as {
+    entry_type: string; category: string; months: { month: string; planned: string | null }[];
+  };
+  try {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const { month, planned } of months) {
+        const key = [req.userId, month, req.query.currency, 'monthly', entry_type, category];
+        if (planned === null) await client.query(deletePlanSql, key);
+        else await client.query(`WITH bounds AS (${budgetPeriodBounds})
+          INSERT INTO budget_plans (user_id, period_start, currency, period, entry_type, category, planned)
+          SELECT $1, start_date, $3, $4, $5, $6, $7 FROM bounds
+          ON CONFLICT (user_id, period, currency, period_start, entry_type, category_key) DO UPDATE SET planned = EXCLUDED.planned`,
+        [...key, planned]);
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+    return res.sendStatus(204);
+  } catch (error) {
+    console.error('Save monthly budget targets error:', error);
+    return res.status(500).json({ error: 'Could not save the monthly targets. Nothing was changed.' });
+  }
+});
+
 router.put('/planner', authenticate, [
   ...plannerPeriod(budgetPeriods),
   body('entry_type').isString().isIn(['income', 'expense']),
@@ -469,11 +517,7 @@ router.put('/planner', authenticate, [
   const key = [req.userId, req.query.date, req.query.currency, req.query.period, entry_type, category];
   try {
     if (planned === null) {
-      await pool.query(
-        `WITH bounds AS (${budgetPeriodBounds})
-         DELETE FROM budget_plans USING bounds WHERE user_id = $1 AND period_start = start_date AND currency = $3
-         AND period = $4 AND entry_type = $5 AND category_key = LOWER(BTRIM($6))`, key,
-      );
+      await pool.query(deletePlanSql, key);
     } else {
       const result = await pool.query(
         `WITH bounds AS (${budgetPeriodBounds}), saved AS (
