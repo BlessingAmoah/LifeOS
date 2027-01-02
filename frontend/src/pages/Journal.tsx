@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { format } from 'date-fns';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { journalApi, journalError, journalKinds, journalTitle, type JournalEntry, type JournalFolder, type JournalKind, type JournalSummary } from '../api/journal';
@@ -349,7 +350,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
           aria-label={`View ${title}`} onClick={event => openEntry(item, event.currentTarget)}>{title}</button>
         {item.subtitle && <p className="journal-date">{item.subtitle}</p>}
         <p className="journal-date">{journalKinds[item.kind]}
-          {item.trashed_at && <> · Deleted <time dateTime={item.trashed_at}>{new Date(item.trashed_at).toLocaleDateString()}</time></>}
+          {item.trashed_at && <> · Deleted <time dateTime={item.trashed_at}>{format(new Date(item.trashed_at), 'MMM d, yyyy')}</time></>}
           {` · Restores to ${destination}`}
         </p>
       </div>
@@ -587,7 +588,7 @@ function JournalWorkspace({ userId }: { userId: string }) {
                   </svg>
                   <strong>{journalTitle(item)}</strong>
                   {item.subtitle && <span className="journal-file-subtitle">{item.subtitle}</span>}
-                  <span>{journalKinds[item.kind]} · {new Date(item.updated_at).toLocaleDateString()}
+                  <span>{journalKinds[item.kind]} · {format(new Date(item.updated_at), 'MMM d, yyyy')}
                     {isHome && ` · ${allFolders.find(folder => folder.id === item.folder_id)?.name ?? (item.folder_id ? 'Folder' : 'Unfiled')}`}</span>
                 </button>
                 <JournalDropdown icon label={`Options for entry ${journalTitle(item)}`}>{close => <>

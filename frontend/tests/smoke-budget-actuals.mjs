@@ -104,7 +104,7 @@ test('budget actual drilldown, correction and reconciliation on mobile', async t
   await refund.getByText(/reduces expense actuals for April 2025/).waitFor();
   assert.equal(await refund.getByRole('list', { name: 'Recorded refunds' }).getByRole('listitem').count(), 2);
   await refund.getByText(/Amount still unrefunded:.*2\.00 CAD/).waitFor();
-  await refund.getByRole('button', { name: 'Close details' }).click();
+  await refund.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Back to budget actual' }).click();
   await returned.getByRole('heading', { name: /Food.*2025-03-01.*CAD/ }).waitFor();
   records.splice(0, 1, { id: purchase.id, date: '2025-02-27', amount: '8.00', currency: 'CAD', source: 'Transaction', description: purchase.description });

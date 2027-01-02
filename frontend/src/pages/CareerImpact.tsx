@@ -15,6 +15,7 @@ import { CareerGoalChip, CareerGoalSelect } from '../components/CareerGoalLink';
 import api from '../services/api';
 import { fetchHistory, isInHistoryYear } from '../utils/history';
 import './CareerImpact.css';
+import CloseButton from '../components/CloseButton';
 
 const types = { project: 'Project', metric: 'Metric', problem_solved: 'Problem solved', achievement: 'Achievement',
   recognition: 'Recognition', other: 'Other' } as const;
@@ -60,7 +61,7 @@ function ImpactDialog({ title, children, onClose, closeButton = false }: {
   return <dialog ref={ref} className="detail-panel detail-panel-centered career-impact-dialog" aria-labelledby="impact-dialog-title"
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <header className="detail-panel-heading"><h2 id="impact-dialog-title">{title}</h2>
-      {closeButton && <button type="button" className="btn-secondary" onClick={onClose}>Close</button>}
+      {closeButton && <CloseButton onClick={onClose} />}
     </header>
     <div className="detail-panel-content">{children}</div>
   </dialog>;

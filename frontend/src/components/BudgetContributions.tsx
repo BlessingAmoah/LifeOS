@@ -10,6 +10,7 @@ import DetailPanel from './DetailPanel';
 import ErrorMessage from './ErrorMessage';
 import { workspaceApi } from './BudgetWorkspaceColumns';
 import './BudgetContributions.css';
+import CloseButton from './CloseButton';
 
 type Row = TrackerRow & { key: string; months: (bigint | undefined)[]; total: bigint | undefined };
 export type ContributionTools = {
@@ -122,7 +123,7 @@ function MonthPopover({ row, month, year, tools, className, children }: {
       onClick={event => { if (event.target === event.currentTarget) close(); }}>
       <header className="detail-panel-heading">
         <h3>{title}</h3>
-        <button type="button" className="btn-secondary" onClick={close}>Close</button>
+        <CloseButton onClick={close} />
       </header>
       {open && <div className="detail-panel-content">
         {items.length ? <ul className="budget-contribution-list" role="list">

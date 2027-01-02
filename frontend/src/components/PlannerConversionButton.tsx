@@ -11,6 +11,7 @@ import { frequencyGroups } from './HabitFormFields';
 import ErrorMessage from './ErrorMessage';
 import PlannerActivityMatches, { usePlannerActivityMatches } from './PlannerActivityMatches';
 import './DetailPanel.css';
+import CloseButton from './CloseButton';
 
 export type ConversionKind = 'task' | 'series' | 'habit';
 export type ActivityRef = { kind: ConversionKind; id: string };
@@ -84,7 +85,7 @@ function ConversionDialog({ kind, id, keep, manual, keepBoth, onCancel, onDone }
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header className="detail-panel-heading">
       <h2>{title}</h2>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={cancel}>Close</button>
+      <CloseButton disabled={busy} onClick={cancel} />
     </header>
     <div className="detail-panel-content">
       {preview.isFetching ? <p role="status">Loading preview…</p>

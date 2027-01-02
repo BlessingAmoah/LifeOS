@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { useAuthStore } from '../context/AuthContext';
@@ -61,7 +62,7 @@ export default function PlannerConversions() {
           <div className="planner-panel-heading">
             <h3>{entry.title}</h3>
             <span className="planner-count">Converted <time dateTime={entry.converted_at}>
-              {new Date(entry.converted_at).toLocaleDateString()}</time></span>
+              {format(new Date(entry.converted_at), 'MMM d, yyyy')}</time></span>
           </div>
           <p>{entry.kind === 'habit' ? 'Habit' : entry.kind === 'series' ? 'Recurring task' : 'Task'}
             {' → '}{entry.destination_kind === 'habit' || (!entry.destination_kind && entry.kind !== 'habit') ? 'Habit' : 'Task'}</p>
@@ -73,7 +74,7 @@ export default function PlannerConversions() {
           {entry.day && <p>Original date: <time dateTime={entry.day}>{entry.day}</time></p>}
           {entry.frequency && <p>Original repeat: {entry.frequency}</p>}
           {entry.completed_at && <p>Task completed on <time dateTime={entry.completed_at}>
-            {new Date(entry.completed_at).toLocaleDateString()}</time></p>}
+            {format(new Date(entry.completed_at), 'MMM d, yyyy')}</time></p>}
           {entry.notes && <p>{entry.notes}</p>}
           {entry.category && <p>Category: {entry.category}</p>}
           {entry.identity_link && <p>{entry.identity_link}</p>}
@@ -94,7 +95,7 @@ export default function PlannerConversions() {
               {occurrence.title} · <time dateTime={occurrence.day}>{occurrence.day}</time>
               {occurrence.day !== occurrence.scheduled && ` (originally ${occurrence.scheduled})`}
               {occurrence.deleted ? ' · Deleted' : occurrence.completed_at ? <> · Completed on <time dateTime={occurrence.completed_at}>
-                {new Date(occurrence.completed_at).toLocaleDateString()}</time></> : ' · Not completed'}
+                {format(new Date(occurrence.completed_at), 'MMM d, yyyy')}</time></> : ' · Not completed'}
               {occurrence.notes && <p>{occurrence.notes}</p>}
             </li>)}</ul>
           </details> : <p>No saved task occurrences.</p>)}

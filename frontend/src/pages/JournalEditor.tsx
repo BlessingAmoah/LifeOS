@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { format } from 'date-fns';
 import { EditorContent, Mark, useEditor, type JSONContent } from '@tiptap/react';
 import { NodeSelection, Selection } from '@tiptap/pm/state';
 import WritingPages from '../components/WritingPages';
@@ -517,7 +518,7 @@ export default function JournalEditor({ initial, folders, backLabel, onClose, on
         <p className="journal-date">Folder: {folderName}</p>
         {!readOnly && draft.kind !== 'note' && editor?.isEmpty && <p className="journal-date">Optional prompt: {prompts[draft.kind]}</p>}
         {record.revision > 0 && <p className="journal-date">Created <time dateTime={record.created_at}>
-          {new Date(record.created_at).toLocaleDateString()}</time></p>}
+          {format(new Date(record.created_at), 'MMM d, yyyy')}</time></p>}
       </div>
     </aside>
     </div>

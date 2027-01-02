@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import api from '../services/api';
@@ -6,6 +7,7 @@ import { financeErrorMessage } from '../utils/finance';
 import ErrorMessage from './ErrorMessage';
 import StatementImportReport, { statementSourceLabel, type StatementBatchSummary, type StatementReport } from './StatementImportReport';
 import StatementReconciliation from './StatementReconciliation';
+import CloseButton from './CloseButton';
 
 type Batch = StatementBatchSummary & { format: 'CSV' | 'PDF' };
 type HistoryPage = { batches: Batch[]; hasMore: boolean };
@@ -45,7 +47,7 @@ function BatchDetails({ batch, onBack, onUndone, setUndoPending }: {
   return <section className="statement-card statement-history-detail" id="statement-history-report" aria-labelledby="statement-report-heading">
     <p className="statement-kicker">Selected report</p>
     <h3 id="statement-report-heading" ref={heading} tabIndex={-1}>{(report ?? batch).account.name}</h3>
-    <p className="finance-muted">{batch.account.currency} · {batch.format} · <time dateTime={batch.created_at}>{new Date(batch.created_at).toLocaleDateString()}</time></p>
+    <p className="finance-muted">{batch.account.currency} · {batch.format} · <time dateTime={batch.created_at}>{format(new Date(batch.created_at), 'MMM d, yyyy')}</time></p>
     <button type="button" className="btn-secondary" disabled={undo.isPending} onClick={onBack}>Back to import history</button>
     {detail.isPending && <p role="status">Loading import report…</p>}
     {detail.isError && <ErrorMessage message={financeErrorMessage(detail.error)} onRetry={() => { void detail.refetch(); }} />}
@@ -108,7 +110,7 @@ export default function StatementImportHistory({ onClose, onUndone }: { onClose:
         <h2 ref={heading} tabIndex={-1}>Import history</h2>
         <p className="finance-muted">See what each statement import added, skipped, or rejected.</p>
       </div>
-      <button type="button" className="btn-secondary" aria-label="Close import history" onClick={onClose}>Close</button>
+      <CloseButton label="Close import history" onClick={onClose} />
     </div>
     <div className="statement-history-layout" data-report-open={!!selected}>
     <section className="statement-card statement-history-list" aria-labelledby="statement-history-list-heading">

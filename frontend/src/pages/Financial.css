@@ -125,25 +125,7 @@
 
 .savings-progress-label { font-size: .875rem; }
 
-.savings-progress progress {
-  appearance: none;
-  display: block;
-  width: 100%;
-  height: .5rem;
-  border: 0;
-  border-radius: 1rem;
-  overflow: hidden;
-  background: var(--border);
-  color: inherit;
-}
-
-.savings-progress progress::-webkit-progress-bar { background: var(--border); }
-.savings-progress progress::-webkit-progress-value { background: currentColor; }
-.savings-progress progress::-moz-progress-bar { background: currentColor; }
-
-@media (forced-colors: active) {
-  .savings-progress progress { appearance: auto; }
-}
+.savings-progress progress { display: block; width: 100%; color: inherit; }
 
 .transaction-header,
 .budget-header,
@@ -1367,9 +1349,9 @@
 
 .finance-overview-progress + .finance-overview-progress { margin-top: .55rem; }
 .finance-overview-progress progress { display: block; width: 100%; }
-.finance-overview-progress[data-tone="positive"] progress { accent-color: var(--positive); }
-.finance-overview-progress[data-tone="caution"] progress { accent-color: var(--caution); }
-.finance-overview-progress[data-tone="negative"] progress { accent-color: var(--negative); }
+.finance-overview-progress[data-tone="positive"] progress { color: var(--positive); }
+.finance-overview-progress[data-tone="caution"] progress { color: var(--caution); }
+.finance-overview-progress[data-tone="negative"] progress { color: var(--negative); }
 
 .net-worth-live,
 .net-worth-manual { margin-block-start: .75rem; }

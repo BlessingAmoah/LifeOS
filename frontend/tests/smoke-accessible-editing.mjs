@@ -475,7 +475,7 @@ try {
     const healthReport = await readFile(await healthPdf.path(), 'latin1');
     assert.match(healthReport, /\(Health logs\) Tj/);
     assert.match(healthReport, /\(2026-12-20\) Tj/);
-    await healthExport.getByRole('button', { name: 'Close details' }).click();
+    await healthExport.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await historyYear.inputValue(), '2025');
     await historyYear.selectOption('');
     await healthSearch.fill('sample meal');
@@ -651,7 +651,7 @@ try {
 
     const healthNav = page.getByRole('navigation', { name: 'Health views' });
     const insights = healthNav.getByRole('button', { name: 'Insights', exact: true });
-    const healthViewTops = await healthNav.locator(':scope > button').evaluateAll(items =>
+    const healthViewTops = await healthNav.locator('.grouped-views-tabs > button').evaluateAll(items =>
       items.map(item => item.getBoundingClientRect().top));
     assert.equal(healthViewTops.length, 4);
     assert.ok(Math.max(...healthViewTops) - Math.min(...healthViewTops) < 2,
@@ -894,7 +894,7 @@ try {
     await page.getByRole('button', { name: /View log for Monday, December 21/ }).click();
     const waterHistory = page.getByRole('dialog', { name: /Monday, December 21/ });
     await waterHistory.getByText('2 L', { exact: true }).waitFor();
-    await waterHistory.getByRole('button', { name: 'Close details' }).click();
+    await waterHistory.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const csvDownloaded = page.waitForEvent('download');
     await healthExport.getByRole('button', { name: /CSV/ }).click();
@@ -908,7 +908,7 @@ try {
     const pdfDownloaded = page.waitForEvent('download');
     await healthExport.getByRole('button', { name: /PDF/ }).click();
     assert.match((await pdfDownloaded).suggestedFilename(), /\.pdf$/);
-    await healthExport.getByRole('button', { name: 'Close details' }).click();
+    await healthExport.getByRole('button', { name: 'Close', exact: true }).click();
     const viewWaterLog = page.getByRole('button', { name: /^View log for Monday, December 21/ });
     await viewWaterLog.click();
     await waterHistory.getByRole('button', { name: 'Delete log', exact: true }).click();
@@ -1052,9 +1052,9 @@ try {
     assert.equal(await gap.inputValue(), '');
     await pillars.selectOption('identity');
     assert.equal(await gap.inputValue(), 'Keep this quarterly draft');
-    await confirm(() => page.getByLabel('Audit year').selectOption('2025'), false, /unsaved quarterly/);
+    await confirm(() => page.getByRole('group', { name: 'Audit period' }).getByLabel('Year', { exact: true }).selectOption('2025'), false, /unsaved quarterly/);
     await gap.fill('');
-    await page.getByLabel('Audit year').selectOption('2025');
+    await page.getByRole('group', { name: 'Audit period' }).getByLabel('Year', { exact: true }).selectOption('2025');
     await page.waitForURL(url => url.searchParams.get('year') === '2025');
 
     await open('planner/habits');

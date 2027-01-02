@@ -11,6 +11,7 @@ import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNaviga
 import ErrorMessage from './ErrorMessage';
 import { AddFinanceCategory, FinanceCategoryOptions } from './FinanceCategoryCatalog';
 import './DetailPanel.css';
+import CloseButton from './CloseButton';
 
 type Account = { id: string; name: string; currency: string };
 export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expense' | 'journal'; onClose: (message?: string) => void }) {
@@ -70,7 +71,7 @@ export default function WorkspaceCaptureDialog({ type, onClose }: { type: 'expen
   return <dialog ref={dialog} aria-labelledby={id} className="detail-panel workspace-capture"
     onCancel={event => { event.preventDefault(); cancel(); }}>
     <header className="detail-panel-heading"><h2 id={id}>{expense ? 'Log an expense' : 'Capture a thought'}</h2>
-      <button type="button" className="btn-secondary" disabled={save.isPending} onClick={cancel}>Close</button></header>
+      <CloseButton disabled={save.isPending} onClick={cancel} /></header>
     <form className="detail-panel-content" onChange={() => setDirty(true)} onSubmit={event => {
       event.preventDefault();
       if (busy.current) return;

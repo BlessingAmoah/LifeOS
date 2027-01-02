@@ -16,7 +16,7 @@
 .planner-year-end-header { display: grid; gap: .5rem; }
 .planner-year-end-header :is(h3, p) { margin: 0; }
 .planner-year-end-progress { display: grid; gap: .3rem; }
-.planner-year-end-progress progress { width: 100%; height: .55rem; accent-color: var(--primary); }
+.planner-year-end-progress progress { width: 100%; height: .55rem; }
 .planner-year-end-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; }
 .planner-year-end-steps li { flex: 1 0 auto; }
 .planner-year-end-steps button {
@@ -70,7 +70,7 @@
   cursor: pointer;
 }
 .planner-year-end-pick label > span { display: grid; gap: .1rem; min-width: 0; overflow-wrap: anywhere; }
-.planner-year-end-pick input { width: 1.2rem; height: 1.2rem; margin: .1rem 0 0; flex: none; }
+.planner-year-end-pick input { width: 24px; height: 24px; margin: 0; flex: none; }
 .planner-year-end-pick label:has(input:checked) { border-color: var(--link); background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--link); }
 .planner-year-end-pick label:has(input:disabled) { opacity: .6; cursor: not-allowed; }
 .planner-year-end-prompts { display: grid; gap: .35rem; padding-bottom: .6rem; border-bottom: 1px solid var(--border-strong); }

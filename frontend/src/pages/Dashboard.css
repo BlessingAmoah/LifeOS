@@ -122,7 +122,7 @@
 .dashboard-status strong { color: var(--link); }
 .dashboard-status > li[data-alert] { border-color: var(--caution); background: var(--caution-bg); }
 .dashboard-status > li[data-alert] strong { color: var(--caution); }
-.dashboard-status progress { width: 4rem; height: .4rem; accent-color: var(--primary); }
+.dashboard-status progress { width: 4rem; height: .4rem; }
 
 .dashboard-quarter h1 {
   display: flex;

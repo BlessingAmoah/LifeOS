@@ -56,7 +56,7 @@ try {
     await habitDetails.getByLabel('Source record').selectOption({ label: `${today} · Health log` });
     await habitDetails.getByRole('button', { name: 'Save link' }).click();
     await habitDetails.getByText('Record linked.', { exact: true }).waitFor();
-    await habitDetails.getByRole('button', { name: 'Close details' }).click();
+    await habitDetails.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await progress.getAttribute('value'), '1', 'A linked record does not count as another check-in');
     await open(`/dashboard/planner/calendar?mode=history&date=${today}`);
     const historyRow = page.getByRole('listitem').filter({ hasText: `${habitName} · Completed` });

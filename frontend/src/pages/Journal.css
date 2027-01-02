@@ -278,8 +278,7 @@
   inset-inline-end: calc((100% - 9.5rem) / 2);
   pointer-events: auto;
 }
-.journal :is(.journal-folder-card, .journal-entry) > .journal-pick,
-.journal :is(.journal-folder-card, .journal-entry) > .journal-icon-menu > summary { border: 0; background: transparent; }
+.journal :is(.journal-folder-card, .journal-entry) > .journal-pick { border: 0; background: transparent; }
 .journal :is(.journal-folder-card, .journal-entry):hover { background: var(--muted-bg); }
 .journal :is(.journal-folder-tile span, .journal-entry strong, .journal-file-subtitle) {
   display: -webkit-box;

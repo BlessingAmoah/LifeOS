@@ -59,7 +59,7 @@ test('Health asks which values to keep and saves the choices with disjoint edits
     await pastLog.click();
     const preview = page.getByRole('dialog', { name: 'Saturday, December 19, 2026' });
     await preview.getByText('Past note').waitFor();
-    await preview.getByRole('button', { name: 'Close details' }).click();
+    await preview.getByRole('button', { name: 'Close', exact: true }).click();
     await pastLog.and(page.locator(':focus')).waitFor();
     await page.getByRole('button', { name: 'Log today', exact: true }).click();
     return page;

@@ -125,8 +125,8 @@ function QuarterlyAudit() {
   const quarter = selectedQuarter ?? (year === period.year ? period.quarter : 'Q4');
   const showLive = year === null || (year === period.year && quarter === period.quarter);
   const periodControls = <div className="audit-period-controls" role="group" aria-label="Audit period">
-    <HistoryYearPicker label="Audit year" allYears="Current quarter" />
-    {year !== null && <label><span id="audit-quarter-label">Audit quarter</span>
+    <HistoryYearPicker label="Year" allYears="Current" />
+    {year !== null && <label><span id="audit-quarter-label">Quarter</span>
       <select aria-labelledby="audit-quarter-label" value={quarter} onChange={event => {
         const next = event.target.value;
         const params = new URLSearchParams(periodParams);

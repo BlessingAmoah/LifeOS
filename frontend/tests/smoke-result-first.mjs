@@ -110,7 +110,7 @@ try {
         const before = await page.evaluate(() => [scrollY, location.href]);
         await page.keyboard.press('Enter');
         const panel = page.getByRole('dialog', { name: title });
-        const close = panel.getByRole('button', { name: 'Close details' });
+        const close = panel.getByRole('button', { name: 'Close', exact: true });
         await close.waitFor();
         assert.ok(await close.evaluate(el => el === document.activeElement));
         const box = await panel.boundingBox();
@@ -312,7 +312,7 @@ try {
       await history.getByRole('cell', { name: 'CAD 810.00', exact: true }).waitFor();
       assert.equal(await utilization.getAttribute('aria-valuetext'), '27% used, 25% target');
       await page.getByText('No accounts need review', { exact: true }).waitFor();
-      await cardDetail.getByRole('button', { name: 'Close details', exact: true }).and(page.locator(':enabled')).press('Escape');
+      await cardDetail.getByRole('button', { name: 'Close', exact: true }).and(page.locator(':enabled')).press('Escape');
       await cardDetail.waitFor({ state: 'hidden' });
       await scope.and(page.locator(':focus')).waitFor();
       await page.getByRole('heading', { name: 'No accounts need review' }).waitFor();

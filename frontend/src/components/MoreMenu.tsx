@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './MoreMenu.css';
 
 export function MoreMenuGroup({ label, children }: { label: string; children: ReactNode }) {
@@ -37,14 +37,28 @@ type ViewGroup<View extends string> = {
   items: readonly [{ id: View; label: string }, ...{ id: View; label: string }[]];
 };
 
-export function GroupedViews<View extends string>({ label, groups, active, onChange, disabled, primary }: {
+const phoneQuery = '(max-width: 480px)';
+
+export function GroupedViews<View extends string>({ label, groups, active, onChange, disabled, primary: widePrimary, phonePrimary }: {
   label: string;
   groups: readonly [ViewGroup<View>, ...ViewGroup<View>[]];
   active: View;
   onChange: (view: View) => void;
   disabled?: boolean;
   primary: readonly View[];
+  /** Fewer tabs on phones so the bar stays on one row; the rest move into More. */
+  phonePrimary?: readonly View[];
 }) {
+  const [phone, setPhone] = useState(() => !!phonePrimary && typeof matchMedia === 'function' && matchMedia(phoneQuery).matches);
+  useEffect(() => {
+    if (!phonePrimary) return;
+    const media = matchMedia(phoneQuery);
+    const update = () => setPhone(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [phonePrimary]);
+  const primary = phone && phonePrimary ? phonePrimary : widePrimary;
   const items = groups.flatMap(group => [...group.items]);
   const renderItem = (item: { id: View; label: string }, close?: () => void) => (
     <button key={item.id} type="button" aria-pressed={item.id === active} disabled={disabled}

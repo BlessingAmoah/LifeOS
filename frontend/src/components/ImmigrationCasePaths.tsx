@@ -12,6 +12,11 @@ import {
   buildPathSteps, customPathKey, findImmigrationPath, immigrationPathDisclaimer, immigrationPaths, pathWindowOpens,
   suggestedImmigrationPaths, type PathTemplate,
 } from '../utils/immigrationPaths';
+import CloseButton from './CloseButton';
+
+/** Keeps form numbers such as I-765 or DS-160 on one line; the text itself is unchanged. */
+const formNumbers = (text: string) => text.split(/\b([A-Z]{1,3}-\d+[A-Z]?)\b/)
+  .map((part, index) => index % 2 ? <span key={index} className="immigration-form-number">{part}</span> : part);
 
 export type PathStep = {
   id: string; case_id: string; path_key: string; path_label: string; step_key: string; position: number; title: string;
@@ -75,9 +80,9 @@ export function CasePathSummary({ caseId }: { caseId: string }) {
   if (!groups.length) return null;
   return <ul className="immigration-path-summary" role="list" aria-label="Path progress">
     {groups.map(group => <li key={group.key}>
-      <p><strong>{group.label} path</strong> · {progressText(group)}</p>
+      <p><strong>{formNumbers(group.label)} path</strong> · {progressText(group)}</p>
       <PathProgressBar group={group} />
-      <p className="deadline-meta">{group.next ? `Next: ${group.next.title}` : 'No open steps left.'}</p>
+      <p className="deadline-meta">{group.next ? <>Next: {formNumbers(group.next.title)}</> : 'No open steps left.'}</p>
     </li>)}
   </ul>;
 }
@@ -97,7 +102,7 @@ function StepEditor({ step, index, busy, onSave, onCancel }: {
     onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}>
     <header className="detail-panel-heading">
       <h3 id={`${fieldId}-title`}>Edit step {index + 1}</h3>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Close details</button>
+      <CloseButton disabled={busy} onClick={onCancel} />
     </header>
     <form className="detail-panel-content immigration-path-edit" aria-label={`Edit step ${index + 1}`} onSubmit={event => {
       event.preventDefault();
@@ -226,13 +231,16 @@ export default function ImmigrationCasePaths({ caseId, caseType, today, openRef 
       <span className="immigration-path-step-icon" aria-hidden="true">
         {step.status === 'completed' ? '✓' : step.status === 'skipped' ? '–' : index + 1}</span>
       <div className="immigration-path-step-body">
-        <p><strong><span className="visually-hidden">{index + 1}. </span>{step.title}</strong> · {state}
-          {step.critical && step.status === 'open' && ' · Critical'}{isNext && <span className="immigration-path-up-next"> · Up next</span>}</p>
+        <p>{isNext && <span className="immigration-path-next-label">Next</span>}
+          <strong><span className="visually-hidden">{index + 1}. </span>{formNumbers(step.title)}</strong> · {state}
+          {step.critical && step.status === 'open' && ' · Critical'}</p>
         {details}
+        {isNext && <button type="button" className="btn-primary" disabled={busy} aria-label={`Mark done: ${step.title}`}
+          ref={bindTrigger(`path:${group.key}:next`)} onClick={() => complete(step, `path:${group.key}:next`)}>Mark done</button>}
       </div>
       <CardActions name={step.title} triggerRef={bindTrigger(key)}>{close => <>
         <div className="immigration-path-step-details">
-          <p><strong>{step.title}</strong> · {state}</p>
+          <p><strong>{formNumbers(step.title)}</strong> · {state}</p>
           {details}
           {step.documents_needed && <p><span className="deadline-meta">Documents needed:</span> {step.documents_needed}</p>}
           {step.follow_up && <p><span className="deadline-meta">Follow-up:</span> {step.follow_up}</p>}
@@ -262,30 +270,19 @@ export default function ImmigrationCasePaths({ caseId, caseType, today, openRef 
   };
   const renderGroup = (group: PathGroup) => {
     const headingKey = `path:${group.key}`;
-    const nextKey = `${headingKey}:next`;
     const headingId = `${fieldId}-path-${group.key}`;
     return <section key={group.key} className="immigration-case-path" aria-labelledby={headingId}>
       <div className="immigration-path-progress">
         <h4 id={headingId} tabIndex={-1} ref={node => {
           if (node) headings.current.set(headingKey, node);
           else headings.current.delete(headingKey);
-        }}>{group.label} path</h4>
+        }}>{formNumbers(group.label)} path</h4>
         <PathProgressBar group={group} />
         <span className="immigration-path-count">{progressText(group)}</span>
       </div>
-      {group.next ? <div className="immigration-path-next">
-        <span className="immigration-path-next-label">Next step</span>
-        <div className="immigration-path-next-text">
-          <strong>{group.next.title}</strong>
-          <p className="deadline-meta">{group.next.due_date
-            ? <>Due <time dateTime={group.next.due_date}>{label(group.next.due_date)}</time>
-              {group.next.due_date < today && ' · Overdue'}</> : 'No due date set'}{group.next.critical && ' · Critical'}</p>
-        </div>
-        <button type="button" className="btn-primary" disabled={busy} aria-label={`Mark done: ${group.next.title}`}
-          ref={bindTrigger(nextKey)} onClick={() => complete(group.next!, nextKey)}>Mark done</button>
-      </div> : <p className="immigration-path-next" role="note">
+      {!group.next && <p className="immigration-path-next" role="note">
         {group.skipped ? 'No open steps left. Restore a skipped step if you still need it.' : 'All steps complete.'}</p>}
-      <details className="immigration-path-checklist">
+      <details className="immigration-path-checklist" open>
         <summary>Checklist ({group.steps.length} {group.steps.length === 1 ? 'step' : 'steps'})</summary>
         <ol className="immigration-path-steps" aria-label={`${group.label} steps`}>{group.steps.map(renderStep(group))}</ol>
         {addingTo === group.key ? <form className="immigration-path-add" aria-label={`Add step to ${group.label}`} onSubmit={event => {
@@ -313,7 +310,7 @@ export default function ImmigrationCasePaths({ caseId, caseType, today, openRef 
   };
   const renderTemplate = (path: PathTemplate) => <li key={path.key} className="immigration-path-template">
     <div className="immigration-path-template-head">
-      <strong>{path.label}</strong>
+      <strong>{formNumbers(path.label)}</strong>
       <ShortHelp term={path.label}>{`${path.summary} ${path.steps.length} steps.`}</ShortHelp>
       {started(path.key) ? <span className="immigration-path-count">Started</span>
         : <button type="button" className={choice === path.key ? 'btn-primary' : 'btn-secondary'} aria-pressed={choice === path.key}
@@ -337,7 +334,7 @@ export default function ImmigrationCasePaths({ caseId, caseType, today, openRef 
     <details className="immigration-path-checklist">
       <summary>{preview.length} steps to add</summary>
       <ol className="immigration-path-preview" aria-label={`${chosen.label} steps to add`}>
-        {preview.map(step => <li key={step.step_key}>{step.title}
+        {preview.map(step => <li key={step.step_key}>{formNumbers(step.title)}
           {step.due_date && <> · due <time dateTime={step.due_date}>{label(step.due_date)}</time></>}</li>)}
       </ol>
     </details>
@@ -389,7 +386,7 @@ export default function ImmigrationCasePaths({ caseId, caseType, today, openRef 
   const doneSteps = groups.reduce((sum, group) => sum + group.done, 0);
   const pill = !groups.length ? 'No path' : groups.length === 1 ? `${lead.done} of ${lead.steps.length}` : `${doneSteps} of ${totalSteps}`;
   const nextLine = !steps.isSuccess ? (steps.isError ? 'Paths unavailable' : 'Loading paths…')
-    : !lead ? 'Start a path' : lead.next ? `Next: ${lead.next.title}${lead.next.due_date ? ` · Due ${label(lead.next.due_date)}` : ''}`
+    : !lead ? 'Start a path' : lead.next ? <>Next: {formNumbers(lead.next.title)}{lead.next.due_date && ` · Due ${label(lead.next.due_date)}`}</>
       : 'All steps complete';
   const tabs: Array<[Tab, string]> = [
     ...(suggested.length ? [['suggested', `Suggested (${suggested.length})`] as [Tab, string]] : []),
@@ -400,7 +397,7 @@ export default function ImmigrationCasePaths({ caseId, caseType, today, openRef 
     {!!groups.length && <div className="immigration-path-trigger" role="group"
       aria-label={`Paths for ${caseType}: ${pill} steps`}>
       <span className="immigration-path-trigger-head">
-        <span>{groups.length === 1 ? `${lead.label} path` : `${groups.length} paths`}</span>
+        <span>{groups.length === 1 ? <>{formNumbers(lead.label)} path</> : `${groups.length} paths`}</span>
         <span className="immigration-path-count">{pill}</span>
       </span>
       {groups.length === 1 && <PathProgressBar group={lead} />}

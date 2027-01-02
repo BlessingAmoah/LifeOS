@@ -13,6 +13,7 @@ import TransactionMatchComparison from './TransactionMatchComparison';
 import { useConfirmDraftDiscard, useDraftNavigationWarning } from './DraftNavigationGuard';
 import StatementImportReport, { StatementRowPagination, statementRowPageSize as pageSize, statementSourceLabel as sourceLabel,
   type StatementReport, type StatementSource } from './StatementImportReport';
+import CloseButton from './CloseButton';
 
 type Account = { id: string; name: string; currency: string; is_archived: boolean };
 type CsvTemplate = {
@@ -551,7 +552,7 @@ export default function StatementPreview({ accounts, loading, onClose, onImporte
         <h2 ref={stepHeadingRef} tabIndex={-1}>{report ? 'Statement import report' : confirming ? 'Confirm statement import' : result ? 'Review statement rows' : 'Import statement'}</h2>
         {!result && <p className="finance-muted statement-heading-copy">Choose an account and statement, then review the rows before importing.</p>}
       </div>
-      <button type="button" className="btn-secondary" aria-label="Close statement import" disabled={busy} onClick={onClose}>Close</button>
+      <CloseButton label="Close statement import" disabled={busy} onClick={onClose} />
     </div>
     {!report && <ol className="statement-steps" aria-label="Statement import progress">
       {['Choose file', 'Review rows', 'Import selected'].map((label, index) => (

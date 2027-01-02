@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import CloseButton from './CloseButton';
 import './DetailPanel.css';
 
 export default function DetailPanel({ title, trigger, triggerLabel, triggerId, triggerClassName = 'btn-secondary', triggerRef, centered = false, disabled, hiddenTrigger, onOpen, children }: {
@@ -30,8 +31,8 @@ export default function DetailPanel({ title, trigger, triggerLabel, triggerId, t
     <dialog ref={dialog} className={`detail-panel${centered ? ' detail-panel-centered' : ''}`} aria-labelledby={titleId}
       onClose={event => { if (!event.currentTarget.open) setOpen(false); }}>
       <header className="detail-panel-heading">
-        <h3 id={titleId}>{title}</h3>
-        <button type="button" className="btn-secondary" onClick={close}>Close details</button>
+        <h3 id={titleId} title={title}>{title}</h3>
+        <CloseButton onClick={close} />
       </header>
       {open && <div className="detail-panel-content">{children(close)}</div>}
     </dialog>

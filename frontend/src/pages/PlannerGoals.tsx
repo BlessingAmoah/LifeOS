@@ -19,6 +19,7 @@ import { healthGoalPeriods, healthGoalProgress, type HealthGoalPeriod } from '..
 import { plannerPaths } from '../utils/planner';
 import ShortHelp from '../components/ShortHelp';
 import PlannerAdd from './PlannerAdd';
+import CloseButton from '../components/CloseButton';
 
 type SourceGoal = { id: string; title: string; status: string; target_date?: string | null;
   unit?: string };
@@ -325,7 +326,7 @@ function QuarterStrip({ goal, basePath, today }: { goal: Goal; basePath: string;
       onClose={event => { if (!event.currentTarget.open) setQuarter(null); }}>
       <header className="detail-panel-heading">
         <h3 id={titleId}>{goal.title}</h3>
-        <button type="button" className="btn-secondary" onClick={() => dialog.current?.close()}>Close details</button>
+        <CloseButton onClick={() => dialog.current?.close()} />
       </header>
       {quarter && <div className="detail-panel-content">
         <p className="planner-goal-meta">{lifeAreaName(goal.lifeArea)} · {stripYear}</p>

@@ -37,7 +37,7 @@
 
 .audit-summary,
 .audit-editor-heading { justify-content: space-between; }
-.audit-progress progress { accent-color: var(--positive); width: min(100%, 8rem); }
+.audit-progress progress { color: var(--positive); width: min(100%, 8rem); }
 .audit-editor-heading h2 { margin: 0; }
 .audit-section { display: grid; gap: .65rem; }
 

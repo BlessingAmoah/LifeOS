@@ -284,7 +284,7 @@ test('Payroll compares the latest pay period to its reported YTD and exports bot
   assert.match(html, /<option value="2025">2025<\/option>/);
   assert.match(html, />Bank accounts matched: 1 of 1 deposits<\/span>.*?>Transactions linked: 1 of 1<\/span>/);
   assert.match(html, />Bank accounts matched: 2 of 2 deposits<\/span>.*?>Transactions linked: 1 of 2<\/span>/);
-  assert.match(html, /<button[^>]*aria-haspopup="dialog"[^>]*><strong>Paystub: 2026-04-04<\/strong>.*?View paystub details.*?<\/button><dialog[^>]*aria-labelledby="([^"]+)"[^>]*>.*?<h3 id="\1">Paystub: 2026-04-04<\/h3>/);
+  assert.match(html, /<button[^>]*aria-haspopup="dialog"[^>]*><strong>Paystub: 2026-04-04<\/strong>.*?View paystub details.*?<\/button><dialog[^>]*aria-labelledby="([^"]+)"[^>]*>.*?<h3 id="\1"[^>]*>Paystub: 2026-04-04<\/h3>/);
   const csv = payrollCsv([latest]);
   assert.match(csv, /"Paystub total","Taxes withheld","25\.00",""/);
   assert.match(csv, /"Deduction subtotal","Benefits","5\.00",""/);

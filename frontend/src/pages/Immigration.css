@@ -528,7 +528,7 @@
   padding: .8rem;
 }
 .immigration-document-workspace :is(h3, p) { margin: 0; }
-.immigration-document-progress progress { width: 100%; accent-color: var(--primary); }
+.immigration-document-progress progress { width: 100%; }
 .immigration-document-shortcuts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
@@ -681,10 +681,9 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem;
   margin: 0; padding: .6rem .75rem; border: 1px solid var(--primary); border-radius: .55rem; background: var(--info-bg);
 }
-.immigration-path-next-label { padding: .1rem .55rem; border-radius: 2rem; background: var(--primary); color: #fff; font-size: .8rem; font-weight: 700; }
-.immigration-path-next-text { flex: 1 1 12rem; min-width: 0; }
-.immigration-path-next-text p { margin: .15rem 0 0; }
-.immigration-path-next .btn-primary { min-height: 44px; }
+.immigration-path-next-label { margin-inline-end: .4rem; padding: .05rem .45rem; border-radius: 2rem; background: var(--info-bg); color: var(--link); font-size: .75rem; font-weight: 700; }
+.immigration-path-step-body > .btn-primary { margin-block: .3rem .1rem; }
+.immigration-form-number { white-space: nowrap; }
 .immigration-path-checklist > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
 .immigration-path-summary { display: grid; gap: .5rem; margin: .5rem 0 .75rem; padding: 0; list-style: none; }
 .immigration-path-summary li { display: grid; gap: .3rem; max-width: 36rem; }
@@ -694,14 +693,13 @@
   display: grid; grid-template-columns: 28px minmax(0, 1fr) 44px; gap: .6rem; align-items: center;
   border: 1px solid var(--border); border-radius: .5rem; padding: .45rem .5rem .45rem .6rem; background: var(--surface);
 }
-.immigration-path-step[data-next] { border-color: var(--primary); box-shadow: inset 3px 0 var(--primary); }
+.immigration-path-step[data-next] { border: 2px solid var(--primary); }
 .immigration-path-step-icon {
   display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
   border: 2px solid var(--border-strong); color: var(--text-light); font-size: .8rem; font-weight: 800;
 }
 .immigration-path-step[data-status='completed'] .immigration-path-step-icon { background: var(--success); border-color: var(--success); color: #fff; }
 .immigration-path-step[data-status='skipped'] .immigration-path-step-body > p:first-child { color: var(--text-light); }
-.immigration-path-up-next { color: var(--link); font-weight: 650; }
 .immigration-path-step p, .immigration-path-step-details p { margin: .15rem 0; }
 .immigration-path-step-details { flex: 1 1 100%; }
 @media (max-width: 480px) {

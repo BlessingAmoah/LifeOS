@@ -943,11 +943,11 @@ try {
     await page.getByRole('button', { name: /^Jan 1 – .+, 2026 · USD$/ }).click();
     const reportScope = page.getByRole('dialog', { name: 'Report scope' });
     await reportScope.getByLabel('Report currency').selectOption('CAD');
-    await reportScope.getByRole('button', { name: 'Close details' }).click();
+    await reportScope.getByRole('button', { name: 'Close', exact: true }).click();
     await tax.getByText('Total: CAD 0.00', { exact: true }).waitFor();
     await page.getByRole('button', { name: /^Jan 1 – .+, 2026 · CAD$/ }).click();
     await reportScope.getByLabel('Report currency').selectOption('EUR');
-    await reportScope.getByRole('button', { name: 'Close details' }).click();
+    await reportScope.getByRole('button', { name: 'Close', exact: true }).click();
     await inFirstScreen(tax.getByText('No matching activity in this range and currency.'));
     await openBudgetTools();
     await budgetNav.getByRole('button', { name: 'Budget planner', exact: true }).click();
@@ -965,11 +965,11 @@ try {
       }),
       display.getByLabel('Show USD estimates').check(),
     ]);
-    await display.getByRole('button', { name: 'Close details' }).click();
+    await display.getByRole('button', { name: 'Close', exact: true }).click();
     const enabledDisplay = page.getByRole('button', { name: 'Display · USD on', exact: true });
     await enabledDisplay.click();
     await display.getByLabel('Show USD estimates').uncheck();
-    await display.getByRole('button', { name: 'Close details' }).click();
+    await display.getByRole('button', { name: 'Close', exact: true }).click();
     await plannerTools.click();
     await page.setViewportSize({ width: 390, height: 844 });
     const budgetTotals = page.getByLabel('Budget period totals');
@@ -1070,7 +1070,7 @@ try {
     const foodMenu = page.getByRole('dialog', { name: /Food · expense actual/ });
     await foodMenu.getByText('2026-12 · $12.34', { exact: true }).click();
     await foodMenu.getByText('Open the corresponding month to manage this manual actual.').waitFor();
-    await foodMenu.getByRole('button', { name: 'Close details' }).click();
+    await foodMenu.getByRole('button', { name: 'Close', exact: true }).click();
     spreadsheetBudget = Array.from({ length: 12 }, (_, i) => ({
       period_start: '2026-12-01', entry_type: 'expense', category: `Category ${String(i + 1).padStart(2, '0')}`,
       category_key: `category ${String(i + 1).padStart(2, '0')}`, planned: i === 1 ? '1234.56' : '100.00',
@@ -1909,8 +1909,11 @@ try {
 
     await open('employment?year=2025');
     const employmentMenu = await checkViewDisclosure('Employment views', 'Applications');
-    await page.getByRole('navigation', { name: 'Employment views' }).getByRole('button', { name: 'Promotion', exact: true }).waitFor();
+    const employmentViews = page.getByRole('navigation', { name: 'Employment views' });
+    assert.equal(await employmentViews.locator('.grouped-views-tabs > button', { hasText: 'Promotion' }).count(), 0,
+      'Promotion moves into More on phones');
     await employmentMenu.click();
+    await employmentViews.getByRole('button', { name: 'Promotion', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Skills roadmap', exact: true }).click();
     await page.getByRole('button', { name: /Add skill/ }).first().waitFor();
     assert.equal(await historyYear.count(), 0);
@@ -2827,7 +2830,7 @@ try {
     const categoryReview = page.getByRole('dialog', { name: 'Saved categories to review' });
     await categoryReview.getByText('Groceries', { exact: true }).waitFor();
     assert.equal(await categoryReview.getByText('Salary', { exact: true }).count(), 0);
-    await categoryReview.getByRole('button', { name: 'Close details' }).click();
+    await categoryReview.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('button', { name: 'Export PDF', exact: true }).click();
     await page.getByRole('alert').getByText(/^Export failed:/).waitFor();
     await page.unroute(pdfModule);
@@ -3235,10 +3238,10 @@ try {
     await strip.getByRole('listitem', { name: 'December 19, 2026: partially complete' }).waitFor();
     assert.equal(await strip.getByRole('listitem').count(), 7);
     await habitDetails.getByText('Streak: 2 check-ins', { exact: true }).waitFor();
-    await habitDetails.getByRole('button', { name: 'Close details' }).click();
+    await habitDetails.getByRole('button', { name: 'Close', exact: true }).click();
     habitDetails = await openHabitDetails('Weekly review');
     await habitDetails.getByRole('listitem', { name: 'December 20, 2026: not scheduled' }).waitFor();
-    await habitDetails.getByRole('button', { name: 'Close details' }).click();
+    await habitDetails.getByRole('button', { name: 'Close', exact: true }).click();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const walkActions = page.getByRole('button', { name: 'Actions for Walk outside' });
     assert.ok((await walkActions.boundingBox()).width >= 44);

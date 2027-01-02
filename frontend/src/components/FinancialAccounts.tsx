@@ -15,6 +15,7 @@ import { useAuthStore } from '../context/AuthContext';
 import { readLocalWorkspace, writeLocalWorkspace } from '../hooks/useWorkspacePreferences';
 import { DeleteAccountForm, LinkAccountForm, canLink, choseManual, linkState } from './AccountLinking';
 import './FinancialAccounts.css';
+import CloseButton from './CloseButton';
 
 const accountTypes = [
   ['savings', 'Savings', 'Savings accounts'],
@@ -589,8 +590,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               {selectedAccount && <span className="account-detail-badge">{selectedAccount.currency} · {selectedHeading}</span>}
             </div>
             <div className="account-detail-actions">
-              <button type="button" className="btn-secondary" disabled={record.isPending || status.isPending}
-                onClick={() => closeDetails()}>Close details</button>
+              <CloseButton disabled={record.isPending || status.isPending} onClick={() => closeDetails()} />
               {selectedAccount && !selectedAccount.is_archived && sourceOf(selectedAccount) !== 'holdings' && <button type="button" className="btn-secondary"
                 aria-expanded={showObservation} disabled={record.isPending}
                 onClick={() => setShowObservation(value => !value)}>{isAuto(selectedAccount) ? 'Correct balance' : 'Record balance'}</button>}

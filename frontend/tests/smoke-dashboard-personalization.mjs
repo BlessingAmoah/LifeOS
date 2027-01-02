@@ -509,7 +509,7 @@ try {
     const moveCalendar = favoritesDialog.getByRole('button', { name: 'Move Planner calendar up' });
     await moveCalendar.press('Enter');
     await moveCalendar.and(layout.page.locator(':focus')).waitFor();
-    await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
+    await favoritesDialog.getByRole('button', { name: 'Close', exact: true }).click();
     await manageFavorites.and(layout.page.locator(':focus')).waitFor();
     const favorites = jump.getByRole('list', { name: 'Favorites' });
     assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner calendar', 'Finance']);
@@ -541,13 +541,13 @@ try {
     await actionSettings.getByRole('button', { name: 'Pin New task', exact: true }).press('Enter');
     await actionSettings.getByRole('button', { name: 'Move New task earlier', exact: true }).press('Enter');
     await actionSettings.getByRole('button', { name: 'Unpin Log an expense', exact: true }).press('Enter');
-    await actionSettings.getByRole('button', { name: 'Close details' }).click();
+    await actionSettings.getByRole('button', { name: 'Close', exact: true }).click();
     await layout.page.reload();
     await allActions.waitFor();
     assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner calendar', 'Finance']);
     await manageFavorites.click();
     await favoritesDialog.getByRole('button', { name: 'Unpin Finance' }).click();
-    await favoritesDialog.getByRole('button', { name: 'Close details' }).click();
+    await favoritesDialog.getByRole('button', { name: 'Close', exact: true }).click();
     assert.deepEqual(await favorites.getByRole('link').allTextContents(), ['Planner calendar']);
     const pinned = sideCard.getByRole('group', { name: 'Pinned shortcuts' }).locator(':scope > :is(a, button)');
     assert.deepEqual(await pinned.allTextContents(), ['New journal entry', 'New task', 'Health check-in']);
@@ -577,7 +577,7 @@ try {
     await allActions.and(layout.page.locator(':focus')).waitFor();
     await customizeShortcuts.click();
     await actionSettings.getByRole('button', { name: 'Restore defaults' }).click();
-    await actionSettings.getByRole('button', { name: 'Close details' }).click();
+    await actionSettings.getByRole('button', { name: 'Close', exact: true }).click();
     assert.deepEqual(await pinned.allTextContents(), ['Log an expense', 'New journal entry', 'Health check-in']);
     await layout.page.close();
 
@@ -691,7 +691,7 @@ try {
     const liveSettings = live.page.getByRole('dialog', { name: 'Customize modules', exact: true });
     await liveCustomizer.click();
     await liveSettings.getByRole('button', { name: 'Hide Health', exact: true }).click();
-    await liveSettings.getByRole('button', { name: 'Close details' }).click();
+    await liveSettings.getByRole('button', { name: 'Close', exact: true }).click();
     live.calls.length = 0;
     await live.page.reload();
     await tile(live.page, 'Employment').scrollIntoViewIfNeeded();
@@ -700,7 +700,7 @@ try {
     assert.ok(!live.calls.some(([path]) => path === '/health'));
     await liveCustomizer.click();
     await liveSettings.getByRole('button', { name: 'Show Health', exact: true }).click();
-    await liveSettings.getByRole('button', { name: 'Close details' }).click();
+    await liveSettings.getByRole('button', { name: 'Close', exact: true }).click();
     await health.scrollIntoViewIfNeeded();
     await health.getByText('Latest log: Jan 1, 2027').waitFor();
     await live.page.close();
@@ -1082,7 +1082,7 @@ try {
     await remainingActions.getByRole('link', { name: /^Open Quarterly audit/ }).waitFor();
     assert.equal(await remainingActions.getByRole('button', { name: /^Log an expense/ }).count(), 0);
     assert.equal(await remainingActions.getByRole('link', { name: /^Review receipts/ }).count(), 0);
-    await remainingActions.getByRole('button', { name: 'Close details' }).click();
+    await remainingActions.getByRole('button', { name: 'Close', exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 844 });
     const sidebarFavorites = page.getByRole('navigation', { name: 'Dashboard sections' })
       .getByRole('group', { name: 'Favorites', exact: true });
@@ -1094,7 +1094,7 @@ try {
     assert.equal(await tiles.getByText('Finance').count(), 0, 'A sidebar favorite must not unhide a dashboard card');
     await customizeModules.click();
     await moduleSettings.getByRole('button', { name: 'Move Employment down', exact: true }).click();
-    await moduleSettings.getByRole('button', { name: 'Close details' }).click();
+    await moduleSettings.getByRole('button', { name: 'Close', exact: true }).click();
     await page.reload();
     await tiles.first().waitFor();
     await moduleLayout.getByRole('button', { name: 'Grid', pressed: true }).waitFor();

@@ -33,6 +33,7 @@ import { habitDay, habitStreak } from '../utils/habitStats';
 import { isPlannerCalendarDate, plannerHabitHistoryLink } from '../utils/planner';
 import './Habits.css';
 import './DailyCheckIn.css';
+import CloseButton from '../components/CloseButton';
 
 type HabitStatus = HabitLog['status'];
 type HabitFrequencyFilter = HabitFrequency | 'once' | 'all';
@@ -569,7 +570,7 @@ const HabitsCalendarView = ({ year, initialDate, habits, selectedHabit, onSelect
           onClose={() => setCheckIn(null)}>
             <div className="status-modal-header">
               <h3 id="habit-status-title">Log habit status</h3>
-              <button type="button" onClick={() => dialog.current?.close()} className="btn-secondary">Close</button>
+              <CloseButton onClick={() => dialog.current?.close()} />
             </div>
             <p>{checkIn.habit.name} · {format(parseISO(checkIn.dueOn), 'MMM d, yyyy')}</p>
             <div className="status-options">

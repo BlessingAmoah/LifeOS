@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { lazy, Suspense } from 'react';
 import { createRoutesFromElements, RouterProvider, Route, Navigate, Outlet, useLocation, type createBrowserRouter } from 'react-router-dom';
 import { useAuthStore } from './context/AuthContext';
 import { SEOHead } from './components/SEOHead';
@@ -6,10 +6,6 @@ import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
-import PrivacyPolicy from './pages/PrivacyPolicy';
-import TermsOfService from './pages/TermsOfService';
-import Contact from './pages/Contact';
-import FAQ from './pages/FAQ';
 import Layout from './components/Layout';
 import IdleSessionWarning from './components/IdleSessionWarning';
 import DraftNavigationGuard from './components/DraftNavigationGuard';
@@ -17,6 +13,10 @@ import ErrorMessage from './components/ErrorMessage';
 import { signInUrl } from './utils/signInDestination';
 import { legacyHabitsLink, plannerPaths } from './utils/planner';
 
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const TermsOfService = lazy(() => import('./pages/TermsOfService'));
+const Contact = lazy(() => import('./pages/Contact'));
+const FAQ = lazy(() => import('./pages/FAQ'));
 const Identity = lazy(() => import('./pages/Identity'));
 const Profile = lazy(() => import('./pages/Profile'));
 const GrowthPillar = lazy(() => import('./pages/GrowthPillar'));
@@ -47,10 +47,12 @@ export const appRoutes = createRoutesFromElements(
     <Route path="/" element={<Landing />} />
     <Route path="/login" element={<Login />} />
     <Route path="/register" element={<Register />} />
-    <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-    <Route path="/terms-of-service" element={<TermsOfService />} />
-    <Route path="/faq" element={<FAQ />} />
-    <Route path="/contact" element={<Contact />} />
+    <Route element={<Suspense fallback={<p role="status">Loading…</p>}><Outlet /></Suspense>}>
+      <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+      <Route path="/terms-of-service" element={<TermsOfService />} />
+      <Route path="/faq" element={<FAQ />} />
+      <Route path="/contact" element={<Contact />} />
+    </Route>
     <Route path="/dashboard" element={
       <PrivateRoute><DraftNavigationGuard><Layout /></DraftNavigationGuard></PrivateRoute>
     }>

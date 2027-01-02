@@ -46,6 +46,7 @@ const employmentGroups = [
 ] as const;
 type EmploymentView = typeof employmentGroups[number]['items'][number]['id'];
 type MutationNotice = { error: boolean; message: string };
+const employmentPhoneViews: readonly EmploymentView[] = ['dashboard', 'applications', 'goals'];
 const employmentViews = employmentGroups.flatMap<{ id: EmploymentView }>(group => group.items);
 const redesignedPages: Partial<Record<EmploymentView, { title: string; className: string; description: string }>> = {
   goals: { title: 'Career goals', className: 'career-goals-page', description: 'See what you’re working toward and what needs attention.' },
@@ -290,7 +291,7 @@ const Career = () => {
         setOverviewRoleDraft(null);
         setViewMode(view);
       }}
-        primary={['dashboard', 'applications', 'goals', 'promotion']} />
+        primary={['dashboard', 'applications', 'goals', 'promotion']} phonePrimary={employmentPhoneViews} />
 
       {notice && (notice.error
         ? <ErrorMessage message={notice.message} onDismiss={() => setNotice(viewMode)} />

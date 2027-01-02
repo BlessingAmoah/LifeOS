@@ -636,7 +636,7 @@ try {
     await strengthDrawer.getByRole('button', { name: 'Save Q4 milestone for Strength sessions' }).click();
     await strengthDrawer.getByText('Three sessions a week', { exact: true }).waitFor();
     assert.deepEqual(milestoneWrites, ['/goal-milestones/health_goal/strength/2026/4'], 'Health goals save Q1–Q4 milestones for the shown year');
-    await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
+    await strengthDrawer.getByRole('button', { name: 'Close', exact: true }).click();
     await strength.getByRole('button', { name: /^Q4 milestone for Strength sessions: Three sessions a week, In progress automatically, 20 sessions of 39 sessions/ }).waitFor();
     const q3 = strength.getByRole('button', { name: 'Q3 milestone for Strength sessions: not set, Partial automatically, 30 sessions of 39 sessions' });
     assert.equal(await q3.getAttribute('data-milestone'), 'partial', 'Past quarters are marked from logged progress');
@@ -648,12 +648,12 @@ try {
     const q3Status = strengthDrawer.getByRole('combobox', { name: 'Q3 milestone status for Strength sessions' });
     assert.equal(await q3Status.inputValue(), 'auto');
     await q3Status.selectOption('completed');
-    await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
+    await strengthDrawer.getByRole('button', { name: 'Close', exact: true }).click();
     const q3Manual = strength.getByRole('button', { name: 'Q3 milestone for Strength sessions: not set, Completed' });
     assert.equal(await q3Manual.getAttribute('data-automatic'), null, 'A manual status overrides the calculated one');
     await q3Manual.click();
     await q3Status.selectOption('auto');
-    await strengthDrawer.getByRole('button', { name: 'Close details' }).click();
+    await strengthDrawer.getByRole('button', { name: 'Close', exact: true }).click();
     await q3.waitFor();
     assert.deepEqual(statusWrites, ['3:completed', '3:auto']);
     assert.equal(await strength.getByRole('link', { name: 'Strength sessions', exact: true }).getAttribute('href'),
@@ -731,7 +731,7 @@ try {
       ['Dec 15, 2026 Check amountⓘ $25.00', 'Dec 1, 2026 Upcoming + Budget $35.00']);
     await feed.getByRole('button', { name: 'About contribution on 2026-12-15' }).click();
     await feed.getByRole('tooltip').getByText('Upcoming expected $30.00; the Budget entry amount is counted.').waitFor();
-    await reserveDetails.getByRole('button', { name: 'Close details' }).click();
+    await reserveDetails.getByRole('button', { name: 'Close', exact: true }).click();
     await highlighted.getByRole('button', { name: 'Actions for Emergency reserve' }).click();
     await page.getByRole('dialog', { name: 'Actions for Emergency reserve' }).getByRole('button', { name: 'Edit', exact: true }).click();
     await linkedAccount.selectOption({ label: 'No linked account' });

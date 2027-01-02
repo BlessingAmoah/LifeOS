@@ -19,6 +19,7 @@ import { HealthRecentCheckIns, HealthTodaySummary } from './HealthToday';
 import HealthHistory, { healthHistoryAddId, healthHistoryTriggerId } from './HealthHistory';
 import { healthMoods } from './HealthLogDetails';
 import HealthGoals from './HealthGoals';
+import '../components/MoreMenu.css';
 import './Health.css';
 import './DailyCheckIn.css';
 
@@ -256,10 +257,10 @@ const Health = () => {
           {viewMode === 'insights' && <p>Review measurements and activity check-ins from your daily logs.</p>}
         </div>
       </div>
-      <nav className="daily-views health-views" aria-label="Health views">
+      <nav className="grouped-views health-views" aria-label="Health views"><div className="grouped-views-tabs">
         {primaryHealthViews.map(view => <button key={view.id} type="button" aria-pressed={viewMode === view.id}
           disabled={saveMutation.isPending} onClick={() => setViewMode(view.id)}>{view.label}</button>)}
-      </nav>
+      </div></nav>
       {logView && <div className="daily-actions" />}
       {isHistory && <HealthHistory logs={healthLogs ?? []} year={year} ready={!isLoading && !error}
         editing={showForm} saved={savedLog} onOpen={(log, triggerId, date) => openLog('logs', log, triggerId, date)} />}

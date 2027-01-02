@@ -230,7 +230,7 @@ const auditPage = (page, theme, includeFooter = false) => page.evaluate(({ theme
           if (element.matches('button:is(.btn-primary, .btn-secondary, .btn-danger):disabled')) {
             const color = parse(style.color);
             const ratio = color ? contrast(color, backgroundOf(element)) : 1;
-            if (ratio < 4.5 || style.opacity !== '1' || style.borderTopStyle !== 'dashed') {
+            if (ratio < 4.5 || style.opacity !== '1' || style.borderTopStyle !== 'solid' || style.cursor !== 'not-allowed') {
               found.push(`disabled state ${ratio.toFixed(2)}:1 ${label(element)}`);
             }
           }

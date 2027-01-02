@@ -110,7 +110,7 @@
 .planner-goal-main .planner-goal-meta .planner-goal-area { margin-inline-end: .2rem; }
 .planner-goal-meta { color: var(--text-light); font-size: .88rem; }
 .planner-goal-progress { gap: .2rem; font-size: .9rem; }
-.planner-goal-progress progress { display: block; width: min(100%, 21rem); height: .55rem; accent-color: var(--positive); }
+.planner-goal-progress progress { display: block; width: min(100%, 21rem); height: .55rem; color: var(--positive); }
 .planner-goal-status-chips button { border-radius: 999px; }
 .planner-goal-chip { justify-self: start; padding: .2rem .6rem; border: 1px solid transparent; border-radius: 999px; font-size: .82rem; font-weight: 700; white-space: nowrap; }
 .planner-goal-chip[data-chip="on_track"] { background: var(--info-bg); color: var(--link); }
@@ -585,7 +585,7 @@
   font-size: .95rem;
 }
 .planner-calendar-habits { display: flex; flex-wrap: wrap; align-items: center; column-gap: .3rem; margin: 0; color: var(--text-light); font-size: .875rem; }
-.planner-calendar .planner-calendar-habits a { min-height: 44px; font-weight: 500; }
+.planner-calendar .planner-calendar-habits a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
 .planner-calendar-done { color: var(--positive); font-weight: 700; }
 .planner-calendar-agenda[data-grid] .planner-calendar-agenda-day {
   padding: .55rem .7rem;

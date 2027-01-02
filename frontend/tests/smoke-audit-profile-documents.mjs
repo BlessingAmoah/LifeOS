@@ -348,7 +348,7 @@ try {
     await nextUp.getByText('Unsaved changes. Pick up your draft.').waitFor();
     await nextUp.getByRole('button', { name: 'Resume Finance' }).click();
     assert.equal(await vision.inputValue(), 'Unsaved draft before changing periods');
-    const auditYear = page.getByLabel('Audit year', { exact: true });
+    const auditYear = page.getByRole('group', { name: 'Audit period' }).getByLabel('Year', { exact: true });
     await auditYear.selectOption('2025');
     const draftWarning = page.getByRole('alertdialog', { name: 'Unsaved changes' });
     await draftWarning.getByRole('button', { name: 'Keep editing' }).click();
@@ -357,7 +357,7 @@ try {
     await draftWarning.getByRole('button', { name: 'Continue' }).click();
     await page.waitForURL(/year=2025/);
     await auditYear.selectOption('2026');
-    await page.getByLabel('Audit quarter', { exact: true }).selectOption('Q3');
+    await page.getByRole('group', { name: 'Audit period' }).getByLabel('Quarter', { exact: true }).selectOption('Q3');
     await page.getByText(/Q3 2026.*read-only/).waitFor();
     await button('Overview').click();
     assert.equal(await nextUp.count(), 0);

@@ -419,7 +419,7 @@ try {
     assert.doesNotMatch(csvText, /Morning prayer/);
     const [pdf] = await Promise.all([page.waitForEvent('download'), exports.getByRole('button', { name: /PDF/ }).click()]);
     assert.equal(pdf.suggestedFilename(), 'habits-export.pdf');
-    await exports.getByRole('button', { name: 'Close details' }).click();
+    await exports.getByRole('button', { name: 'Close', exact: true }).click();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -585,7 +585,7 @@ try {
     await completedTasks().click();
     const dailyLink = await openTaskDetails('Send the report');
     assert.equal(await dailyLink.getAttribute('href'), `/dashboard/planner/tasks?view=daily&date=${today}&task=sent`);
-    await page.getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('checkbox', { name: 'Complete Monthly check-in' }).click();
     await progressIs(4, 8);
     const actions = page.getByRole('button', { name: 'Actions for Quarterly check-in' });
@@ -867,7 +867,7 @@ try {
     await taskCards.filter({ hasText: 'Finished before midnight' }).and(page.locator(':focus')).waitFor();
     const midnightLink = await openTaskDetails('Finished before midnight');
     const historyAfterMidnight = await midnightLink.getAttribute('href');
-    await page.getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.clock.runFor(21000);
     await page.getByRole('checkbox', { name: 'Complete Call tomorrow' }).waitFor();
     assert.equal(await taskCards.count(), 1);
@@ -918,7 +918,7 @@ try {
         return readFile(await file.path(), 'latin1');
       };
       const result = { csv: await download(/CSV/), pdf: pdfTablePages(await download(/PDF/)) };
-      await dialog.getByRole('button', { name: 'Close details' }).click();
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click();
       return result;
     };
     const verifyOneTime = ({ pdf, csv }) => {
@@ -1127,7 +1127,7 @@ try {
     };
     await openReunionMenu();
     assert.equal(await reunionStatus.inputValue(), 'in_progress');
-    await reunionMenu.getByRole('button', { name: 'Close details' }).click();
+    await reunionMenu.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await reunionCard.locator('.planner-goal-chip').textContent(), 'On track');
     await setReunion('Partial', 'partial', /^Active goals \(/);
     assert.equal(await reunionCard.locator('.planner-goal-chip').textContent(), 'Partial');
@@ -1155,7 +1155,7 @@ try {
     assert.equal(await reunionStatus.inputValue(), 'not_completed', 'A saved goal status survives reload');
     assert.equal(await reunionMenu.getByRole('button', { name: 'Release goal' }).count(), 1);
     assert.match(await reunionGroup(), /^Needs attention \(/);
-    await reunionMenu.getByRole('button', { name: 'Close details' }).click();
+    await reunionMenu.getByRole('button', { name: 'Close', exact: true }).click();
 
     await reunionCard.locator('.planner-goal-area').filter({ hasText: /^No life area$/ }).waitFor();
     assert.equal(await summary.locator('.planner-goal-area-chip').count(), 2, 'Only life areas with goals show chips');
@@ -1218,7 +1218,7 @@ try {
     await drawer.getByRole('button', { name: 'Add Q1 milestone for Organize a family reunion' }).waitFor();
     assert.deepEqual(milestoneRequests.slice(-2), [['PUT', reunion.id, '1', { title: 'Send invitations' }], ['DELETE', reunion.id, '1', null]]);
     assert.equal(milestoneRequests.length, 5);
-    await drawer.getByRole('button', { name: 'Close details' }).click();
+    await drawer.getByRole('button', { name: 'Close', exact: true }).click();
     await drawer.waitFor({ state: 'hidden' });
     await areaChip('Relationships & Community 2 goals, 1 on track').waitFor();
 
@@ -1282,13 +1282,13 @@ try {
     await move.getByRole('combobox', { name: 'Task repeat' }).waitFor();
     assert.equal(await move.getByRole('combobox', { name: 'Task repeat' }).inputValue(), 'daily');
     await move.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('dialog', { name: 'Actions for Pending daily habit' }).getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Pending daily habit' }).getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('link', { name: 'Overdue (1)' }).click();
     await page.getByRole('button', { name: 'Actions for Missed repeating task' }).click();
     await page.getByRole('button', { name: 'Move to Habits' }).click();
     await move.getByText('This moves the entire task series, not just this occurrence.').waitFor();
     await move.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('dialog', { name: 'Actions for Missed repeating task' }).getByRole('button', { name: 'Close details' }).click();
+    await page.getByRole('dialog', { name: 'Actions for Missed repeating task' }).getByRole('button', { name: 'Close', exact: true }).click();
     await page.setViewportSize({ width: 320, height: 844 });
     await views.locator('summary').press('Enter');
     await views.getByRole('link', { name: 'Review overlaps' }).click();

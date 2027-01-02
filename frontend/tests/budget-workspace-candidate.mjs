@@ -106,7 +106,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await incomeColumns.getByLabel('Column name').fill('Income note');
     await incomeColumns.getByRole('button', { name: 'Add column' }).click();
     await incomeColumns.getByRole('button', { name: 'Remove Income note' }).waitFor();
-    await incomeColumns.getByRole('button', { name: 'Close details' }).click();
+    await incomeColumns.getByRole('button', { name: 'Close', exact: true }).click();
     await bonus.getByRole('button', { name: 'Edit Income note for Bonus' }).click();
     const incomeNote = page.getByRole('dialog', { name: /Income note.*Bonus/ });
     await incomeNote.getByRole('textbox').fill('One-time payment');
@@ -199,7 +199,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await savingsColumns.getByLabel('Column name').fill('Fixture recurring note');
     await savingsColumns.getByRole('button', { name: 'Add column' }).click();
     await savingsColumns.getByRole('button', { name: 'Remove Fixture recurring note' }).waitFor();
-    await savingsColumns.getByRole('button', { name: 'Close details' }).click();
+    await savingsColumns.getByRole('button', { name: 'Close', exact: true }).click();
     await blankRow.getByRole('button', { name: 'Edit Fixture recurring note for Fixture blank row' }).click();
     const savingsNote = page.getByRole('dialog', { name: /Fixture recurring note.*Fixture blank row/ });
     await savingsNote.getByRole('textbox').fill('Carries across periods');
@@ -343,7 +343,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     await fields.getByLabel('Column name').fill('Owner note');
     await fields.getByRole('button', { name: 'Add column' }).click();
     await fields.getByRole('button', { name: 'Remove Owner note' }).waitFor();
-    await fields.getByRole('button', { name: 'Close details' }).click();
+    await fields.getByRole('button', { name: 'Close', exact: true }).click();
     await category.getByRole('button', { name: 'Edit Owner note for Family' }).click();
     const note = page.getByRole('dialog', { name: /Owner note.*Family/ });
     await note.getByLabel('Owner note').fill('Shared plan, private note');
@@ -519,7 +519,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     const currentBank = contribution.getByLabel('Bank / account (optional)');
     assert.equal(await currentBank.inputValue(), 'First fixture bank');
     assert.equal(await currentBank.isEditable(), false);
-    await contribution.getByRole('button', { name: 'Close details' }).click();
+    await contribution.getByRole('button', { name: 'Close', exact: true }).click();
     await unassignedJanuary.getByRole('button', { name: 'Close', exact: true }).click();
 
     await request(`${workspace}/rows/savings`, 'POST', { rows: [{ category: 'Renamed reserve', account: 'Occupied bank' }] });
@@ -568,7 +568,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
       await trigger.click();
       const rowMenu = page.getByRole('dialog', { name: `Actions for ${rowName}`, exact: true });
       assert.equal(await rowMenu.getByLabel('Contribution or withdrawal').count(), 0, 'Records are no longer picked from an ISO-dated list');
-      await rowMenu.getByRole('button', { name: 'Close details' }).click();
+      await rowMenu.getByRole('button', { name: 'Close', exact: true }).click();
       const monthCell = month => section.getByRole('button', { name: new RegExp(`^${category} \\(Fixture bank\\), ${month} 2026:`) });
       await monthCell('May').click();
       const may = page.getByRole('dialog', { name: `${rowName} · May 2026` });
@@ -616,7 +616,7 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     const applyRoll = async count => {
       await roll.getByRole('button', { name: 'Copy to destination' }).click();
       await roll.getByText(`Copied ${count} ${count === 1 ? 'target' : 'targets'}.`, { exact: true }).waitFor();
-      await roll.getByRole('button', { name: 'Close details' }).click();
+      await roll.getByRole('button', { name: 'Close', exact: true }).click();
     };
 
     for (const [tracker, title, width] of [['savings', 'Savings', 1280], ['investments', 'Investments', 390]]) {

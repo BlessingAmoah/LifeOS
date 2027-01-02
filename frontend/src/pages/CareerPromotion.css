@@ -20,7 +20,7 @@
 .promotion-summary dd { margin: 0; }
 .promotion-levels .promotion-stat { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: 1.35rem; font-weight: 800; }
 .promotion-arrow { color: var(--text-light); font-weight: 400; }
-.promotion-readiness progress { width: 100%; height: .6rem; margin-top: .3rem; accent-color: var(--success); }
+.promotion-readiness progress { width: 100%; height: .6rem; margin-top: .3rem; color: var(--success); }
 .promotion-plan-notes { margin-top: .85rem; white-space: pre-wrap; }
 @media (max-width: 900px) { .promotion-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .promotion-summary { grid-template-columns: minmax(0, 1fr); } }

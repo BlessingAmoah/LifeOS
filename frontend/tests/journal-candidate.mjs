@@ -737,7 +737,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     const [draftBox, savedBox] = await Promise.all([localVersion.boundingBox(), savedVersion.boundingBox()]);
     assert.ok(savedBox.x > draftBox.x && savedBox.y === draftBox.y, 'Versions sit side by side on desktop');
     await page.setViewportSize({ width: 320, height: 844 });
-    await versions.getByRole('button', { name: 'Close details' }).click();
+    await versions.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(await page.getByRole('textbox', { name: 'Title', exact: true }).inputValue(), 'Unsaved local draft');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.getByRole('button', { name: 'Copy draft text' }).click();
@@ -975,7 +975,7 @@ export async function verifyJournalCandidate(frontend, backend, fixture, otherEm
     await page.getByRole('button', { name: 'How to do the monthly review' }).click();
     const monthlyGuide = page.getByRole('dialog', { name: 'Monthly Life Performance Review guide' });
     await monthlyGuide.getByText(/A 3 is a solid baseline/).waitFor();
-    await monthlyGuide.getByRole('button', { name: 'Close details' }).click();
+    await monthlyGuide.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('January review updated in Journal');
     await page.getByText('Saved', { exact: true }).waitFor();
     await page.goBack();

@@ -338,7 +338,7 @@ try {
     failures.clear();
     await notesRetry.click();
     await caseDetails.getByText('No case notes yet for this view.', { exact: true }).waitFor();
-    await caseDetails.getByRole('button', { name: 'Close details' }).click();
+    await caseDetails.getByRole('button', { name: 'Close', exact: true }).click();
     await checklistRetry.click();
     await documentsCard.getByRole('progressbar', { name: '0 of 1 files attached' }).waitFor();
     await documentsCard.getByText('1 submitted · 0 approved', { exact: true }).waitFor();
@@ -417,7 +417,7 @@ try {
     await pendingSteps.getByRole('button', { name: 'Add case step' }).click();
     const createStep = page.getByRole('dialog', { name: 'New step for Example renewal' });
     await createStep.getByLabel('Title').fill('Open case appointment');
-    await createStep.getByRole('button', { name: 'Close details' }).click();
+    await createStep.getByRole('button', { name: 'Close', exact: true }).click();
     assert.equal(createdCaseSteps, 0);
     await pendingSteps.getByRole('button', { name: 'Add case step' }).click();
     await createStep.getByLabel('Title').fill('Open case appointment');
@@ -1348,7 +1348,7 @@ try {
     assert.equal(pathSteps.length, 6);
     assert.equal(deadlines.length, 4);
 
-    // The checklist lives in the panel, collapsed, with one "Mark done" for the next step.
+    // The checklist opens in the panel; the next step is outlined in place with the only "Mark done".
     const stemPath = paths.getByRole('region', { name: 'STEM OPT extension path', exact: true });
     const stemSteps = stemPath.getByRole('list', { name: 'STEM OPT extension steps', exact: true });
     const i765 = stemSteps.getByRole('listitem').filter({ hasText: 'File Form I-765 for the STEM OPT extension' });
@@ -1358,8 +1358,14 @@ try {
       await page.getByRole('dialog', { name: `Actions for ${title}`, exact: true }).getByRole('button', { name: action, exact: true }).click();
     };
     await stemPath.getByText('0 of 6 steps', { exact: true }).waitFor();
-    assert.equal(await stemSteps.isVisible(), false, 'The checklist starts collapsed');
-    await stemPath.getByText('Checklist (6 steps)', { exact: true }).click();
+    await stemPath.getByText('Checklist (6 steps)', { exact: true }).waitFor();
+    assert.equal(await stemSteps.isVisible(), true, 'The checklist starts open');
+    const nextStep = stemSteps.locator('li[data-next]');
+    assert.equal(await nextStep.count(), 1);
+    await nextStep.getByText('Next', { exact: true }).waitFor();
+    await nextStep.getByRole('button', { name: 'Mark done: Request DSO recommendation and new I-20 for STEM OPT', exact: true }).waitFor();
+    assert.equal(await nextStep.locator('.immigration-form-number').first().evaluate(node => getComputedStyle(node).whiteSpace), 'nowrap',
+      'Form numbers never break at the hyphen');
     await i765.getByText(/Due Mar 31, 2027 · Filing window opens Dec 31, 2026 · In deadline queue/).waitFor();
     await i765.getByText('Critical', { exact: false }).waitFor();
     assert.equal(await stemSteps.getByRole('listitem').count(), 6);

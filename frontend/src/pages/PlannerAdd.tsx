@@ -16,6 +16,7 @@ import api from '../services/api';
 import { financeErrorMessage } from '../utils/finance';
 import { isPlannerCalendarDate, plannerPaths } from '../utils/planner';
 import '../components/DetailPanel.css';
+import CloseButton from '../components/CloseButton';
 
 type Activity = 'task' | 'repeat' | 'habit' | 'goal';
 type Plan = Exclude<TaskPeriod, 'todo' | 'resolution'>;
@@ -183,7 +184,7 @@ function AddDialog({ defaults, today, onClose, onDiscard, quick, goalOnly }: {
   }}>
     <header className="detail-panel-heading">
       <h2 id={`${id}-title`}>{goalOnly || type === 'goal' ? 'Add a goal' : 'Add an activity'}</h2>
-      <button type="button" className="btn-secondary" disabled={save.isPending} onClick={cancel}>Close</button>
+      <CloseButton disabled={save.isPending} onClick={cancel} />
     </header>
     <div className="detail-panel-content">
       <form aria-labelledby={`${id}-title`} onSubmit={submit}>

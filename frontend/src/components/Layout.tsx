@@ -12,6 +12,7 @@ import DetailPanel from './DetailPanel';
 import type { SearchableSection } from './SectionFinder';
 import './Layout.css';
 import './DashboardCards.css';
+import CloseButton from './CloseButton';
 
 const FavoriteSettings = lazy(() => import('./FavoriteSettings'));
 const SectionFinder = lazy(() => import('./SectionFinder'));
@@ -339,7 +340,7 @@ const DashboardLayout = ({ userId }: { userId: string | undefined }) => {
         onClick={event => { if (event.target === event.currentTarget) closeSections(); }}>
         <div className="workspace-mobile-content">
           <header><h2 id="workspace-more-title">More sections</h2>
-            <button type="button" className="btn-secondary" onClick={closeSections} autoFocus>Close</button></header>
+            <CloseButton onClick={closeSections} autoFocus /></header>
           {currentDestination && <p className="workspace-current-location">Current: <strong>{currentDestination}</strong></p>}
           {menuOpen && findSections(closeSections, true)}
           {!mobileFiltering && <>

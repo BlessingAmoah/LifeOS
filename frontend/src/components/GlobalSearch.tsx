@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -258,7 +259,7 @@ const GlobalSearch = ({ onClose, onDocumentSelect, restore, originKey, onOpenRes
                                 </span>
                               )}
                               <span className="result-meta">
-                                {getTypeLabel(result.type)} • {new Date(result.created_at).toLocaleDateString()}
+                                {getTypeLabel(result.type)} • {format(new Date(result.created_at), 'MMM d, yyyy')}
                               </span>
                             </span>
                           </>;

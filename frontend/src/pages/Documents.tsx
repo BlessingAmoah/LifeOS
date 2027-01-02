@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { format } from 'date-fns';
 import { skipToken, useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -19,6 +20,7 @@ import StoredDocumentPreview from '../components/StoredDocumentPreview';
 import { useHistoryYear } from '../hooks/useHistoryYear';
 import { isInHistoryYear } from '../utils/history';
 import './Documents.css';
+import CloseButton from '../components/CloseButton';
 
 interface Folder {
   id: string;
@@ -463,7 +465,7 @@ const Documents = () => {
       <small id={`document-meta-${doc.id}`} className="document-search-meta">
         {doc.document_type === 'text' ? 'Text note' : 'File'}
         {searchAll && <> · {doc.folder_name ?? 'Library root'}</>}
-        {doc.created_at && <> · <time dateTime={doc.created_at}>{new Date(doc.created_at).toLocaleDateString()}</time></>}
+        {doc.created_at && <> · <time dateTime={doc.created_at}>{format(new Date(doc.created_at), 'MMM d, yyyy')}</time></>}
       </small>
       {doc.id !== selectedDocument?.id && deleteMutation.isError && deleteMutation.variables === doc.id &&
         <ErrorMessage message={documentRequestError(deleteMutation.error, 'Failed to delete document')} />}
@@ -578,7 +580,7 @@ const Documents = () => {
             <option value="file">Files</option>
             <option value="text">Text notes</option>
           </select>
-          <HistoryYearPicker />
+          <HistoryYearPicker hideLabel />
           <select aria-label="Sort documents" value={sort} onChange={event => setSort(event.target.value === 'name' ? 'name' : 'newest')}>
             <option value="newest">Newest added</option>
             <option value="name">Name A–Z</option>
@@ -608,7 +610,7 @@ const Documents = () => {
         </form>
       )}
       {selectedDocument && <p className="document-meta">
-        {selectedFile ? 'Uploaded file' : 'Text document'} · Created {new Date(selectedDocument.created_at).toLocaleDateString()}
+        {selectedFile ? 'Uploaded file' : 'Text document'} · Created {format(new Date(selectedDocument.created_at), 'MMM d, yyyy')}
       </p>}
       {selectedFile && (
         <section className="document-viewer" aria-label="Uploaded file">
@@ -616,7 +618,7 @@ const Documents = () => {
             <h2 key={selectedFile.id} tabIndex={-1} ref={focusTitle}>{selectedFile.file_name}</h2>
             <button type="button" className="btn-secondary" disabled={showTextEditor} onClick={() => showFileInFolder(selectedFile)}>Show in folder</button>
             {renderDeleteDocument(selectedFile)}
-            <button type="button" className="btn-secondary" onClick={closeViewer}>Close</button>
+            <CloseButton onClick={closeViewer} />
           </div>
           {deleteDocumentError && <ErrorMessage message={deleteDocumentError} />}
           {linkedDocument.isError && localDocument && <ErrorMessage message="Could not check Immigration attachment details."

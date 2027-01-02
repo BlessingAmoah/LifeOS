@@ -14,6 +14,7 @@ import { useCareerImpact } from './CareerImpact';
 import { careerMilestonesQuery } from './CareerMilestones';
 import PromotionCompensation from './PromotionCompensation';
 import './CareerPromotion.css';
+import CloseButton from '../components/CloseButton';
 
 const ratings = { not_started: 'Not started', developing: 'Developing', meeting: 'Meeting the level', exceeding: 'Exceeding the level' } as const;
 type Rating = keyof typeof ratings;
@@ -54,7 +55,7 @@ function PromotionDrawer({ title, busy, onClose, children }: { title: string; bu
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header className="detail-panel-heading">
       <h2 id={titleId}>{title}</h2>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={onClose}>Close</button>
+      <CloseButton disabled={busy} onClick={onClose} />
     </header>
     <div className="detail-panel-content">{children}</div>
   </dialog>;

@@ -13,6 +13,7 @@ import {
   type InsurancePolicy, type PolicyType, type PolicyStatus, type PremiumFrequency,
 } from '../utils/insurance';
 import './InsurancePolicies.css';
+import CloseButton from './CloseButton';
 
 interface PolicyForm {
   name: string;
@@ -156,8 +157,7 @@ export default function InsurancePolicies() {
   const details = selected && <>
     <div className="insurance-detail-heading">
       <div><h3 id="insurance-policy-detail-heading">{selected.name}</h3><p>{selected.insurer_name}</p></div>
-      <button type="button" className="btn-secondary" ref={panelFocus} aria-label="Close policy details"
-        onClick={() => closeDetails()}>Close</button>
+      <CloseButton buttonRef={panelFocus} label="Close policy details" onClick={() => closeDetails()} />
     </div>
     <p>{policyType(selected)} · Recorded status: <strong>{policyStatus(selected)}</strong></p>
     {renewalNotice(selected, now) && <p className="insurance-renewal">{renewalNotice(selected, now)}</p>}

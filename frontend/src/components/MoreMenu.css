@@ -39,11 +39,7 @@
   text-underline-offset: .2em;
 }
 
-.grouped-views-tabs > button:disabled {
-  color: var(--text-light);
-  border-style: dashed;
-  cursor: not-allowed;
-}
+.grouped-views-tabs > button:disabled { color: var(--text-light); cursor: not-allowed; }
 
 .grouped-view-actions {
   display: flex;
@@ -84,7 +80,7 @@
   box-shadow: inset 0 -2px var(--link);
   font-weight: 600;
 }
-.more-menu .more-menu-group > button:disabled { color: var(--text-light); border-style: dashed; cursor: not-allowed; }
+.more-menu .more-menu-group > button:disabled { color: var(--text-light); cursor: not-allowed; }
 .more-menu-panel {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
