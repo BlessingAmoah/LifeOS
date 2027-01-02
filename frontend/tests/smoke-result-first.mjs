@@ -215,7 +215,7 @@ try {
       await page.getByText('Transactions linked: 0 of 1').waitFor();
 
       await open('finance?view=accounts&year=2025');
-      const help = page.getByRole('button', { name: 'About recorded balance' });
+      const help = page.getByRole('button', { name: 'About account balances' });
       await help.hover();
       const hint = page.getByRole('tooltip');
       await hint.waitFor();
@@ -297,7 +297,8 @@ try {
       await page.getByRole('button', { name: 'Show accounts to review' }).click();
       assert.equal(await scope.inputValue(), 'review');
       assert.equal(await tiles.count(), 1);
-      await page.getByRole('button', { name: 'Record balance for Example card' }).click();
+      await page.getByRole('button', { name: 'Actions for Example card', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Actions for Example card', exact: true }).getByRole('button', { name: 'Record balance', exact: true }).click();
       const utilization = cardDetail.getByRole('progressbar', { name: 'Credit utilization' });
       assert.equal(await utilization.getAttribute('aria-valuetext'), '28% used, 25% target');
       await history.getByRole('cell', { name: 'CAD 840.00', exact: true }).waitFor();

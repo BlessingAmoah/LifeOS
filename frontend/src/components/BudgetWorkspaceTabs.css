@@ -193,3 +193,31 @@
 .budget-month-fill label { flex: 1 1 12rem; }
 .budget-month-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: .5rem; }
 .budget-month-grid input { width: 100%; min-width: 0; }
+
+.budget-lenders-bar { display: flex; justify-content: flex-end; margin-bottom: .4rem; }
+.budget-linked-mark { font-size: .85em; margin-inline-start: .2rem; }
+.budget-lender-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: .6rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.budget-lender-card {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.budget-lender-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .4rem; }
+.budget-lender-card h3 { margin: .3rem 0 0; font-size: 1rem; }
+.budget-lender-balance { margin: 0; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.budget-lender-card dl { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; margin: 0; }
+.budget-lender-card dt { color: var(--text-light); font-size: .85em; }
+.budget-lender-card dd { margin: 0; font-variant-numeric: tabular-nums; }

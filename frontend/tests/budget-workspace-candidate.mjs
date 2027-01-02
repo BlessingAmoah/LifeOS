@@ -262,7 +262,26 @@ export async function verifyBudgetWorkspace(frontend, backend, fixture, request,
     assert.deepEqual(savedTargets.map(({ period, date, amount }) => [period, date, amount]).sort(),
       [['monthly', '2026-01-01', '5.00'], ['weekly', '2026-05-18', '14.48'], ['yearly', '2026-01-01', '14.48']]);
     await openTab('Debt');
-    await page.getByRole('region', { name: 'Debt by lender' }).getByRole('row', { name: /Fixture lender.*\$27\.00.*\$225\.75/ }).waitFor();
+    const lenderRow = page.getByRole('region', { name: 'Debt by lender' }).getByRole('row', { name: /Fixture lender.*\$27\.00.*\$225\.75.*2026-06-01/ });
+    await lenderRow.waitFor();
+    await page.getByRole('term').filter({ hasText: 'Total debt' }).locator('xpath=following-sibling::dd[1]').getByText('$225.75', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /^\+ Add payment$/ }).count(), 0);
+    await lenderRow.getByRole('button', { name: 'Add payment for Fixture lender' }).waitFor();
+    await lenderRow.getByRole('button', { name: 'Actions for Fixture lender', exact: true }).click();
+    const lenderActions = page.getByRole('dialog', { name: 'Actions for Fixture lender', exact: true });
+    await lenderActions.getByRole('button', { name: 'Payment history', exact: true }).click();
+    const paymentHistory = lenderActions.getByRole('table', { name: 'Payment history' });
+    await paymentHistory.getByRole('row', { name: /2026-06-01.*\$15\.00.*\$225\.75/ })
+      .getByRole('button', { name: 'Actions for Fixture lender payment on 2026-06-01 of $15.00' }).waitFor();
+    assert.equal(await paymentHistory.getByRole('button', { name: /^(Edit|Delete)$/ }).count(), 0);
+    await page.keyboard.press('Escape');
+    await lenderActions.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Grid view' }).click();
+    const lenderCards = page.getByRole('list', { name: 'Debt by lender' });
+    await lenderCards.getByRole('heading', { name: /Fixture lender/ }).waitFor();
+    await lenderCards.getByText('$225.75', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Grid view' }).click();
+    await lenderRow.waitFor();
     await openTab('Tithe');
     await page.getByRole('row', { name: /May 2026.*Fixture tithe.*\$10\.00.*No/ }).waitFor();
     await page.getByRole('button', { name: 'Add payment for 2026-12' }).waitFor();

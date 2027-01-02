@@ -12,6 +12,8 @@ import { workspaceApi } from './BudgetWorkspaceColumns';
 
 type HiddenRow = { row_key: string; label: string };
 export type RowTarget = { form: (close: () => void) => ReactNode; remove: () => void; removing: boolean };
+/** Extra menu items that replace the menu with their own content, e.g. Payment history. */
+export type RowPanel = { label: string; render: (close: () => void) => ReactNode };
 type Row = HiddenRow & ({ kind: 'income' | 'expense'; category: string }
   | { kind: 'savings' | 'investments' | 'debt'; category: string; account: string });
 
@@ -36,26 +38,46 @@ function useSetHidden(scope: string, close?: () => void) {
   });
 }
 
-export function BudgetHiddenRows({ scope, rows }: { scope: string; rows: HiddenRow[] }) {
+export function HiddenRowsList({ scope, rows }: { scope: string; rows: HiddenRow[] }) {
   const show = useSetHidden(scope);
+  return <>
+    <p>Hidden rows still count in totals. Restore a row to show it in this tab again.</p>
+    <ul className="budget-hidden-rows">{rows.map(row => <li key={row.row_key}>
+      <span>{row.label}</span>
+      <button type="button" className="btn-secondary" disabled={show.isPending}
+        aria-label={`Restore ${row.label}`} onClick={() => show.mutate({ row, hidden: false })}>Restore</button>
+    </li>)}</ul>
+    {show.error && <ErrorMessage message={financeErrorMessage(show.error)} />}
+  </>;
+}
+
+export function BudgetHiddenRows({ scope, rows }: { scope: string; rows: HiddenRow[] }) {
   return rows.length > 0 && <DetailPanel title="Hidden Budget rows" trigger={`Hidden rows (${rows.length})`}>
-    {() => <>
-      <p>Hidden rows still count in totals. Restore a row to show it in this tab again.</p>
-      <ul className="budget-hidden-rows">{rows.map(row => <li key={row.row_key}>
-        <span>{row.label}</span>
-        <button type="button" className="btn-secondary" disabled={show.isPending}
-          aria-label={`Restore ${row.label}`} onClick={() => show.mutate({ row, hidden: false })}>Restore</button>
-      </li>)}</ul>
-      {show.error && <ErrorMessage message={financeErrorMessage(show.error)} />}
-    </>}
+    {() => <HiddenRowsList scope={scope} rows={rows} />}
   </DetailPanel>;
 }
 
-function Actions({ scope, row, reserved, target, close }: {
-  scope: string; row: Row; reserved: string[]; target?: RowTarget; close: () => void;
+/** A ⋯ menu whose items open their content in place, with Back to return to the menu. */
+export function MenuPanels({ name, panels }: { name: string; panels: RowPanel[] }) {
+  return <CardActions name={name}>{close => <PanelList panels={panels} close={close} />}</CardActions>;
+}
+
+function PanelList({ panels, close }: { panels: RowPanel[]; close: () => void }) {
+  const [open, setOpen] = useState<number>();
+  const panel = open === undefined ? undefined : panels[open];
+  if (panel) return <>
+    {panel.render(close)}
+    <button type="button" className="btn-secondary" onClick={() => setOpen(undefined)}>Back</button>
+  </>;
+  return <>{panels.map((item, index) => <button key={item.label} type="button" className="btn-secondary"
+    onClick={() => setOpen(index)}>{item.label}</button>)}</>;
+}
+
+function Actions({ scope, row, reserved, target, panels = [], close }: {
+  scope: string; row: Row; reserved: string[]; target?: RowTarget; panels?: RowPanel[]; close: () => void;
 }) {
   const client = useQueryClient();
-  const [editing, setEditing] = useState<'name' | 'account' | 'target'>();
+  const [editing, setEditing] = useState<'name' | 'account' | 'target' | number>();
   const [name, setName] = useState(row.category);
   const originalAccount = 'account' in row ? row.account : '';
   const [account, setAccount] = useState(originalAccount);
@@ -82,7 +104,7 @@ function Actions({ scope, row, reserved, target, close }: {
       close();
     },
   });
-  const editForm = editing === 'target' ? target?.form : undefined;
+  const editForm = editing === 'target' ? target?.form : typeof editing === 'number' ? panels[editing]?.render : undefined;
   if (editForm) return <>
     {editForm(close)}
     <button type="button" className="btn-secondary" onClick={() => setEditing(undefined)}>Back</button>
@@ -103,6 +125,8 @@ function Actions({ scope, row, reserved, target, close }: {
     </div>
     {rename.error && <ErrorMessage message={financeErrorMessage(rename.error)} />}
   </form> : <>
+    {panels.map((panel, index) => <button key={panel.label} type="button" className="btn-secondary"
+      onClick={() => setEditing(index)}>{panel.label}</button>)}
     {target && <>
       <button type="button" className="btn-secondary" disabled={target.removing} onClick={() => setEditing('target')}>Edit target</button>
       <ConfirmButton className="btn-secondary" confirmationTitle={`Delete target for ${row.label}?`}
@@ -122,11 +146,11 @@ const reservedNames = {
   expense: [...budgetCategories.expense, ...needsCategories, ...wantsCategories, ...Object.values(budgetTrackerCategories).flat()],
 };
 
-export function BudgetRowActions({ scope, row, originalKey, target }: {
-  scope: string; row: Row; originalKey?: string; target?: RowTarget;
+export function BudgetRowActions({ scope, row, originalKey, target, panels }: {
+  scope: string; row: Row; originalKey?: string; target?: RowTarget; panels?: RowPanel[];
 }) {
   return <CardActions name={row.label}>
-    {close => <Actions scope={scope} row={row} target={target} reserved={row.kind === 'income' || row.kind === 'expense'
+    {close => <Actions scope={scope} row={row} target={target} panels={panels} reserved={row.kind === 'income' || row.kind === 'expense'
       ? reservedNames[row.kind].filter(label => categoryKey(label) !== originalKey)
       : []} close={close} />}
   </CardActions>;

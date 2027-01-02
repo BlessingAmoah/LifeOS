@@ -77,9 +77,14 @@ export async function renameTrackerRow(client: PoolClient, user: string, tracker
   await client.query(`UPDATE budget_workspace_entries SET category = $6, account = coalesce($7, account)
     WHERE ${condition}`, [...args, name, debt ? name : newAccount ?? null]);
   if (debt) {
-    await client.query(`DELETE FROM budget_workspace_rows WHERE user_id = $1 AND tracker = $2
-      AND lower(coalesce(nullif(account, ''), category)) = $3`, [user, tracker, key(category)]);
-    await client.query('INSERT INTO budget_workspace_rows (user_id, tracker, category, account) VALUES ($1, $2, $3, $3)', [user, tracker, name]);
+    await client.query(`WITH removed AS (
+        DELETE FROM budget_workspace_rows WHERE user_id = $1 AND tracker = $2
+        AND lower(coalesce(nullif(account, ''), category)) = $3
+        RETURNING financial_account_id, account_link_chosen
+      )
+      INSERT INTO budget_workspace_rows (user_id, tracker, category, account, financial_account_id, account_link_chosen)
+      SELECT $1, $2, $4, $4, (SELECT financial_account_id FROM removed WHERE financial_account_id IS NOT NULL LIMIT 1),
+        COALESCE((SELECT bool_or(account_link_chosen) FROM removed), false)`, [user, tracker, key(category), name]);
   } else {
     await client.query(`UPDATE budget_workspace_rows SET category = $6, account = $7 WHERE ${condition}`, [...args, name, nextAccount]);
   }

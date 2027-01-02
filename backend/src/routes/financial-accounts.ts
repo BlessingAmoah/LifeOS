@@ -3,6 +3,8 @@ import { body, param, query, validationResult } from 'express-validator';
 import pool from '../config/db';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies as currencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
+import { effectiveInvestmentPricing, investmentMarketDate, investmentMarketValue } from '../utils/investmentPricing';
+import { refreshTabAccountBalances } from '../utils/tabAccountBalances';
 
 const router = express.Router();
 const accountTypes = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'other'];
@@ -86,26 +88,39 @@ const cardUtilization = `CASE WHEN a.credit_limit > 0 AND b.balance IS NOT NULL
   THEN ROUND(100 * GREATEST(b.balance, 0) / a.credit_limit, 2)::text END AS credit_utilization,
   COALESCE(a.account_type = 'credit_card' AND a.credit_limit > 0 AND b.balance * 4 > a.credit_limit, false)
     AS credit_utilization_over_target`;
-const accountSelect = `
+const accountSelect = (marketDate: string) => `
   SELECT a.*, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of,
-    b.recorded_at AS balance_recorded_at, TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
+    b.recorded_at AS balance_recorded_at, COALESCE(b.source, 'manual') AS balance_source,
+    TO_CHAR(a.payment_due_date, 'YYYY-MM-DD') AS payment_due_date,
     TO_CHAR(a.payment_reminder_paid_for, 'YYYY-MM-DD') AS payment_reminder_paid_for,
     TO_CHAR(a.contribution_due_date, 'YYYY-MM-DD') AS contribution_due_date,
+    h.holdings_value, h.holdings_as_of, COALESCE(h.holdings_count, 0) AS holdings_count, COALESCE(h.unpriced, 0) AS holdings_unpriced,
+    CASE WHEN a.account_type = 'investment' THEN COALESCE(a.net_worth_source,
+      CASE WHEN h.holdings_count > 0 OR b.balance IS NULL THEN 'holdings' ELSE 'balance' END) END AS balance_mode,
+    EXISTS (SELECT 1 FROM budget_workspace_rows r WHERE r.user_id = a.user_id AND r.financial_account_id = a.id) AS tab_linked,
     ${cardUtilization}
   FROM financial_accounts a
   LEFT JOIN LATERAL (
-    SELECT balance, balance_as_of, recorded_at FROM financial_account_balances
+    SELECT balance, balance_as_of, recorded_at, source FROM financial_account_balances
     WHERE account_id = a.id ORDER BY balance_as_of DESC, id DESC LIMIT 1
-  ) b ON TRUE`;
+  ) b ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT ROUND(SUM(${investmentMarketValue}), 2)::text AS holdings_value, COUNT(*)::int AS holdings_count,
+      COUNT(*) FILTER (WHERE valuation.price IS NULL)::int AS unpriced,
+      TO_CHAR(MAX(COALESCE(q.session_date, i.valuation_date)), 'YYYY-MM-DD') AS holdings_as_of
+    FROM investments i ${effectiveInvestmentPricing.split('$2::date').join(`${marketDate}::date`)}
+    WHERE a.account_type = 'investment' AND i.user_id = a.user_id AND i.financial_account_id = a.id
+  ) h ON TRUE`;
 
 router.use(authenticate);
 
 router.get('/', [query('include_archived').optional().isString().bail().isIn(['true', 'false'])], validate, async (req: AuthRequest, res) => {
   try {
+    await refreshTabAccountBalances(req.userId);
     const result = await pool.query(
-      `${accountSelect} WHERE a.user_id = $1 ${req.query.include_archived === 'true' ? '' : 'AND NOT a.is_archived'}
+      `${accountSelect('$2')} WHERE a.user_id = $1 ${req.query.include_archived === 'true' ? '' : 'AND NOT a.is_archived'}
        ORDER BY a.currency, a.name, a.id`,
-      [req.userId]
+      [req.userId, investmentMarketDate()]
     );
     res.json(result.rows);
   } catch (error) {
@@ -177,10 +192,12 @@ router.post('/:id/payment-reminders/:action', [
 
 router.get('/:id', [param('id').isUUID()], validate, async (req: AuthRequest, res) => {
   try {
-    const result = await pool.query(`${accountSelect} WHERE a.id = $1 AND a.user_id = $2`, [req.params.id, req.userId]);
+    await refreshTabAccountBalances(req.userId);
+    const result = await pool.query(`${accountSelect('$3')} WHERE a.id = $1 AND a.user_id = $2`,
+      [req.params.id, req.userId, investmentMarketDate()]);
     if (!result.rows.length) return res.status(404).json({ error: 'Account not found' });
     const history = await pool.query(
-      `SELECT b.id, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of, b.recorded_at
+      `SELECT b.id, b.balance, TO_CHAR(b.balance_as_of, 'YYYY-MM-DD') AS balance_as_of, b.recorded_at, b.source
        FROM financial_account_balances b JOIN financial_accounts a ON a.id = b.account_id
        WHERE a.id = $1 AND a.user_id = $2 ORDER BY b.balance_as_of DESC, b.id DESC`,
       [req.params.id, req.userId]
@@ -326,10 +343,11 @@ router.post('/:id/balances', [
        SELECT id, $3::numeric, $4::date FROM financial_accounts
        WHERE id = $1 AND user_id = $2 AND NOT is_archived
        FOR NO KEY UPDATE
-       RETURNING id, balance, TO_CHAR(balance_as_of, 'YYYY-MM-DD') AS balance_as_of, recorded_at`,
+       RETURNING id, balance, TO_CHAR(balance_as_of, 'YYYY-MM-DD') AS balance_as_of, recorded_at, source`,
       [req.params.id, req.userId, req.body.balance, req.body.balance_as_of]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Active account not found' });
+    await refreshTabAccountBalances(req.userId);
     res.status(201).json(result.rows[0]);
   } catch (error) {
     console.error('Record account balance error:', error);

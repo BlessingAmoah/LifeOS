@@ -2,6 +2,7 @@ import pool from '../config/db';
 import {
   effectiveInvestmentPricing, investmentMarketDate, investmentMarketValue, staleInvestmentValue,
 } from './investmentPricing';
+import { refreshTabAccountBalances } from './tabAccountBalances';
 
 interface LiveNetWorth {
   as_of: string;
@@ -9,22 +10,25 @@ interface LiveNetWorth {
 }
 
 export async function getLiveNetWorth(userId: string | undefined, now = new Date()): Promise<LiveNetWorth> {
+  await refreshTabAccountBalances(userId);
   const { rows } = await pool.query<{ report: LiveNetWorth }>(`
     WITH accounts AS (
       SELECT a.id, a.name, a.currency, a.account_type, a.net_worth_source, a.is_stale,
         b.balance + COALESCE(activity.change, 0) AS balance, b.balance_as_of, activity.change IS NOT NULL AS estimated,
         CASE WHEN a.account_type = 'investment' THEN
-          COALESCE(a.net_worth_source, CASE WHEN b.balance IS NULL THEN 'holdings' ELSE 'balance' END) END AS mode
+          COALESCE(a.net_worth_source, CASE WHEN b.balance IS NULL
+            OR EXISTS (SELECT 1 FROM investments linked WHERE linked.financial_account_id = a.id) THEN 'holdings' ELSE 'balance' END) END AS mode
       FROM financial_accounts a
       LEFT JOIN LATERAL (
-        SELECT balance, balance_as_of FROM financial_account_balances
+        SELECT balance, balance_as_of, source FROM financial_account_balances
         WHERE account_id = a.id AND balance_as_of <= $3::date
         ORDER BY balance_as_of DESC, id DESC LIMIT 1
       ) b ON TRUE
       LEFT JOIN LATERAL (
         SELECT SUM(CASE WHEN t.destination_account_id = a.id OR t.type = 'income' THEN t.amount ELSE -t.amount END) AS change
         FROM transactions t
-        WHERE a.account_type IN ('checking', 'savings', 'cash') AND t.user_id = a.user_id AND t.currency = a.currency
+        WHERE a.account_type IN ('checking', 'savings', 'cash') AND b.source <> 'savings_tab'
+          AND t.user_id = a.user_id AND t.currency = a.currency
           AND t.transaction_date > b.balance_as_of AND t.transaction_date <= $3::date
           AND (t.financial_account_id = a.id OR t.destination_account_id = a.id)
       ) activity ON TRUE

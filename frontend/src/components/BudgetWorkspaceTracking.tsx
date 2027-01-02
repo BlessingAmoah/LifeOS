@@ -13,7 +13,9 @@ import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
 import ConfirmButton from './ConfirmButton';
 import { columnCells, columnFields, columnHeads, workspaceApi, type WorkspaceColumn } from './BudgetWorkspaceColumns';
-import { BudgetHiddenRows, BudgetRowActions, useBudgetHiddenRows } from './BudgetRowActions';
+import { BudgetHiddenRows, BudgetRowActions, HiddenRowsList, MenuPanels, useBudgetHiddenRows } from './BudgetRowActions';
+import { DebtLenders, LinkedMark, PaymentHistory, TotalDebtTerm, lenderKey, linkedAccountPanel, type Lender } from './BudgetDebtLenders';
+import ShortHelp from './ShortHelp';
 import BudgetMonthTargets, { monthTargetSummary } from './BudgetMonthTargets';
 import BudgetRollForward from './BudgetRollForward';
 import { AnnualContributions, ContributionsByTarget, type ContributionTools } from './BudgetContributions';
@@ -25,6 +27,9 @@ const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 const amountValue = (value: string | undefined) => value !== undefined && new RegExp(`^${moneyPattern}$`).test(value);
 const allocationCategoryKind = (tracker: Tracker) => tracker === 'savings' ? 'savings'
   : tracker === 'investments' ? 'investment' : null;
+
+const refreshTabAccounts = (client: ReturnType<typeof useQueryClient>) => Promise.all([
+  client.invalidateQueries({ queryKey: ['budget-workspace', 'debt-balances'] }), refreshFinance(client, 'accounts')]);
 
 function EntryForm({ tracker, selection, today, entry, target, close, initialDate, row }: {
   tracker: Tracker; selection: WorkspaceSelection; today: string; entry?: Entry; target: boolean; close: () => void; initialDate?: string;
@@ -54,6 +59,7 @@ function EntryForm({ tracker, selection, today, entry, target, close, initialDat
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['budget-workspace', 'entries', tracker] });
       await client.invalidateQueries({ queryKey: ['budget-workspace', 'rows', tracker] });
+      if (tracker === 'savings' || tracker === 'debt') await refreshTabAccounts(client);
       close();
     },
   });
@@ -169,7 +175,16 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
   });
   const remove = useMutation({
     mutationFn: (id: string) => api.delete(`${workspaceApi}/entries/${tracker}/${id}`),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['budget-workspace', 'entries', tracker] }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['budget-workspace', 'entries', tracker] });
+      if (tracker === 'savings' || tracker === 'debt') await refreshTabAccounts(client);
+    },
+  });
+  const debtAsOf = workspaceBounds(selection.date, selection.period).to;
+  const debtBalances = useQuery({
+    queryKey: ['budget-workspace', 'debt-balances', selection.currency, debtAsOf], enabled: tracker === 'debt',
+    queryFn: async ({ signal }) => (await api.get<{ category: string; balance: string; date: string }[]>(`${workspaceApi}/debt-balances`,
+      { params: { currency: selection.currency, as_of: debtAsOf }, signal })).data,
   });
   const loaded = Array.isArray(result.data) ? result.data : [];
   const longTarget = target && isLongWorkspacePeriod(selection.period);
@@ -214,6 +229,8 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
       save={(month, planned) => saveMonth(row, month, planned)}><p>{row.category}{row.account ? ` · ${row.account}` : ''}</p></BudgetMonthTargets>}
   </DetailPanel>;
   const rowSettingsKey = (row: TrackerRow) => `tracker:${trackerRowKey(row)}`;
+  const savedRows = new Map(names.map(row => [trackerRowKey(row), row]));
+  const linked = (row: TrackerRow) => savedRows.get(trackerRowKey(row)) ?? row;
   const identity = (row: TrackerRow) => tracker === 'debt'
     ? { category: row.account || row.category, account: row.account || row.category } : row;
   const shown = (row: TrackerRow) => !hidden.keys.has(rowSettingsKey(identity(row)));
@@ -226,17 +243,26 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
     const payments = entries.filter(entry => entry.date.startsWith(month));
     return payments.length ? payments : [month];
   }) : visibleEntries;
-  const lenders = new Map<string, { name: string; total?: bigint; latest?: Entry }>();
+  const lenders = new Map<string, Lender>();
+  const lenderFor = (name: string) => {
+    const key = lenderKey(name);
+    const lender = lenders.get(key) ?? { key, name, row: { category: name, account: name } };
+    lenders.set(key, lender);
+    return lender;
+  };
+  let totalDebt = 0n;
   if (tracker === 'debt') {
-    for (const row of names) lenders.set(categoryKey(row.account || row.category), { name: row.account || row.category });
+    for (const row of names) lenderFor(row.account || row.category).row = { ...row, category: row.account || row.category, account: row.account || row.category };
     for (const entry of entries) {
-      const key = categoryKey(entry.account || entry.category);
-      const lender = lenders.get(key) ?? { name: entry.account || entry.category };
-      lender.total = (lender.total ?? 0n) + financeCents(entry.amount);
-      if (entry.balance !== null && (!lender.latest || lender.latest.date <= entry.date)) lender.latest = entry;
-      lenders.set(key, lender);
+      const lender = lenderFor(entry.account || entry.category);
+      lender.paid = (lender.paid ?? 0n) + financeCents(entry.amount);
+    }
+    for (const balance of Array.isArray(debtBalances.data) ? debtBalances.data : []) {
+      lenderFor(balance.category).balance = { amount: balance.balance, date: balance.date };
+      totalDebt += financeCents(balance.balance);
     }
   }
+  const lenderEntries = (lender: Lender) => entries.filter(entry => lenderKey(entry.account || entry.category) === lender.key);
   const amountOrBlank = (value: bigint | undefined) => value === undefined ? '—' : money(value);
   const addForRow = (row: TrackerRow) => <DetailPanel title={`${action} for ${row.category}`} trigger="Add"
     triggerLabel={`${action} for ${row.category}${row.account && contributions ? ` (${row.account})` : ''}`}>
@@ -246,7 +272,7 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
   const rowLabel = (row: TrackerRow) => row.account && rowScope !== 'debt' ? `${row.category} (${row.account})` : row.category;
   const rowButtons = (row: TrackerRow, showAdd = true, plan?: Entry) => <div className="budget-row-buttons">
     {showAdd && addForRow(row)}
-    {rowScope && <BudgetRowActions scope={rowScope} target={plan && {
+    {rowScope && <BudgetRowActions scope={rowScope} panels={tracker === 'savings' ? [linkedAccountPanel('savings', linked(row))] : undefined} target={plan && {
       form: close => <EntryForm tracker={tracker} selection={selection} entry={plan} today={today} target close={close} />,
       remove: () => remove.mutate(plan.id), removing: remove.isPending,
     }} row={{ kind: rowScope, category: row.category, account: row.account,
@@ -291,8 +317,17 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
   </div>;
   return <section className="budget-tracker" aria-label={`${titles[tracker]} tracker`}>
     <div className="budget-workspace-heading">
-      <h2>{titles[tracker]}</h2>
-      <div className="budget-tracker-actions">
+      <h2>{titles[tracker]}{tracker === 'debt' && <ShortHelp term="debt tracker">Payments here do not post expenses or move money. Record a payment in Transactions only if it belongs in spending.</ShortHelp>}</h2>
+      {tracker === 'debt' ? <div className="budget-row-buttons">
+        <DetailPanel title="Add payment" trigger={<span aria-hidden="true">+</span>} triggerLabel="Add payment"
+          triggerClassName="btn-secondary card-actions-trigger">
+          {close => <EntryForm tracker={tracker} selection={selection} today={today} target={false} close={close} />}
+        </DetailPanel>
+        <MenuPanels name="Debt" panels={[
+          { label: 'Add lenders', render: close => <TrackerRowsForm tracker={tracker} close={close} /> },
+          ...(hidden.rows.length ? [{ label: `Hidden rows (${hidden.rows.length})`, render: () => <HiddenRowsList scope="debt" rows={hidden.rows} /> }] : []),
+        ]} />
+      </div> : <div className="budget-tracker-actions">
       {rowScope && <BudgetHiddenRows scope={rowScope} rows={hidden.rows} />}
       {tracker !== 'tithe' && <DetailPanel title={`Manage ${titles[tracker]} rows`} trigger="+ Add rows">
         {close => <TrackerRowsForm tracker={tracker} close={close} />}
@@ -301,19 +336,20 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
         {close => <EntryForm tracker={tracker} selection={selection} today={today} target={target} close={close} />}
       </DetailPanel>}
       {contributions && result.isSuccess && <BudgetRollForward selection={selection} scope={{ tracker }} />}
-      </div>
+      </div>}
     </div>
     {contributions && <div className="budget-tracker-switch" role="group" aria-label={`${titles[tracker]} view`}>
       <button type="button" className="btn-secondary" aria-pressed={target} onClick={() => setMode('targets')}>Targets</button>
       <button type="button" className="btn-secondary" aria-pressed={!target} onClick={() => setMode('contributions')}>Contributions</button>
     </div>}
-    <p className="budget-tracker-note">{longTarget
+    {tracker !== 'debt' && <p className="budget-tracker-note">{longTarget
       ? `${selection.period === 'yearly' ? 'Yearly' : 'Quarterly'} planned amounts add up monthly targets. Use Edit months on a row; add a row first if it is missing.`
       : contributions
       ? 'Track money set aside or invested. These records do not change spending, bank balances, or investment values.'
-      : 'This tracker does not post expenses or move money. Record the payment in Transactions only if it belongs in spending.'}</p>
+      : 'This tracker does not post expenses or move money. Record the payment in Transactions only if it belongs in spending.'}</p>}
     {result.isLoading && <LoadingSpinner message={`Loading ${titles[tracker].toLowerCase()}…`} />}
     {result.error && <ErrorMessage message={financeErrorMessage(result.error)} onRetry={() => void result.refetch()} />}
+    {debtBalances.error && <ErrorMessage message={financeErrorMessage(debtBalances.error)} onRetry={() => void debtBalances.refetch()} />}
     {namesQuery.error && <ErrorMessage message={financeErrorMessage(namesQuery.error)} onRetry={() => void namesQuery.refetch()} />}
     {hidden.error && <ErrorMessage message={financeErrorMessage(hidden.error)} />}
     {remove.error && (!contributions || target) && <ErrorMessage message={financeErrorMessage(remove.error)} />}
@@ -327,20 +363,24 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
           <div><dt>Total scheduled</dt><dd>{money(sum(() => true))}</dd></div>
           <div><dt>Paid</dt><dd>{money(sum(entry => entry.paid))}</dd></div>
           <div><dt>Unpaid</dt><dd>{money(sum(entry => !entry.paid))}</dd></div>
-        </> : <div><dt>Total payments</dt><dd>{money(sum(() => true))}</dd></div>}
+        </> : <>
+          <div><dt><TotalDebtTerm /></dt><dd>{debtBalances.isSuccess ? money(totalDebt) : '—'}</dd></div>
+          <div><dt>Total payments</dt><dd>{money(sum(() => true))}</dd></div>
+        </>}
       </dl>
       {!entries.length && !(longTarget && visibleRows.length) && <p role="status">No {target ? 'targets' : contributions ? 'contributions or withdrawals' : 'payments'} for this period and currency.</p>}
-      {!!lenders.size && <div className="budget-tracker-scroll" tabIndex={0} role="region" aria-label="Debt by lender">
-        <table className="budget-tracker-table">
-          <thead><tr><th scope="col">Bank / lender</th><th scope="col">Total paid</th><th scope="col">Latest reported balance in period</th>
-            {columnHeads(columns)}<th scope="col">Actions</th></tr></thead>
-          <tbody>{[...lenders].filter(([, lender]) => shown({ category: lender.name, account: lender.name }))
-            .sort(([, a], [, b]) => a.name.localeCompare(b.name)).map(([key, lender]) =>
-            <tr key={key}><th scope="row">{lender.name}</th><td>{amountOrBlank(lender.total)}</td>
-              <td>{lender.latest ? `${money(financeCents(lender.latest.balance!))} (${lender.latest.date})` : '—'}</td>
-              {categoryColumns({ category: lender.name, account: lender.name })}<td>{rowButtons({ category: lender.name, account: lender.name })}</td></tr>)}</tbody>
-        </table>
-      </div>}
+      {!!lenders.size && <DebtLenders money={money}
+        lenders={[...lenders.values()].filter(lender => shown(lender.row)).sort((a, b) => a.name.localeCompare(b.name))}
+        columns={{ heads: columnHeads(columns), cells: categoryColumns,
+          fields: row => columns.length > 0 && <div className="budget-month-card-columns">{columnFields(columns, rowSettingsKey(row), row.category)}</div> }}
+        add={(row, close) => <EntryForm tracker={tracker} selection={selection} today={today} target={false} row={row} close={close} />}
+        actions={lender => <BudgetRowActions scope="debt" row={{ kind: 'debt', category: lender.name, account: lender.name,
+          row_key: rowSettingsKey(lender.row), label: lender.name }} panels={[
+          { label: 'Payment history', render: () => <PaymentHistory entries={lenderEntries(lender)} money={money} removing={remove.isPending}
+            remove={id => remove.mutate(id)}
+            edit={(entry, close) => <EntryForm tracker={tracker} selection={selection} entry={entry} today={today} target={false} close={close} />} /> },
+          linkedAccountPanel('debt', lender.row),
+        ]} />} />}
       {tableYear ? <AnnualContributions rows={visibleRows} year={bounds.from.slice(0, 4)} tools={contributionTools}
         title={titles[tracker]} totalLabel={totalLabel} total={added} rowActions={row => rowButtons(row, false)}
         columns={{ heads: columnHeads(columns), count: columns.length, cells: categoryColumns,
@@ -367,15 +407,13 @@ export function BudgetTracker({ tracker, selection, today, columns }: {
                   {categoryColumns(row)}<td><div className="budget-row-buttons">{monthsForRow(row)}{rowButtons(row, false)}</div></td></tr>;
               }
               const plan = target ? entries.find(entry => trackerRowKey(entry) === row.key) : undefined;
-              return <tr key={row.key}><th scope="row">{row.category}</th><td>{row.account || '—'}</td>
+              return <tr key={row.key}><th scope="row">{row.category} {tracker === 'savings' && <LinkedMark row={linked(row)} />}</th><td>{row.account || '—'}</td>
                 <td>{plan ? money(financeCents(plan.amount)) : amountOrBlank(row.total)}</td>
                 {categoryColumns(row)}<td>{rowButtons(row, !plan, plan)}</td></tr>;
             })}</tbody>
           </table>
         </div>)
-        : tracker === 'debt' && visibleEntries.length ? <details className="budget-tracker-ledger" open>
-        <summary>Debt payment records</summary>{entryTable}
-      </details> : (visibleEntries.length > 0 || titheMonths.length > 0) && entryTable}
+        : tracker !== 'debt' && (visibleEntries.length > 0 || titheMonths.length > 0) && entryTable}
       {contributions && !target && <ContributionsByTarget rows={visibleRows} tools={contributionTools} />}
     </>}
   </section>;

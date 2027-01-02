@@ -5,6 +5,8 @@ import { authenticate, type AuthRequest } from '../middleware/auth.middleware';
 import { financialCurrencies, isCalendarDate, isDecimalAmount } from '../utils/financeValidation';
 import { budgetPeriodBounds } from '../utils/budgetBalances';
 import { BudgetRowConflict, renameSharedCategory, renameTrackerRow, reusableRowScopes } from '../utils/budgetRowRename';
+import { localDate, refreshTabAccountBalances } from '../utils/tabAccountBalances';
+import { userTimeZone } from '../utils/quarterly';
 
 const router = express.Router();
 router.use(authenticate);
@@ -147,11 +149,46 @@ router.delete('/columns/:id', param('id').isUUID(), validate, handler(async (req
 const trackerParam = param('tracker').isIn(trackers);
 const reusableTracker = param('tracker').isIn(['savings', 'investments', 'debt']);
 router.get('/rows/:tracker', reusableTracker, validate, handler(async (req, res) => {
-  const { rows } = await pool.query(`SELECT DISTINCT ON (lower(category), lower(account)) category, account
-    FROM budget_workspace_rows WHERE user_id = $1 AND tracker = $2
-    ORDER BY lower(category), lower(account)`, [req.userId, req.params.tracker]);
+  if (req.params.tracker !== 'investments') await refreshTabAccountBalances(req.userId);
+  const { rows } = await pool.query(`SELECT DISTINCT ON (lower(r.category), lower(r.account)) r.category, r.account,
+      a.id AS financial_account_id, a.name AS financial_account_name
+    FROM budget_workspace_rows r
+    LEFT JOIN financial_accounts a ON a.id = r.financial_account_id AND a.user_id = r.user_id
+    WHERE r.user_id = $1 AND r.tracker = $2
+    ORDER BY lower(r.category), lower(r.account), a.id NULLS LAST`, [req.userId, req.params.tracker]);
   res.json(rows);
 }));
+const linkableTypes: Record<string, string[]> = { savings: ['savings'], debt: ['loan', 'credit_card'] };
+router.put('/rows/:tracker/account', param('tracker').isIn(Object.keys(linkableTypes)), text('category', 1, 100),
+  body('account').isString().bail().trim().isLength({ max: 100 }),
+  body('financial_account_id').custom(value => value === null || (typeof value === 'string' && uuid.test(value))), validate,
+  handler(async (req, res) => {
+    const tracker = String(req.params.tracker);
+    const { category, account, financial_account_id: accountId } = req.body;
+    if (accountId) {
+      const { rowCount } = await pool.query(`SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2
+        AND NOT is_archived AND account_type = ANY($3::text[]) AND (account_type <> 'savings' OR NOT is_retirement)`,
+      [accountId, req.userId, linkableTypes[tracker]]);
+      if (!rowCount) return res.status(404).json({ error: 'Choose an active matching account.' });
+    }
+    const result = await pool.query(`UPDATE budget_workspace_rows SET financial_account_id = $5, account_link_chosen = true
+      WHERE user_id = $1 AND tracker = $2 AND lower(category) = lower($3) AND lower(account) = lower($4)`,
+    [req.userId, tracker, category, tracker === 'debt' ? category : account, accountId]);
+    if (!result.rowCount) return res.sendStatus(404);
+    await refreshTabAccountBalances(req.userId);
+    res.sendStatus(204);
+  }));
+router.get('/debt-balances', query('currency').isIn(financialCurrencies), query('as_of').custom(isCalendarDate), validate,
+  handler(async (req, res) => {
+    const today = localDate(await userTimeZone(req.userId));
+    const asOf = String(req.query.as_of) < today ? String(req.query.as_of) : today;
+    const { rows } = await pool.query(`SELECT DISTINCT ON (lower(e.category)) e.category, e.balance::text AS balance,
+        e.entry_on::text AS date
+      FROM budget_workspace_entries e
+      WHERE e.user_id = $1 AND e.tracker = 'debt' AND e.currency = $2 AND e.balance IS NOT NULL AND e.entry_on <= $3::date
+      ORDER BY lower(e.category), e.entry_on DESC, e.id DESC`, [req.userId, req.query.currency, asOf]);
+    res.set('Cache-Control', 'no-store').json(rows);
+  }));
 router.post('/rows/:tracker', reusableTracker, body('rows').isArray({ min: 1, max: 100 }),
   text('rows.*.category', 1, 100), text('rows.*.account', 0, 100), validate, handler(async (req, res) => {
     const names = req.body.rows.map(({ category, account }: { category: string; account: string }) =>
@@ -201,6 +238,7 @@ const saveEntry = handler(async (req, res) => {
     [req.userId, req.params.tracker, capture_id],
   )).rows[0] : undefined);
   if (!row) return res.sendStatus(404);
+  if (req.params.tracker === 'savings' || req.params.tracker === 'debt') await refreshTabAccountBalances(req.userId);
   res.status(req.params.id || !saved ? 200 : 201).json(row);
 });
 router.post('/entries/:tracker', trackerParam, body('capture_id').optional().isUUID(), entryFields, validate, saveEntry);
@@ -212,6 +250,7 @@ router.delete('/entries/:tracker/:id', trackerParam, param('id').isUUID(), valid
     DELETE FROM budget_workspace_cells v USING budget_workspace_columns c, removed
     WHERE c.id = v.column_id AND c.user_id = $1 AND c.scope = $2 AND v.row_key = removed.id::text
   ) SELECT id FROM removed`, [req.userId, req.params.tracker, req.params.id]);
+  if (result.rowCount && (req.params.tracker === 'savings' || req.params.tracker === 'debt')) await refreshTabAccountBalances(req.userId);
   res.sendStatus(result.rowCount ? 204 : 404);
 }));
 

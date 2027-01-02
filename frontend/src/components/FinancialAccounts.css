@@ -139,13 +139,18 @@
   color: var(--caution);
   background: var(--caution-bg);
 }
-.financial-accounts .account-record-action {
-  grid-column: 1;
-  justify-self: start;
-  margin: 0 .35rem .45rem;
-  max-width: calc(100% - .7rem);
-  white-space: normal;
+.account-row-name .account-source-chip {
+  display: inline-block;
+  margin-inline-end: .3rem;
+  padding: .05rem .4rem;
+  border-radius: .6rem;
+  font-size: .78em;
+  font-weight: 600;
+  color: var(--text-light);
+  border: 1px solid var(--border);
 }
+.account-row-name .account-source-chip[data-source="auto"] { color: var(--text); background: var(--info-bg); border-color: transparent; }
+.account-row-name .account-source-chip[data-source="unlinked"] { color: var(--caution); background: var(--caution-bg); border-color: transparent; }
 .financial-accounts .account-card-shell > .card-actions-trigger { grid-column: 2; grid-row: 1; }
 .account-card-over-target .account-utilization-label {
   width: fit-content;
@@ -190,7 +195,6 @@
   padding-inline-end: 2.65rem;
 }
 .account-grid .account-row-amount { text-align: start; }
-.financial-accounts .account-grid .account-record-action { align-self: flex-start; }
 .account-grid .account-card-shell > .card-actions-trigger {
   position: absolute;
   inset-block-start: .2rem;

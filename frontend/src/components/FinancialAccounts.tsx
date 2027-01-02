@@ -6,7 +6,7 @@ import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import EmptyState from './EmptyState';
 import CardActions from './CardActions';
-import { financialCurrencies as currencies, financeErrorMessage as message, financeMoney, refreshFinance } from '../utils/finance';
+import { financialCurrencies as currencies, financeCents, financeErrorMessage as message, financeMoney, refreshFinance } from '../utils/finance';
 import { datedUsdEstimate, useUsdRates } from '../utils/usdEstimates';
 import { getReportingDate } from '../utils/reportingPeriod';
 import ShortHelp from './ShortHelp';
@@ -74,6 +74,12 @@ interface Account extends Record<CardAmountField, string | null> {
   balance: string | null;
   balance_as_of: string | null;
   balance_recorded_at: string | null;
+  balance_source?: 'manual' | 'savings_tab' | 'debt_tab';
+  balance_mode?: 'holdings' | 'balance' | 'cash_and_holdings' | null;
+  holdings_value?: string | null;
+  holdings_as_of?: string | null;
+  holdings_count?: number;
+  tab_linked?: boolean;
   credit_utilization: string | null;
   credit_utilization_over_target: boolean;
   payment_due_date: string | null;
@@ -90,6 +96,7 @@ interface Balance {
   balance: string;
   balance_as_of: string;
   recorded_at: string;
+  source?: 'manual' | 'savings_tab' | 'debt_tab';
 }
 interface AccountForm extends Record<CardAmountField, string> {
   name: string;
@@ -115,14 +122,36 @@ const newForm = (): AccountForm => ({
   contribution_enabled: false, contribution_amount: '', contribution_frequency: 'monthly', contribution_due_date: '',
 });
 const supportsContributions = (type: AccountGroup) => type === 'savings' || type === 'investment' || type === 'retirement';
+type BalanceSource = 'savings_tab' | 'debt_tab' | 'holdings' | 'manual' | 'unlinked';
+const autoSources: BalanceSource[] = ['savings_tab', 'debt_tab', 'holdings'];
+function sourceOf(account: Account): BalanceSource {
+  if (account.account_type === 'investment') return account.balance_mode !== 'balance' && (account.holdings_count ?? 0) > 0 ? 'holdings' : 'unlinked';
+  if (account.balance_source === 'savings_tab' || account.balance_source === 'debt_tab') return account.balance_source;
+  if (account.account_type === 'savings') return account.tab_linked ? 'savings_tab' : 'unlinked';
+  if (account.account_type === 'loan' || account.account_type === 'credit_card') return account.tab_linked ? 'debt_tab' : 'unlinked';
+  return 'manual';
+}
+const isAuto = (account: Account) => autoSources.includes(sourceOf(account));
+const shownBalance = (account: Account) => {
+  if (sourceOf(account) !== 'holdings' || account.holdings_value == null) return account.balance;
+  return account.balance_mode === 'cash_and_holdings' && account.balance != null
+    ? centsText(financeCents(account.balance) + financeCents(account.holdings_value)) : account.holdings_value;
+};
+const centsText = (cents: bigint) => {
+  const size = cents < 0n ? -cents : cents;
+  return `${cents < 0n ? '-' : ''}${size / 100n}.${String(size % 100n).padStart(2, '0')}`;
+};
+const shownDate = (account: Account) => sourceOf(account) === 'holdings' ? account.holdings_as_of ?? null : account.balance_as_of;
 function balanceStatus(account: Account) {
+  if (isAuto(account) && !account.is_stale) return 'Updated automatically';
   if (!account.balance_as_of) return 'No recorded balance';
   if (account.is_stale) return 'Manually marked outdated';
   const age = Math.floor((Date.now() - Date.parse(`${account.balance_as_of}T00:00:00Z`)) / 86400000);
   if (age < 0) return 'Future-dated observation';
   return age > 30 ? 'Balance older than 30 days' : 'Dated manual balance';
 }
-const needsReview = (account: Account) => !account.is_archived && balanceStatus(account) !== 'Dated manual balance';
+const needsReview = (account: Account) => !account.is_archived
+  && !['Dated manual balance', 'Updated automatically'].includes(balanceStatus(account));
 const balanceLabel = (account: Account) =>
   account.account_type === 'credit_card' || account.account_type === 'loan' ? 'Amount owed' : 'Balance';
 const utilization = (account: Account) => account.credit_utilization == null
@@ -325,24 +354,31 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
               <strong>{account.name}{account.is_archived ? ' (Archived)' : ''}</strong>
               <small>{typeLabel && `${typeLabel} · `}{account.currency}{account.account_suffix && ` · ending ${account.account_suffix}`}</small>
               <small className={needsReview(account) ? 'account-review-label' : undefined}>
-                {balanceStatus(account)}{account.balance_as_of && <> as of <time dateTime={account.balance_as_of}>{account.balance_as_of}</time></>}
+                <span className="account-source-chip" data-source={isAuto(account) ? 'auto' : sourceOf(account)}>
+                  {isAuto(account) ? 'Auto' : sourceOf(account) === 'unlinked' ? 'Not linked' : 'Manual'}</span>
+                {isAuto(account) && !account.is_stale
+                  ? shownDate(account) && <> Updated <time dateTime={shownDate(account)!}>{shownDate(account)}</time></>
+                  : <> {balanceStatus(account)}{account.balance_as_of && <> as of <time dateTime={account.balance_as_of}>{account.balance_as_of}</time></>}</>}
               </small>
               {!balancesHidden && account.account_type === 'credit_card' &&
                 <small className="account-utilization-label">{isOverTarget(account) ? 'Above 25% utilization' : `Utilization: ${utilization(account)}`}</small>}
             </span>
             <span className="account-row-amount">
-              <strong>{displayAmount(account.currency, account.balance ?? null, '—')}</strong>
+              <strong>{displayAmount(account.currency, shownBalance(account) ?? null, '—')}</strong>
               {account.balance != null && balanceLabel(account) === 'Amount owed' && <small>Amount owed</small>}
               <small className="account-history-link">Balance history</small>
             </span>
           </button>
-          {!account.is_archived && <button type="button" className="btn-secondary account-record-action"
-            aria-label={`Record balance for ${account.name}`} disabled={editingBlocked}
-            onClick={event => openDetails(account, event.currentTarget, true)}>Record balance</button>}
           <CardActions name={account.name} triggerRef={node => {
             if (node) actionRefs.current.set(account.id, node);
             else actionRefs.current.delete(account.id);
           }}>{close => <>
+            {!account.is_archived && sourceOf(account) !== 'holdings' && <button type="button" className="btn-secondary"
+              disabled={editingBlocked} onClick={() => {
+                close();
+                const trigger = actionRefs.current.get(account.id);
+                if (trigger) openDetails(account, trigger, true);
+              }}>{isAuto(account) ? 'Correct balance' : 'Record balance'}</button>}
             {!account.is_archived && <button type="button" className="btn-secondary"
               disabled={editingBlocked || balancesHidden}
               onClick={() => { close(); closeDetails(false); openForm(account); }}>Edit account</button>}
@@ -374,8 +410,8 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
           {!isFirstAccount && <button ref={addAccountRef} type="button" className="btn-primary" disabled={editingBlocked} onClick={() => openForm(null)}>Add account</button>}
         </div>
       </div>
-      <p>Recorded balance · Not updated by transactions
-        <ShortHelp term="recorded balance">Live net worth uses the latest dated balance. If you record $100 and then $120 for the same date, only $120 counts.</ShortHelp>
+      <p>Auto and manual balances
+        <ShortHelp term="account balances">Auto: savings follow the Savings tab, loans and cards follow the Debt tab, and investments use linked holdings. Correct balance sets a new starting point. Manual: checking, cash and other accounts. Live net worth uses the latest dated balance.</ShortHelp>
       </p>
       {balancesHidden && <p>Balances are hidden on this page. Show balances to edit existing account details.</p>}
       {showForm && (
@@ -540,9 +576,9 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
             <div className="account-detail-actions">
               <button type="button" className="btn-secondary" disabled={record.isPending || status.isPending}
                 onClick={() => closeDetails()}>Close details</button>
-              {selectedAccount && !selectedAccount.is_archived && <button type="button" className="btn-secondary"
+              {selectedAccount && !selectedAccount.is_archived && sourceOf(selectedAccount) !== 'holdings' && <button type="button" className="btn-secondary"
                 aria-expanded={showObservation} disabled={record.isPending}
-                onClick={() => setShowObservation(value => !value)}>Record balance</button>}
+                onClick={() => setShowObservation(value => !value)}>{isAuto(selectedAccount) ? 'Correct balance' : 'Record balance'}</button>}
             </div>
           </div>
           {detail.isLoading ? <LoadingSpinner message="Loading account history..." /> :
@@ -553,7 +589,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   <p>{selectedAccount.institution_name ?? 'No institution'}{selectedAccount.account_suffix ? ` - ending ${selectedAccount.account_suffix}` : ''}
                     {selectedAccount.is_archived && ' (Archived)'}</p>
                   <dl className="account-key-balances">
-                    <div><dt>{balanceLabel(selectedAccount)}</dt><dd>{displayAmount(selectedAccount.currency, selectedAccount.balance, 'Not recorded')}</dd></div>
+                    <div><dt>{balanceLabel(selectedAccount)}</dt><dd>{displayAmount(selectedAccount.currency, shownBalance(selectedAccount), 'Not recorded')}</dd></div>
                     {!balancesHidden && selectedAccount.account_type === 'credit_card' && selectedAccount.credit_limit != null &&
                       <div><dt>Credit limit</dt><dd>{financeMoney(selectedAccount.currency, selectedAccount.credit_limit)}</dd></div>}
                   </dl>
@@ -611,7 +647,7 @@ export default function FinancialAccounts({ showUsd = false, reportingDate = get
                   <thead><tr><th scope="col">Date</th><th scope="col">{balanceLabel(selectedAccount)}</th></tr></thead>
                   <tbody>{detail.data.balance_history.map(balance => <tr key={balance.id}>
                     <th scope="row"><time dateTime={balance.balance_as_of}>{balance.balance_as_of}</time>
-                      <small>Recorded {new Date(balance.recorded_at).toLocaleString()}</small></th>
+                      <small>{balance.source && balance.source !== 'manual' ? 'Auto' : `Recorded ${new Date(balance.recorded_at).toLocaleString()}`}</small></th>
                     <td><strong>{displayAmount(selectedAccount.currency, balance.balance)}</strong>
                       {displayUsd && selectedAccount.currency !== 'USD' && <small>{datedUsdEstimate(rates, balance.balance, selectedAccount.currency, balance.balance_as_of)}</small>}</td>
                   </tr>)}</tbody>

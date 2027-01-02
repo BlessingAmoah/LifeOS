@@ -225,6 +225,19 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   await migrate('115_add_interest_and_savings_hsa_alias.sql');
   await migrate('067_add_paystub_imports.sql');
   await migrate('069_link_paystub_deposits.sql');
+  await migrate('064_add_budget_plans.sql');
+  await migrate('065_add_budget_category_groups.sql');
+  await migrate('071_add_debt_budget_category_group.sql');
+  await migrate('072_add_manual_financial_reviews.sql');
+  await migrate('116_add_manual_financial_review_tabs.sql');
+  await migrate('073_add_budget_manual_actuals.sql');
+  await migrate('074_add_statement_bank_ids.sql');
+  await migrate('077_add_quarterly_yearly_budget_plans.sql');
+  await migrate('098_add_budget_workspace_tabs.sql');
+  await migrate('099_add_reusable_budget_rows.sql');
+  await migrate('100_add_budget_row_management.sql');
+  await migrate('101_add_custom_budget_spending_groups.sql');
+  await migrate('135_add_tab_account_balances.sql');
 
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
@@ -1856,10 +1869,14 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   live = await readLive();
   const brokerage = report => report.lines.find(line => line.id === usdBroker);
   const trackedLine = report => report.lines.find(line => line.id === tracked.id);
-  assert.deepEqual([brokerage(live).value, trackedLine(live).status, usd(live).liabilities], ['5200.00', 'covered', '300.00']);
-  assert.equal(live.lines.find(line => line.id === legacyHolding).status, 'review');
+  assert.deepEqual([brokerage(live).value, trackedLine(live).status, usd(live).liabilities], ['5200.00', 'included', '300.00']);
+  assert.equal(live.lines.find(line => line.id === legacyHolding).status, 'included');
   assert.ok(!(await readLive(other)).lines.some(line => line.id === tracked.id || line.id === usdBroker));
   const sourcePath = `${livePath}/accounts/${usdBroker}`;
+  assert.equal((await call(sourcePath, 'PATCH', { source: 'balance' })).status, 200);
+  live = await readLive();
+  assert.deepEqual([brokerage(live).value, trackedLine(live).status], ['5200.00', 'covered']);
+  assert.equal(live.lines.find(line => line.id === legacyHolding).status, 'review');
   assert.equal((await call(sourcePath, 'PATCH', { source: 'holdings' }, other)).status, 404);
   assert.equal((await call(sourcePath, 'PATCH', { source: 'holdings' })).status, 200);
   assert.equal((await call(`${livePath}/holdings/${legacyHolding}`, 'PATCH', { standalone: false })).status, 200);
@@ -3000,18 +3017,6 @@ test('finance preserves transaction, budget, allocation, credit card, and invest
   }
   assert.equal((await pg.query('SELECT COUNT(*) FROM transactions')).rows[0].count, countBeforeContributions);
 
-  await migrate('064_add_budget_plans.sql');
-  await migrate('065_add_budget_category_groups.sql');
-  await migrate('071_add_debt_budget_category_group.sql');
-  await migrate('072_add_manual_financial_reviews.sql');
-  await migrate('116_add_manual_financial_review_tabs.sql');
-  await migrate('073_add_budget_manual_actuals.sql');
-  await migrate('074_add_statement_bank_ids.sql');
-  await migrate('077_add_quarterly_yearly_budget_plans.sql');
-  await migrate('098_add_budget_workspace_tabs.sql');
-  await migrate('099_add_reusable_budget_rows.sql');
-  await migrate('100_add_budget_row_management.sql');
-  await migrate('101_add_custom_budget_spending_groups.sql');
   const planner = (date, period = 'monthly', currency = 'USD') => `/budgets/planner?date=${date}&period=${period}&currency=${currency}`;
   const planPath = planner('2026-11-05');
   const salaryPlan = { category: 'Salary', entry_type: 'income', planned: '600.10' };

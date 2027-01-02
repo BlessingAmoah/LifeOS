@@ -21,7 +21,7 @@ export type PlanLine = {
 };
 export type SavedBudgetView = { id: string; name: string; categories: string[] };
 export type Tracker = 'savings' | 'investments' | 'debt' | 'tithe';
-export type TrackerRow = { category: string; account: string };
+export type TrackerRow = { category: string; account: string; financial_account_id?: string | null; financial_account_name?: string | null };
 export type Entry = {
   id: string; kind: 'contribution' | 'withdrawal' | 'payment' | 'target'; date: string; currency: string;
   category: string; account: string; amount: string; balance: string | null; period: WorkspacePeriod | null; paid: boolean;
